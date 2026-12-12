@@ -151,7 +151,7 @@ function rig({ bucks = 20, seed = 1 } = {}) {
   const loot = r.wallet.unbankedLoot;
   r.goto(reg.x - 30, reg.z); // step out of the store
   r.crime.heat.atLeast(1);
-  r.tick(15); // TAPS rides 70m at 8 m/s and tackles a stationary player
+  r.tick(15); // TAPS rides 200m at 25 m/s and tackles a stationary player
   check('stationary player gets BUSTED', r.crime.bust && r.bus.last('heist:state')?.phase === 'BUSTED');
   r.bus.emit('ads:watch', { placementId: 'reward_instant_bail' });
   r.tick(40);
@@ -196,7 +196,7 @@ function rig({ bucks = 20, seed = 1 } = {}) {
   const b = r.spot('CRAZY_DEEDS:BATHROOM'); r.goto(b.x, b.z); r.tick(0.1); r.holdE(2.6);
   check('bathroom raid pays $25 + 2AM achievement', r.wallet.aggieBucks === 225 && r.bus.last('achievement:unlock')?.id === '2AM_HAIRCUT');
   r.bus.emit('shop:buy', { toolId: 'HOT_SAUCE_SPRAY' });
-  r.crime.heat.atLeast(1); r.tick(8.3); // TAPS closes to ~3.6m
+  r.crime.heat.atLeast(1); r.tick(7.75); // TAPS closes to ~6m: in spray range, outside catch range
   r.bus.emit('input:spray');
   check('spray stuns nearby cop', r.crime.heat.cops.some((c) => c.stunned > 0));
   r.bus.emit('ads:rewarded', { placementId: 'reward_nitro_ebike_5m', grantedAt: 0 }); r.tick(0.1);

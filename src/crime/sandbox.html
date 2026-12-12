@@ -92,8 +92,8 @@ const P = STYLE_GUIDE.palette;
 
 // ---- player + clock (stand-ins for Astra's controller + lighting clock) ----
 const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0, bike: false };
-let speedMult = 1, hour = CLOCK_CONFIG.startingHour, fullMap = false, scale = 2.5;
-const WALK = 5, BIKE = 11; // m/s
+let speedMult = 1, hour = CLOCK_CONFIG.startingHour, fullMap = false, scale = 1.2;
+const WALK = 10, BIKE = 40; // m/s: MU -> G St (~900m) in ~22s on the bike
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
