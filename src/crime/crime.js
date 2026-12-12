@@ -1,0 +1,321 @@
+/**
+ * Crime system: register smash-and-grab, bathroom raids, bike-rack cutting, fence cracking,
+ * bike chopping, busts + bail, tool shop, speed multipliers, nitro buff.
+ * Input: hold E (keyboard or 'input:interact'), Q = ghost-pepper spray (or 'input:spray').
+ */
+import { DavisBus, PARODY_TARGETS, HEIST_TOOLS, AD_PLACEMENTS, CLOCK_CONFIG } from '../../contracts/WORLD_CONTRACT.js';
+import { SPOTS, CAMERAS, inCameraCone, RESPAWN } from './spots.js';
+import { createHeat } from './heat.js';
+import { sharedWallet } from './wallet.js';
+
+export const CRIME_TUNING = {
+  ripHoldMs: 9000,          // E-hold needed to yank the register (inside the 30s silent alarm)
+  abandonDistance: 25,      // walk this far from a store mid-rip and the heist is off
+  storeCooldownS: 240,
+  bathroomHoldMs: 2500, bathroomCooldownS: 120, bathroomDayWitnessChance: 0.5,
+  rackCooldownS: 90, bikeValue: [40, 160], maxBikes: 2, cutWitnessChance: { day: 0.6, night: 0.3 },
+  crackHoldMs: 3000, chopHoldMs: 1500,
+  bustDecisionS: 30, citationPerStar: 65,
+  nitroMultiplier: 1.35,
+};
+
+const hourInWindow = (h) => h >= CLOCK_CONFIG.robberyStartHour && h < CLOCK_CONFIG.robberyEndHour;
+const randInt = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
+
+export function createCrime({ bus = DavisBus, rng = Math.random, wallet = sharedWallet(), tuning = CRIME_TUNING } = {}) {
+  const player = { x: RESPAWN.x, z: RESPAWN.z };
+  let hour = CLOCK_CONFIG.startingHour, clockT = 0;
+  let eDown = false, eLatch = false;
+  let hold = { id: null, ms: 0 };
+  let heist = null;      // { storeId, phase, secondsLeft, ripMs, alarm, lastEmit }
+  let carried = [];      // { kind: 'REGISTER'|'BIKE', value, storeId? }
+  let bust = null;       // { stars, timeLeft, adPlaying }
+  let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
+  const cooldowns = new Map();
+  const camsTripped = new Set();
+  const achieved = new Set();
+
+  const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
+  const isNight = () => hourInWindow(hour);
+  const carryingRegister = () => carried.find((c) => c.kind === 'REGISTER');
+  const bikes = () => carried.filter((c) => c.kind === 'BIKE');
+  const syncLoot = () => wallet.setUnbanked(carried.reduce((s, c) => s + c.value, 0));
+  const achieve = (id, name) => { if (!achieved.has(id)) { achieved.add(id); bus.emit('achievement:unlock', { id, name }); } };
+  const emitHeist = () => heist && bus.emit('heist:state', {
+    storeId: heist.storeId, phase: heist.phase, secondsLeft: Math.ceil(heist.secondsLeft ?? 0), lootValue: carryingRegister()?.value ?? 0,
+  });
+
+  const heat = createHeat({ bus, rng, getPlayer: () => player, onBusted });
+
+  function onBusted(stars) {
+    bust = { stars, timeLeft: tuning.bustDecisionS, adPlaying: false };
+    eDown = false;
+    bus.emit('heist:state', { storeId: heist?.storeId ?? carryingRegister()?.storeId ?? null, phase: 'BUSTED', secondsLeft: bust.timeLeft, lootValue: wallet.unbankedLoot });
+    toast(`BUSTED by ${stars >= 4 ? 'Davis PD' : stars === 3 ? 'Davis PD Bike Patrol' : stars === 2 ? 'an Aggie Host' : 'TAPS'}!`, 'bad');
+  }
+
+  function resolveBust(bailed) {
+    const stars = bust.stars;
+    bust = null;
+    heat.clear();
+    if (bailed) {
+      toast('Bail posted. Loot intact, heat wiped.', 'good');
+      heist = carryingRegister() ? { storeId: carryingRegister().storeId, phase: 'CARRYING', secondsLeft: 0 } : null;
+      emitHeist();
+    } else {
+      const fine = Math.min(wallet.aggieBucks, tuning.citationPerStar * stars);
+      carried = []; syncLoot();
+      wallet.spend(fine);
+      bus.emit('heist:state', { storeId: heist?.storeId ?? null, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
+      heist = null;
+      player.x = RESPAWN.x; player.z = RESPAWN.z;
+      bus.emit('player:respawn', { x: RESPAWN.x, z: RESPAWN.z });
+      toast(`Loot seized. $${fine} citation.`, 'bad');
+    }
+    camsTripped.clear();
+  }
+
+  /** What E does at a spot right now: { label, holdMs, act } (act null = info only) or null. */
+  function specFor(spot) {
+    if (cooldowns.get(spot.id) > 0 && spot.kind !== 'REGISTER') return null;
+    const store = spot.storeId && PARODY_TARGETS[spot.storeId];
+    switch (spot.kind) {
+      case 'REGISTER': {
+        if (heist?.phase === 'RIPPING' && heist.storeId === spot.storeId) return { label: 'Hold E: Rip the register cord', holdMs: tuning.ripHoldMs, rip: true };
+        if (heist?.phase === 'RIPPING' || carryingRegister()) return null;
+        if (cooldowns.get(spot.id) > 0) return { label: `${store.displayName}: register already gone`, holdMs: 0, act: null };
+        return {
+          label: isNight() ? `Hold E: Brick the door — ${store.displayName}` : `Hold E: Brick the door (DAYTIME: instant 3★!)`,
+          holdMs: HEIST_TOOLS.BRICK.doorBreachMs, act: () => breach(spot, store),
+        };
+      }
+      case 'BATHROOM':
+        return { label: 'Hold E: Raid paper towels & soap', holdMs: tuning.bathroomHoldMs, act: () => raidBathroom(spot, store) };
+      case 'BIKE_RACK': {
+        if (bikes().length >= tuning.maxBikes) return { label: 'Hands full: chop bikes at the Train Depot', holdMs: 0, act: null };
+        const cutter = wallet.has('GOLDEN_CUTTERS') ? HEIST_TOOLS.GOLDEN_CUTTERS : wallet.has('BOLT_CUTTERS') ? HEIST_TOOLS.BOLT_CUTTERS : null;
+        if (!cutter) return { label: 'Need bolt cutters (AggiePhone → Shop)', holdMs: 0, act: null };
+        return { label: `Hold E: Cut a bike loose (${cutter.name})`, holdMs: cutter.bikeCutMs, act: () => cutBike(spot) };
+      }
+      case 'FENCE':
+        return carryingRegister() ? { label: 'Hold E: Crack the register', holdMs: tuning.crackHoldMs, act: crack } : null;
+      case 'CHOP':
+        return bikes().length ? { label: `Hold E: Chop ${bikes().length} stolen bike(s)`, holdMs: tuning.chopHoldMs, act: chop } : null;
+    }
+    return null;
+  }
+
+  function breach(spot, store) {
+    heist = { storeId: store.id, phase: 'RIPPING', secondsLeft: store.ripDurationSeconds, ripMs: 0, alarm: false, lastEmit: -1 };
+    if (isNight()) toast(`Door's open. ${store.ripDurationSeconds}s before the silent alarm.`);
+    else { heat.atLeast(3); toast('Broad-daylight smash! Davis PD rolling.', 'bad'); }
+    emitHeist();
+  }
+
+  function completeRip() {
+    const store = PARODY_TARGETS[heist.storeId];
+    const value = randInt(rng, store.lootMin, store.lootMax);
+    carried.push({ kind: 'REGISTER', value, storeId: store.id });
+    cooldowns.set(`${store.id}:REGISTER`, tuning.storeCooldownS);
+    heist.phase = 'CARRYING';
+    syncLoot();
+    emitHeist();
+    toast(`Register ripped! ~$${value} inside. Crack it at the Arboretum Fence.`, 'good');
+  }
+
+  function raidBathroom(spot, store) {
+    cooldowns.set(spot.id, tuning.bathroomCooldownS);
+    wallet.add(store.bathroomRaidPayout);
+    toast(`+$${store.bathroomRaidPayout}: bulk paper towels & a soap dispenser.`, 'good');
+    if (isNight()) achieve('2AM_HAIRCUT', 'The 2 AM Mystery Bathroom Haircut');
+    else if (rng() < tuning.bathroomDayWitnessChance) { heat.atLeast(1); toast('A line cook saw you. 1★', 'bad'); }
+  }
+
+  function cutBike(spot) {
+    cooldowns.set(spot.id, tuning.rackCooldownS);
+    const value = randInt(rng, ...tuning.bikeValue);
+    carried.push({ kind: 'BIKE', value });
+    syncLoot();
+    toast(`Bike liberated (~$${value}). Chop it at the Train Depot.`, 'good');
+    if (rng() < (isNight() ? tuning.cutWitnessChance.night : tuning.cutWitnessChance.day)) { heat.atLeast(1); toast('Someone yelled "THAT\'S MY BIKE". 1★', 'bad'); }
+  }
+
+  function crack() {
+    const reg = carryingRegister();
+    carried = carried.filter((c) => c !== reg);
+    wallet.add(reg.value); syncLoot();
+    bus.emit('heist:state', { storeId: reg.storeId, phase: 'CRACKED', secondsLeft: 0, lootValue: reg.value });
+    heist = null; camsTripped.clear();
+    toast(`Cracked! +$${reg.value} AggieBucks.`, 'good');
+    achieve('FIRST_CRACK', 'Culvert Capitalist');
+    if (reg.value >= 1100) achieve('BIG_REGISTER', 'The $1,100 Register');
+  }
+
+  function chop() {
+    const total = bikes().reduce((s, b) => s + b.value, 0);
+    carried = carried.filter((c) => c.kind !== 'BIKE');
+    wallet.add(total); syncLoot();
+    toast(`Chopped. +$${total} AggieBucks.`, 'good');
+  }
+
+  function buy({ toolId } = {}) {
+    const tool = HEIST_TOOLS[toolId];
+    if (!tool) return;
+    if (wallet.has(toolId)) return toast(`You already own ${tool.name}.`);
+    if (!wallet.spend(tool.cost)) return toast(`Need $${tool.cost} for ${tool.name}.`, 'bad');
+    wallet.own(toolId);
+    toast(`Bought ${tool.name}.`, 'good');
+    refreshSpeed();
+  }
+
+  function spray() {
+    if (bust) return;
+    if (!wallet.has('HOT_SAUCE_SPRAY')) return toast('Buy Ghost Pepper Spray on the AggiePhone.', 'bad');
+    const hit = heat.spray();
+    toast(hit < 0 ? 'Spray recharging…' : hit ? `Ghost pepper'd ${hit} cop(s)!` : 'Sprayed the air. Nobody close enough.', hit > 0 ? 'good' : 'info');
+  }
+
+  function refreshSpeed() {
+    const reg = carryingRegister();
+    let multiplier = 1, reason = 'normal';
+    if (nitro > 0) { multiplier = tuning.nitroMultiplier; reason = 'nitro'; }
+    else if (reg && !wallet.has('CARGO_EBIKE')) { multiplier = PARODY_TARGETS[reg.storeId].carrySpeedMultiplier; reason = 'register'; }
+    if (multiplier !== lastMult) { lastMult = multiplier; bus.emit('player:speedMultiplier', { multiplier, reason }); }
+  }
+
+  function nearest() {
+    let best = null, bestD = Infinity;
+    for (const s of SPOTS) {
+      const d = Math.hypot(player.x - s.x, player.z - s.z);
+      if (d <= s.radius && d < bestD) { const spec = specFor(s); if (spec) { best = { spot: s, spec }; bestD = d; } }
+    }
+    return best;
+  }
+
+  function update(dt) {
+    clockT += dt;
+    hour = (hour + dt * 24 / CLOCK_CONFIG.realSecondsPerGameDay) % 24;
+    for (const [k, v] of cooldowns) cooldowns.set(k, v - dt);
+
+    if (nitro > 0) {
+      nitro = Math.max(0, nitro - dt);
+      const s = Math.ceil(nitro);
+      if (s !== lastNitroEmit) { lastNitroEmit = s; bus.emit('buff:nitro', { active: nitro > 0, secondsLeft: s }); }
+    }
+    refreshSpeed();
+
+    if (bust) {
+      if (!bust.adPlaying && (bust.timeLeft -= dt) <= 0) resolveBust(false);
+      return;
+    }
+
+    if (heist?.phase === 'RIPPING') {
+      heist.secondsLeft = Math.max(0, heist.secondsLeft - dt);
+      if (heist.secondsLeft === 0 && !heist.alarm) { heist.alarm = true; heat.add(2); toast('Silent alarm tripped!', 'bad'); }
+      const store = PARODY_TARGETS[heist.storeId];
+      const s = SPOTS.find((p) => p.id === `${store.id}:REGISTER`);
+      if (Math.hypot(player.x - s.x, player.z - s.z) > tuning.abandonDistance) {
+        cooldowns.set(s.id, tuning.storeCooldownS);
+        bus.emit('heist:state', { storeId: store.id, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
+        heist = null;
+        toast('Heist abandoned.');
+      } else if (Math.ceil(heist.secondsLeft) !== heist.lastEmit) { heist.lastEmit = Math.ceil(heist.secondsLeft); emitHeist(); }
+    }
+
+    if (heist?.phase === 'RIPPING' || carryingRegister()) {
+      for (const cam of CAMERAS) {
+        if (!camsTripped.has(cam.id) && inCameraCone(cam, clockT, player.x, player.z)) {
+          camsTripped.add(cam.id); heat.add(1); toast('Caught on a security camera! +1★', 'bad');
+        }
+      }
+    }
+
+    const near = nearest();
+    const key = near ? `${near.spot.id}|${near.spec.label}` : '';
+    if (key !== lastPromptKey) {
+      lastPromptKey = key;
+      bus.emit('interact:prompt', near
+        ? { targetId: near.spot.id, label: near.spec.label, key: 'E', holdDurationMs: near.spec.holdMs }
+        : { targetId: null, label: '', key: 'E', holdDurationMs: 0 });
+    }
+
+    if (!eDown) eLatch = false;
+    const canAct = near && (near.spec.act || near.spec.rip) && eDown && !eLatch;
+    if (canAct) {
+      if (hold.id !== near.spot.id) hold = { id: near.spot.id, ms: 0 };
+      let progress;
+      if (near.spec.rip) {
+        heist.ripMs += dt * 1000;
+        progress = Math.min(1, heist.ripMs / near.spec.holdMs);
+        bus.emit('interact:progress', { targetId: near.spot.id, progress });
+        if (progress >= 1) { completeRip(); hold = { id: null, ms: 0 }; eLatch = true; }
+      } else {
+        hold.ms += dt * 1000;
+        progress = Math.min(1, hold.ms / near.spec.holdMs);
+        bus.emit('interact:progress', { targetId: near.spot.id, progress });
+        if (progress >= 1) { near.spec.act(); hold = { id: null, ms: 0 }; eLatch = true; }
+      }
+    } else if (hold.id) {
+      bus.emit('interact:progress', { targetId: hold.id, progress: 0 });
+      hold = { id: null, ms: 0 };
+    }
+
+    heat.update(dt);
+  }
+
+  const offs = [
+    bus.on('player:move', (d) => { if (!bust && Number.isFinite(d?.x) && Number.isFinite(d?.z)) { player.x = d.x; player.z = d.z; } }),
+    bus.on('time:tick', (d) => { if (Number.isFinite(d?.hourFloat)) hour = d.hourFloat; }),
+    bus.on('input:interact', (d) => { eDown = !!d?.down; }),
+    bus.on('input:spray', spray),
+    bus.on('shop:buy', buy),
+    bus.on('bust:accept', () => bust && resolveBust(false)),
+    bus.on('ads:watch', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = true; }),
+    bus.on('ads:failed', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = false; }),
+    bus.on('ads:rewarded', (d) => {
+      if (d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId && bust) resolveBust(true);
+      if (d?.placementId === AD_PLACEMENTS.REWARDED_NITRO_BIKE.placementId) {
+        nitro = AD_PLACEMENTS.REWARDED_NITRO_BIKE.buffSeconds;
+        toast('Turbo Cargo E-Bike: 5 minutes of max speed!', 'good');
+      }
+    }),
+  ];
+
+  wallet.emit();
+  bus.emit('inventory:update', { tools: wallet.tools });
+
+  return {
+    update,
+    heat,
+    player,
+    setInteract(down) { eDown = !!down; },
+    spray,
+    get hour() { return hour; },
+    get heist() { return heist; },
+    get carried() { return carried; },
+    get bust() { return bust; },
+    get nitro() { return nitro; },
+    dispose() { offs.forEach((f) => f()); },
+  };
+}
+
+/** Browser boot: keyboard E/Q + rAF loop. Returns the crime instance. */
+export function startCrime() {
+  const crime = createCrime();
+  const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
+  addEventListener('keydown', (e) => {
+    if (typing(e) || e.repeat) return;
+    if (e.code === 'KeyE') crime.setInteract(true);
+    if (e.code === 'KeyQ') crime.spray();
+  });
+  addEventListener('keyup', (e) => { if (e.code === 'KeyE') crime.setInteract(false); });
+  addEventListener('blur', () => crime.setInteract(false));
+  let last = performance.now();
+  const loop = (now) => {
+    crime.update(Math.min(0.1, (now - last) / 1000)); // clamp: tab-switch spikes shouldn't teleport cops
+    last = now;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  return crime;
+}

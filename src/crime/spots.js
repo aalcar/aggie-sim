@@ -1,0 +1,56 @@
+/**
+ * Crime interaction spots, security cameras and heat hide zones, in world meters.
+ * Everything derives from contract lat/lon so markers line up with Astra's buildings.
+ * Angles here: radians in the XZ plane, 0 = +X (east), PI/2 = +Z (south).
+ */
+import { PARODY_TARGETS, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+
+const at = (o) => latLonToWorld(o.lat, o.lon);
+
+/** kind: REGISTER | BATHROOM | BIKE_RACK | FENCE | CHOP */
+export const SPOTS = [];
+
+for (const s of Object.values(PARODY_TARGETS)) {
+  const { x, z } = at(s);
+  SPOTS.push({ id: `${s.id}:REGISTER`, kind: 'REGISTER', storeId: s.id, x, z, radius: 5, name: s.displayName });
+  // Bathroom sits out back on the alley side so it doesn't fight the register prompt.
+  SPOTS.push({ id: `${s.id}:BATHROOM`, kind: 'BATHROOM', storeId: s.id, x: x + 7, z, radius: 3.5, name: `${s.displayName} restroom` });
+}
+
+const shields = at(CAMPUS_LANDMARKS.SHIELDS_LIBRARY);
+[-12, 0, 12].forEach((dx, i) => SPOTS.push({
+  id: `SHIELDS_RACK_${i}`, kind: 'BIKE_RACK', x: shields.x + dx, z: shields.z - 12, radius: 3, name: 'Shields bike rack',
+}));
+
+const fence = at(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
+SPOTS.push({ id: 'ARBORETUM_FENCE', kind: 'FENCE', x: fence.x, z: fence.z, radius: 6, name: 'Arboretum Culvert Fence' });
+
+const depot = at(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
+SPOTS.push({ id: 'DEPOT_CHOP', kind: 'CHOP', x: depot.x, z: depot.z + 10, radius: 6, name: 'Depot chop shop' });
+
+/** One sweeping camera per store, out front, covering the getaway path. */
+export const CAMERAS = Object.values(PARODY_TARGETS).map((s) => {
+  const { x, z } = at(s);
+  return { id: `${s.id}:CAM`, storeId: s.id, x: x - 8, z, baseAngle: -Math.PI / 2, sweep: 0.8, sweepSpeed: 0.6, range: 14, halfAngle: 0.45 };
+});
+
+export function cameraAngle(cam, tSeconds) {
+  return cam.baseAngle + Math.sin(tSeconds * cam.sweepSpeed) * cam.sweep;
+}
+
+export function inCameraCone(cam, tSeconds, px, pz) {
+  const dx = px - cam.x, dz = pz - cam.z;
+  const d = Math.hypot(dx, dz);
+  if (d > cam.range) return false;
+  if (d < 0.5) return true;
+  let diff = Math.atan2(dz, dx) - cameraAngle(cam, tSeconds);
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  return Math.abs(diff) <= cam.halfAngle;
+}
+
+/** Duck in here to shake cops (contract `clearsHeat`). */
+export const HIDE_ZONES = Object.values(CAMPUS_LANDMARKS)
+  .filter((l) => l.clearsHeat)
+  .map((l) => ({ id: l.id, name: l.name, ...at(l), radius: { DEATH_STAR: 45, ARBORETUM_FENCE: 30, AMTRAK_DEPOT: 35 }[l.id] ?? 30 }));
+
+export const RESPAWN = at(CAMPUS_LANDMARKS.MU_SPAWN);

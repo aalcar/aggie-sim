@@ -1,0 +1,292 @@
+#!/usr/bin/env node
+/**
+ * Test gate. `node tools/verify.mjs` — exits non-zero on any failure.
+ * 1. Syntax-checks every .js/.mjs in the repo (all agents' code).
+ * 2. Contract sanity.
+ * 3. Simulates crime / casino / ads end to end on a private bus with fake time.
+ */
+import { readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+let failures = 0, passes = 0;
+const check = (name, ok, extra = '') => {
+  if (ok) passes++; else failures++;
+  console.log(`${ok ? '  ok ' : '  FAIL'} ${name}${extra ? `  (${extra})` : ''}`);
+};
+const section = (s) => console.log(`\n${s}`);
+
+// ---------- 1. syntax ----------
+section('syntax');
+const walk = (dir) => readdirSync(dir).flatMap((f) => {
+  if (f.startsWith('.') || f === 'node_modules') return [];
+  const p = join(dir, f);
+  return statSync(p).isDirectory() ? walk(p) : /\.m?js$/.test(f) ? [p] : [];
+});
+for (const f of walk(ROOT)) {
+  try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); check(relative(ROOT, f), true); }
+  catch (e) { check(relative(ROOT, f), false, String(e.stderr).split('\n').find((l) => /Error/.test(l))); }
+}
+
+// ---------- shared test rig ----------
+class Bus extends EventTarget {
+  log = [];
+  emit(n, d = {}) { this.log.push([n, d]); this.dispatchEvent(new CustomEvent(n, { detail: d })); }
+  on(n, h) { const w = (e) => h(e.detail); this.addEventListener(n, w); return () => this.removeEventListener(n, w); }
+  last(n) { for (let i = this.log.length - 1; i >= 0; i--) if (this.log[i][0] === n) return this.log[i][1]; }
+  count(n) { return this.log.filter(([x]) => x === n).length; }
+}
+function seeded(seed = 42) { // mulberry32
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function fakeTimers() {
+  let t = 0, id = 0; const q = new Map();
+  return {
+    setTimeoutFn: (fn, ms) => { q.set(++id, { fn, at: t + ms }); return id; },
+    clearTimeoutFn: (i) => q.delete(i),
+    advance(ms) { t += ms; for (const [i, j] of [...q]) if (j.at <= t) { q.delete(i); j.fn(); } },
+  };
+}
+const memStorage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+
+const C = await import('../contracts/WORLD_CONTRACT.js');
+const { exactRtp, spinReels, evaluate, REEL_WEIGHTS } = await import('../src/casino/slots.js');
+const { createWallet } = await import('../src/crime/wallet.js');
+const { createCrime } = await import('../src/crime/crime.js');
+const { SPOTS, HIDE_ZONES, CAMERAS } = await import('../src/crime/spots.js');
+const { createCasino } = await import('../src/casino/casino.js');
+const { createAds } = await import('../src/ads/ad_manager.js');
+
+// ---------- 2. contract ----------
+section('contract');
+const w = (o) => C.latLonToWorld(o.lat, o.lon);
+const near = (a, b, m) => Math.hypot(a.x - b.x, a.z - b.z) <= m;
+const bb = Object.fromEntries(C.AD_PLACEMENTS.IN_WORLD_BILLBOARDS.map((b) => [b.id, b.worldPos]));
+check('Silo billboard sits at the Silo', near(bb.billboard_silo_circle, w(C.CAMPUS_LANDMARKS.SILO_CASINO), 20));
+check('G St billboard sits on G St', near(bb.billboard_g_street_arch, w(C.PARODY_TARGETS.CRAZY_DEEDS), 20));
+const windowS = (C.CLOCK_CONFIG.robberyEndHour - C.CLOCK_CONFIG.robberyStartHour) * C.CLOCK_CONFIG.realSecondsPerGameDay / 24;
+check('robbery window is >= 45 real seconds', windowS >= 45, `${windowS}s`);
+check('every slot symbol has a reel weight', Object.entries(C.SLOT_CABINETS).every(([id, c]) => c.symbols.every((s) => REEL_WEIGHTS[id][s] > 0)));
+check('crime spots are unique', new Set(SPOTS.map((s) => s.id)).size === SPOTS.length);
+check('3 hide zones, 4 cameras', HIDE_ZONES.length === 3 && CAMERAS.length === 4);
+
+// ---------- 3a. slots ----------
+section('slots');
+for (const id of Object.keys(C.SLOT_CABINETS)) {
+  const { rtp, jackpotProb } = exactRtp(id);
+  check(`${id} RTP in [0.88, 0.97]`, rtp >= 0.88 && rtp <= 0.97, `${(rtp * 100).toFixed(2)}%${jackpotProb ? `, jackpot 1 in ${Math.round(1 / jackpotProb)}` : ''}`);
+}
+{
+  const rng = seeded(7); let paid = 0; const N = 200000;
+  for (let i = 0; i < N; i++) paid += evaluate('CRAZY_HOT_777', spinReels('CRAZY_HOT_777', rng)).multiplier;
+  // Sim excludes the bonus round (~3% of RTP), so allow a 6% gap.
+  check('Monte Carlo agrees with enumeration', Math.abs(paid / N - exactRtp('CRAZY_HOT_777').rtp) < 0.06, `${(paid / N).toFixed(3)}`);
+}
+check('3x CASH_REGISTER triggers bonus', evaluate('CRAZY_HOT_777', ['CASH_REGISTER', 'CASH_REGISTER', 'CASH_REGISTER']).isBonusRound);
+check('5x GOLDEN_COW is jackpot', evaluate('COW_JACKPOT', Array(5).fill('GOLDEN_COW')).isJackpot);
+check('4-run pays more than 3-run', evaluate('COW_JACKPOT', ['TURKEY', 'TURKEY', 'TURKEY', 'TURKEY', 'MILK_JUG']).multiplier > evaluate('COW_JACKPOT', ['TURKEY', 'TURKEY', 'TURKEY', 'MILK_JUG', 'TURKEY']).multiplier);
+
+// ---------- 3b. crime ----------
+section('crime');
+function rig({ bucks = 20, seed = 1 } = {}) {
+  const bus = new Bus();
+  const storage = memStorage();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: bucks, freeSpins: 0, tools: ['BRICK'] }));
+  const wallet = createWallet({ bus, storage });
+  const crime = createCrime({ bus, rng: seeded(seed), wallet });
+  const tick = (s, step = 0.05) => { for (let t = 0; t < s; t += step) crime.update(step); };
+  const goto = (x, z) => bus.emit('player:move', { x, z });
+  const spot = (id) => SPOTS.find((s) => s.id === id);
+  const holdE = (s) => { bus.emit('input:interact', { down: true }); tick(s); bus.emit('input:interact', { down: false }); tick(0.1); };
+  return { bus, wallet, crime, tick, goto, spot, holdE };
+}
+
+{ // Full 2 AM heist: breach -> rip -> carry -> crack
+  const r = rig();
+  r.bus.emit('time:tick', { hourFloat: 2.2, isRobberyWindow: true });
+  const reg = r.spot('CRAZY_DEEDS:REGISTER');
+  r.goto(reg.x, reg.z); r.tick(0.1);
+  check('register prompt shown', r.bus.last('interact:prompt')?.targetId === 'CRAZY_DEEDS:REGISTER');
+  r.holdE(1.3);
+  check('breach -> RIPPING', r.crime.heist?.phase === 'RIPPING');
+  check('night breach is silent (0★)', r.crime.heat.stars === 0);
+  r.holdE(9.2);
+  const loot = r.wallet.unbankedLoot;
+  check('rip -> CARRYING with loot in range', r.crime.heist?.phase === 'CARRYING' && loot >= 350 && loot <= 1200, `$${loot}`);
+  check('carrying slows player to 0.75', r.bus.last('player:speedMultiplier')?.multiplier === 0.75);
+  const before = r.wallet.aggieBucks;
+  r.crime.heat.clear();
+  const f = r.spot('ARBORETUM_FENCE'); r.goto(f.x, f.z); r.tick(0.1);
+  r.holdE(3.2);
+  check('crack banks the loot', r.wallet.aggieBucks === before + loot && r.wallet.unbankedLoot === 0);
+  check('CRACKED emitted', r.bus.log.some(([n, d]) => n === 'heist:state' && d.phase === 'CRACKED'));
+  check('speed restored', r.bus.last('player:speedMultiplier')?.multiplier === 1);
+}
+
+{ // Daytime breach = 3 stars; silent alarm escalates
+  const r = rig();
+  r.bus.emit('time:tick', { hourFloat: 13, isRobberyWindow: false });
+  const reg = r.spot('WUNDERPUB:REGISTER'); r.goto(reg.x, reg.z); r.tick(0.1);
+  r.holdE(1.3);
+  check('daytime breach -> >=3★', r.crime.heat.stars >= 3);
+}
+
+{ // Silent alarm at night if too slow
+  const r = rig();
+  r.bus.emit('time:tick', { hourFloat: 2.0, isRobberyWindow: true });
+  const reg = r.spot('MUSHKAS_CAFE:REGISTER'); r.goto(reg.x, reg.z); r.tick(0.1);
+  r.holdE(1.3);
+  r.crime.heat.update = () => {}; // freeze cops so we only test the alarm
+  r.tick(26);
+  check('silent alarm adds 2★ after 25s', r.crime.heat.stars === 2);
+}
+
+{ // Bust -> bail ad keeps the loot
+  const r = rig({ bucks: 500 });
+  r.bus.emit('time:tick', { hourFloat: 2.2, isRobberyWindow: true });
+  const reg = r.spot('WOODCHUCKS_PIZZA:REGISTER'); r.goto(reg.x, reg.z); r.tick(0.1);
+  r.holdE(1.3); r.holdE(9.2);
+  const loot = r.wallet.unbankedLoot;
+  r.goto(reg.x - 30, reg.z); // step out of the store
+  r.crime.heat.atLeast(1);
+  r.tick(15); // TAPS rides 70m at 8 m/s and tackles a stationary player
+  check('stationary player gets BUSTED', r.crime.bust && r.bus.last('heist:state')?.phase === 'BUSTED');
+  r.bus.emit('ads:watch', { placementId: 'reward_instant_bail' });
+  r.tick(40);
+  check('bust timer pauses while bail ad plays', !!r.crime.bust);
+  r.bus.emit('ads:rewarded', { placementId: 'reward_instant_bail', grantedAt: 0 });
+  check('bail keeps loot + clears heat', r.wallet.unbankedLoot === loot && r.crime.heat.stars === 0 && r.crime.heist?.phase === 'CARRYING');
+}
+
+{ // Bust -> decline: loot lost, citation, respawn
+  const r = rig({ bucks: 500 });
+  r.crime.carried.push({ kind: 'BIKE', value: 100 });
+  r.goto(300, 300); r.crime.heat.atLeast(2); r.tick(15);
+  check('busted at 2★', !!r.crime.bust);
+  r.bus.emit('bust:accept');
+  check('decline: loot gone, $130 citation, respawn', r.wallet.unbankedLoot === 0 && r.wallet.aggieBucks === 370 && !!r.bus.last('player:respawn'));
+}
+
+{ // Hide zone sheds heat
+  const r = rig();
+  const ds = HIDE_ZONES.find((h) => h.id === 'DEATH_STAR');
+  r.goto(ds.x, ds.z); r.crime.heat.atLeast(2); r.tick(11);
+  check('Death Star sheds 2★ in ~10s', r.crime.heat.stars === 0);
+}
+
+{ // Bike rack needs cutters; shop sells them; chop at depot
+  const r = rig({ bucks: 100, seed: 3 });
+  const rack = r.spot('SHIELDS_RACK_1'); r.goto(rack.x, rack.z); r.tick(0.1);
+  check('rack asks for cutters', /bolt cutters/i.test(r.bus.last('interact:prompt')?.label));
+  r.bus.emit('shop:buy', { toolId: 'BOLT_CUTTERS' });
+  check('shop charges $75', r.wallet.aggieBucks === 25 && r.wallet.has('BOLT_CUTTERS'));
+  r.tick(0.1); r.holdE(3.6);
+  check('bike cut', r.crime.carried.some((c) => c.kind === 'BIKE'));
+  r.crime.heat.clear();
+  const chop = r.spot('DEPOT_CHOP'); const val = r.wallet.unbankedLoot;
+  r.goto(chop.x, chop.z); r.tick(0.1); r.holdE(1.6);
+  check('chop banks bike value', r.wallet.aggieBucks === 25 + val && r.wallet.unbankedLoot === 0);
+}
+
+{ // Bathroom raid + spray + nitro
+  const r = rig({ bucks: 200 });
+  r.bus.emit('time:tick', { hourFloat: 3, isRobberyWindow: true });
+  const b = r.spot('CRAZY_DEEDS:BATHROOM'); r.goto(b.x, b.z); r.tick(0.1); r.holdE(2.6);
+  check('bathroom raid pays $25 + 2AM achievement', r.wallet.aggieBucks === 225 && r.bus.last('achievement:unlock')?.id === '2AM_HAIRCUT');
+  r.bus.emit('shop:buy', { toolId: 'HOT_SAUCE_SPRAY' });
+  r.crime.heat.atLeast(1); r.tick(8.3); // TAPS closes to ~3.6m
+  r.bus.emit('input:spray');
+  check('spray stuns nearby cop', r.crime.heat.cops.some((c) => c.stunned > 0));
+  r.bus.emit('ads:rewarded', { placementId: 'reward_nitro_ebike_5m', grantedAt: 0 }); r.tick(0.1);
+  check('nitro ad -> 5 min speed buff', r.crime.nitro > 290 && r.bus.last('player:speedMultiplier')?.multiplier > 1);
+}
+
+// ---------- 3c. casino ----------
+section('casino');
+{
+  const bus = new Bus(); const storage = memStorage(); const t = fakeTimers();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 100 }));
+  const wallet = createWallet({ bus, storage });
+  const casino = createCasino({ bus, wallet, storage, rng: seeded(9), ...t });
+  bus.emit('slots:spin', { cabinetId: 'CRAZY_HOT_777', bet: 10 });
+  const res = bus.last('slots:result');
+  check('spin debits bet and credits payout', res && wallet.aggieBucks === 90 + res.payout);
+  const pot0 = casino.pot;
+  bus.emit('slots:spin', { cabinetId: 'COW_JACKPOT', bet: 25 });
+  check('cow spin feeds pot 4%', casino.pot >= pot0 + 1 - 1e-9 && bus.last('jackpot:contribute')?.amount === 1);
+  wallet.add(1000);
+  bus.emit('slots:spin', { cabinetId: 'COW_JACKPOT', bet: 1e9 });
+  check('bet clamped to maxBet', bus.last('slots:result')?.bet === 500);
+  while (wallet.aggieBucks >= 10) wallet.spend(10);
+  bus.emit('slots:spin', { cabinetId: 'CRAZY_HOT_777', bet: 10 });
+  check('broke -> ads:offer reload', bus.last('ads:offer')?.placementId === 'reward_5_free_spins');
+  bus.emit('ads:rewarded', { placementId: 'reward_5_free_spins', grantedAt: 0 });
+  check('reload ad -> +5 spins & $150', wallet.freeSpins === 5 && wallet.aggieBucks >= 150);
+  bus.emit('slots:spin', { cabinetId: 'CRAZY_HOT_777', useFreeSpin: true });
+  check('free spin uses token at 50 bet', wallet.freeSpins === 4 && bus.last('slots:result')?.bet === 50);
+  bus.emit('jackpot:remoteContribute', { amount: 1e9 });
+  check('rejects absurd peer contribution', casino.pot < 1e6);
+
+  // Rigged: jackpot + bonus
+  const allGold = () => 0.999999; // last symbol on every reel = GOLDEN_COW / AGGIE_777
+  const b2 = new Bus(); const s2 = memStorage(); s2.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 1000 }));
+  const w2 = createWallet({ bus: b2, storage: s2 });
+  createCasino({ bus: b2, wallet: w2, storage: s2, rng: allGold, ...t });
+  b2.emit('slots:spin', { cabinetId: 'COW_JACKPOT', bet: 25 });
+  check('5 golden cows pays the whole pot', b2.last('slots:result')?.isJackpot && b2.last('jackpot:won')?.amount >= 25000);
+
+  const regIdx = C.SLOT_CABINETS.CRAZY_HOT_777.symbols.indexOf('CASH_REGISTER');
+  const wts = Object.values(REEL_WEIGHTS.CRAZY_HOT_777); const tot = wts.reduce((a, b) => a + b);
+  const regMid = (wts.slice(0, regIdx).reduce((a, b) => a + b, 0) + wts[regIdx] / 2) / tot;
+  const b3 = new Bus(); const s3 = memStorage(); s3.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 1000 }));
+  const w3 = createWallet({ bus: b3, storage: s3 });
+  const c3 = createCasino({ bus: b3, wallet: w3, storage: s3, rng: () => regMid, ...t });
+  b3.emit('slots:spin', { cabinetId: 'CRAZY_HOT_777', bet: 10 });
+  check('3x registers -> bonus round', b3.last('slots:result')?.isBonusRound && !!b3.last('slots:bonus'));
+  for (let i = 0; i < 3; i++) b3.emit('slots:bonusSmash');
+  check('smashes pay', b3.last('slots:bonusSmashResult')?.smashesLeft === 7);
+  t.advance(30000);
+  check('bonus ends after 30s', !c3.bonus && b3.count('slots:bonusEnd') === 1);
+}
+
+// ---------- 3d. ads ----------
+section('ads');
+{
+  const bus = new Bus(); const t = fakeTimers();
+  createAds({ bus, ...t, now: () => 123 });
+  bus.emit('ads:watch', { placementId: 'reward_instant_bail' });
+  check('no adBreak -> house ad', bus.last('ads:houseAd')?.durationSeconds === 15);
+  bus.emit('ads:watch', { placementId: 'reward_5_free_spins' });
+  check('second request while busy fails', bus.last('ads:failed')?.reason === 'busy');
+  t.advance(14000); check('no reward before 15s', !bus.last('ads:rewarded'));
+  t.advance(1000); check('reward at 15s', bus.last('ads:rewarded')?.placementId === 'reward_instant_bail');
+  bus.emit('ads:watch', { placementId: 'nope' });
+  check('unknown placement rejected', bus.last('ads:failed')?.reason === 'unknown_placement');
+  bus.emit('ads:watch', { placementId: 'reward_nitro_ebike_5m' }); bus.emit('ads:cancel');
+  check('cancel -> no reward', bus.last('ads:failed')?.reason === 'cancelled');
+}
+{
+  const bus = new Bus(); const t = fakeTimers();
+  createAds({ bus, ...t, adBreak: (o) => { o.beforeReward(() => { o.beforeAd(); o.adViewed(); o.afterAd(); o.adBreakDone({ breakStatus: 'viewed' }); }); } });
+  bus.emit('ads:watch', { placementId: 'reward_5_free_spins' });
+  check('real adBreak viewed -> reward once', bus.count('ads:rewarded') === 1 && !bus.last('ads:houseAd'));
+}
+{
+  const bus = new Bus(); const t = fakeTimers();
+  createAds({ bus, ...t, adBreak: (o) => o.adBreakDone({ breakStatus: 'notReady' }) });
+  bus.emit('ads:watch', { placementId: 'reward_5_free_spins' });
+  t.advance(15000);
+  check('no fill -> house ad -> reward', !!bus.last('ads:houseAd') && bus.count('ads:rewarded') === 1);
+}
+{
+  const bus = new Bus(); const t = fakeTimers();
+  createAds({ bus, ...t, adBreak: () => {} }); // ad-blocked: script never answers
+  bus.emit('ads:watch', { placementId: 'reward_nitro_ebike_5m' });
+  t.advance(2500); t.advance(10000);
+  check('blocked script -> house ad -> reward', bus.count('ads:rewarded') === 1);
+}
+
+console.log(`\n${passes} passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);
