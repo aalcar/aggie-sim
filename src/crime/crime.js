@@ -61,7 +61,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     if (bailed) {
       toast('Bail posted. Loot intact, heat wiped.', 'good');
       heist = carryingRegister() ? { storeId: carryingRegister().storeId, phase: 'CARRYING', secondsLeft: 0 } : null;
-      emitHeist();
+      if (heist) emitHeist(); else bus.emit('heist:state', { storeId: null, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
     } else {
       const fine = Math.min(wallet.aggieBucks, tuning.citationPerStar * stars);
       carried = []; syncLoot();
@@ -291,6 +291,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     setInteract(down) { eDown = !!down; },
     spray,
     get hour() { return hour; },
+    get clockT() { return clockT; }, // camera sweep phase, for drawing cones
     get heist() { return heist; },
     get carried() { return carried; },
     get bust() { return bust; },

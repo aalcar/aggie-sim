@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aggie Simulator: 2D crime sandbox (dev only)</title>
+<!-- Dev-only top-down harness for playtesting crime/casino/ads before the 3D world lands.
+     The real game is 3D (Astra's world + Carbon's UI). Nothing here ships in index.html. -->
+<style>
+  :root { --glass: rgba(13,19,33,.68); --border: rgba(255,255,255,.14); --text: rgba(255,255,255,.94); --muted: rgba(255,255,255,.58); --gold: #FFBF00; --red: #FF453A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #0d1321; color: var(--text); font: 300 14px 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+  canvas { display: block; }
+  .glass { position: fixed; background: var(--glass); border: 1px solid var(--border); border-radius: 12px; backdrop-filter: blur(12px); padding: 10px 14px; }
+  #hud { top: 12px; left: 12px; min-width: 230px; }
+  #hud b { color: var(--gold); font-weight: 500; }
+  #stars { color: var(--red); font-size: 20px; letter-spacing: 2px; }
+  #prompt { bottom: 90px; left: 50%; transform: translateX(-50%); display: none; text-align: center; }
+  #ring { height: 4px; background: var(--gold); width: 0; margin-top: 6px; border-radius: 2px; }
+  #heist { top: 12px; left: 50%; transform: translateX(-50%); display: none; font-size: 18px; }
+  #toasts { position: fixed; bottom: 12px; left: 12px; display: flex; flex-direction: column; gap: 6px; }
+  #toasts div { background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+  #toasts .good { border-color: #2e8b57; } #toasts .bad { border-color: var(--red); }
+  #help { top: 12px; right: 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  #phone { right: 12px; bottom: 12px; width: 300px; display: none; }
+  #phone h3 { margin: 4px 0 6px; font-weight: 500; font-size: 13px; color: var(--gold); }
+  button { font: inherit; color: var(--text); background: rgba(255,255,255,.08); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 2px; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,.16); } button.cta { background: var(--gold); color: #022851; font-weight: 500; }
+  input { width: 70px; font: inherit; background: rgba(255,255,255,.08); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+  #reels { font-size: 13px; min-height: 20px; margin: 6px 0; }
+  .modal { inset: 0; position: fixed; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.5); }
+  .modal > div { background: var(--glass); border: 1px solid var(--border); border-radius: 14px; padding: 24px; text-align: center; max-width: 380px; backdrop-filter: blur(12px); }
+  .modal h2 { margin: 0 0 8px; font-weight: 500; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="glass">
+  <div><b id="bucks">$0</b> AggieBucks · <span id="spins">0</span> free spins</div>
+  <div>Unbanked: <b id="loot">$0</b></div>
+  <div id="stars"></div>
+  <div style="color:var(--muted)"><span id="clock"></span> · <span id="mode">on foot</span> · speed ×<span id="mult">1</span></div>
+</div>
+<div id="heist" class="glass"></div>
+<div id="prompt" class="glass"><span id="promptText"></span><div id="ring"></div></div>
+<div id="help" class="glass">
+  WASD move · B bike · E hold to interact · Q spray<br>
+  N AggiePhone (slots/shop/ads) · M full map · wheel zoom<br>
+  T jump to 1:55 AM · 2D dev sandbox: the real world is 3D
+</div>
+<div id="phone" class="glass">
+  <h3>Slots</h3>
+  <select id="cab"><option value="CRAZY_HOT_777">Crazy Deeds Hot Cash 777</option><option value="COW_JACKPOT">Tercero Cow Jackpot</option></select>
+  bet <input id="bet" type="number" value="10" min="10">
+  <div><button class="cta" id="spin">Spin</button><button id="free">Free spin</button><button id="smash" style="display:none">SMASH!</button></div>
+  <div id="reels"></div>
+  <div style="color:var(--muted)">Cow pot: $<span id="pot">0</span></div>
+  <button id="reload" style="display:none" class="cta">Watch 15s Ad → +5 Free Spins &amp; $150</button>
+  <h3>Shop</h3><div id="shop"></div>
+  <h3>Ads</h3><button id="nitro">Watch 10s Ad → 5-Min Turbo E-Bike</button>
+  <h3>Dev</h3><button id="rich">+$1,000</button><button id="reset">Reset save</button>
+</div>
+<div id="toasts"></div>
+<div id="bust" class="modal"><div>
+  <h2 style="color:var(--red)">BUSTED</h2>
+  <p>Loot at stake: <b id="stake">$0</b></p>
+  <button class="cta" id="bail">Watch 15s Ad → Instant Bail (Keep Stolen Loot!)</button><br>
+  <button id="takeL">Take the L</button>
+</div></div>
+<div id="adModal" class="modal"><div>
+  <h2>Ad break</h2>
+  <p id="adLabel"></p>
+  <p style="font-size:28px" id="adCount"></p>
+  <p style="color:var(--muted)">House ad · "Sponsor This Davis Billboard"</p>
+  <button id="adCancel">Close (no reward)</button>
+</div></div>
+
+<script type="module">
+import { DavisBus as bus, CAMPUS_LANDMARKS, PARODY_TARGETS, AD_PLACEMENTS, HEIST_TOOLS, CLOCK_CONFIG, GAME_TITLE, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import { SPOTS, CAMERAS, HIDE_ZONES, cameraAngle, RESPAWN } from './spots.js';
+import { startCrime } from './crime.js';
+import { startCasino } from '../casino/casino.js';
+import { startAds } from '../ads/ad_manager.js';
+
+document.title = `${GAME_TITLE}: 2D crime sandbox (dev only)`;
+const $ = (id) => document.getElementById(id);
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const P = STYLE_GUIDE.palette;
+
+startAds();
+const crime = startCrime();
+startCasino();
+
+// ---- player + clock (stand-ins for Astra's controller + lighting clock) ----
+const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0, bike: false };
+let speedMult = 1, hour = CLOCK_CONFIG.startingHour, fullMap = false, scale = 2.5;
+const WALK = 5, BIKE = 11; // m/s
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (e.code === 'KeyB') player.bike = !player.bike;
+  if (e.code === 'KeyN') $('phone').style.display = $('phone').style.display === 'block' ? 'none' : 'block';
+  if (e.code === 'KeyM') fullMap = !fullMap;
+  if (e.code === 'KeyT') hour = 1.92;
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('wheel', (e) => { scale = Math.max(0.3, Math.min(12, scale * (e.deltaY < 0 ? 1.15 : 0.87))); });
+
+// ---- bus -> HUD ----
+let cops = [], heistState = null, prompt = null, bustOpen = false;
+bus.on('wallet:update', (w) => { $('bucks').textContent = `$${w.aggieBucks.toLocaleString()}`; $('spins').textContent = w.freeSpins; $('loot').textContent = `$${w.unbankedLoot.toLocaleString()}`; $('stake').textContent = `$${w.unbankedLoot.toLocaleString()}`; });
+bus.on('heat:change', (h) => { $('stars').textContent = '★'.repeat(h.stars) + '☆'.repeat(5 - h.stars); });
+bus.on('cops:update', (d) => { cops = d.cops; });
+bus.on('player:speedMultiplier', (d) => { speedMult = d.multiplier; $('mult').textContent = d.multiplier; });
+bus.on('player:respawn', (d) => { player.x = d.x; player.z = d.z; });
+bus.on('interact:prompt', (d) => { prompt = d.targetId ? d : null; $('prompt').style.display = prompt ? 'block' : 'none'; $('promptText').textContent = d.label; $('ring').style.width = 0; });
+bus.on('interact:progress', (d) => { $('ring').style.width = `${d.progress * 100}%`; });
+bus.on('heist:state', (d) => {
+  heistState = d;
+  const el = $('heist');
+  el.style.display = d.phase === 'RIPPING' || d.phase === 'CARRYING' ? 'block' : 'none';
+  el.textContent = d.phase === 'RIPPING' ? `⏱ Silent alarm in ${d.secondsLeft}s` : `💰 Hauling a $${d.lootValue} register → Arboretum Fence`;
+  bustOpen = d.phase === 'BUSTED';
+  $('bust').style.display = bustOpen ? 'flex' : 'none';
+});
+const toast = ({ text, tone = 'info' }) => {
+  const d = document.createElement('div'); d.className = tone; d.textContent = text;
+  $('toasts').append(d); setTimeout(() => d.remove(), 4000);
+  while ($('toasts').children.length > 6) $('toasts').firstChild.remove();
+};
+bus.on('toast', toast);
+bus.on('achievement:unlock', (a) => toast({ text: `🏆 ${a.name}`, tone: 'good' }));
+
+// ---- busted + ads ----
+$('bail').onclick = () => bus.emit('ads:watch', { placementId: AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId });
+$('takeL').onclick = () => bus.emit('bust:accept');
+let adTimer;
+bus.on('ads:houseAd', (a) => {
+  $('adModal').style.display = 'flex'; $('adLabel').textContent = a.ctaLabel;
+  let left = a.durationSeconds; $('adCount').textContent = left;
+  clearInterval(adTimer); adTimer = setInterval(() => { $('adCount').textContent = Math.max(0, --left); }, 1000);
+});
+const closeAd = () => { clearInterval(adTimer); $('adModal').style.display = 'none'; };
+bus.on('ads:rewarded', closeAd); bus.on('ads:failed', closeAd);
+$('adCancel').onclick = () => bus.emit('ads:cancel');
+
+// ---- phone: slots / shop / ads / dev ----
+const reelEmoji = { DRUMSTICK: '🍗', PAPER_TOWEL: '🧻', HOT_SAUCE: '🌶️', CASH_REGISTER: '🧾', AGGIE_777: '7️⃣', BIKE_WHEEL: '🚲', TURKEY: '🦃', DEATH_STAR: '🏢', MILK_JUG: '🥛', GOLDEN_COW: '🐄' };
+$('spin').onclick = () => bus.emit('slots:spin', { cabinetId: $('cab').value, bet: +$('bet').value });
+$('free').onclick = () => bus.emit('slots:spin', { cabinetId: $('cab').value, useFreeSpin: true });
+$('smash').onclick = () => bus.emit('slots:bonusSmash');
+$('reload').onclick = () => { $('reload').style.display = 'none'; bus.emit('ads:watch', { placementId: AD_PLACEMENTS.REWARDED_SLOT_SPINS.placementId }); };
+$('nitro').onclick = () => bus.emit('ads:watch', { placementId: AD_PLACEMENTS.REWARDED_NITRO_BIKE.placementId });
+bus.on('slots:result', (r) => { $('reels').textContent = `${r.stops.map((s) => reelEmoji[s]).join(' ')}  →  ${r.payout ? `+$${r.payout}` : 'nothing'}${r.isJackpot ? ' 🚨 JACKPOT' : ''}`; });
+bus.on('slots:bonus', (b) => { $('smash').style.display = 'inline-block'; $('smash').textContent = `SMASH! (${b.maxSmashes})`; });
+bus.on('slots:bonusSmashResult', (r) => { $('smash').textContent = `SMASH! (${r.smashesLeft}) +$${r.award}`; });
+bus.on('slots:bonusEnd', (b) => { $('smash').style.display = 'none'; toast({ text: `Register Smash bonus: +$${b.total}`, tone: 'good' }); });
+bus.on('jackpot:update', (j) => { $('pot').textContent = j.pot.toLocaleString(); });
+bus.on('ads:offer', () => { $('reload').style.display = 'inline-block'; });
+for (const t of Object.values(HEIST_TOOLS)) {
+  if (!t.cost) continue;
+  const b = document.createElement('button'); b.textContent = `${t.name} $${t.cost}`;
+  b.onclick = () => bus.emit('shop:buy', { toolId: t.id }); $('shop').append(b);
+}
+$('rich').onclick = () => { /* dev cheat */ import('./wallet.js').then((m) => m.sharedWallet().add(1000)); };
+$('reset').onclick = () => { localStorage.removeItem('davisSim.wallet.v1'); localStorage.removeItem('davisSim.cowPot.v1'); location.reload(); };
+
+// ---- render ----
+const cv = $('c'), g = cv.getContext('2d');
+const fit = () => { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; };
+fit(); addEventListener('resize', fit);
+const landmarks = [...Object.values(CAMPUS_LANDMARKS).map((l) => ({ ...l, ...latLonToWorld(l.lat, l.lon), color: hex(P.yoloStucco) })),
+  ...Object.values(PARODY_TARGETS).map((l) => ({ ...l, name: l.displayName, ...latLonToWorld(l.lat, l.lon), color: hex(P.downtownBrick) }))];
+const spotColor = { REGISTER: P.crazyHotRed, BATHROOM: 0x7fb3ff, BIKE_RACK: P.bikeLaneGreen, FENCE: P.aggieGold, CHOP: P.aggieGold };
+const copColor = { TAPS: P.tapsNeonVest, AGGIE_HOST: 0xffffff, DAVIS_PD_BIKE: 0x3b82f6, PD_CRUISER: 0x1e3a8a, CHOPPER: 0xff453a };
+const darkness = (h) => { const d = Math.min(Math.abs(h - 2), 24 - Math.abs(h - 2)); return Math.max(0, Math.min(0.65, (8 - d) / 8 * 0.65)); };
+
+function draw() {
+  const W = cv.width, H = cv.height, dpr = devicePixelRatio;
+  const s = (fullMap ? Math.min(W / 1950, H / 1050) : scale * dpr);
+  const cx = fullMap ? 130 : player.x, cz = fullMap ? 200 : player.z;
+  const X = (x) => (x - cx) * s + W / 2, Z = (z) => (z - cz) * s + H / 2;
+  g.fillStyle = hex(P.yoloTurf); g.fillRect(0, 0, W, H);
+  // corridor road MU -> G St
+  g.strokeStyle = hex(P.asphaltRoad); g.lineWidth = 14 * s; g.lineCap = 'round';
+  g.beginPath(); landmarks.slice().sort((a, b) => a.x - b.x).forEach((l, i) => (i ? g.lineTo : g.moveTo).call(g, X(l.x), Z(l.z))); g.stroke();
+  // hide zones
+  g.setLineDash([6 * dpr, 6 * dpr]); g.strokeStyle = '#9fe8b0'; g.lineWidth = 2 * dpr;
+  for (const h of HIDE_ZONES) { g.beginPath(); g.arc(X(h.x), Z(h.z), h.radius * s, 0, Math.PI * 2); g.stroke(); }
+  g.setLineDash([]);
+  // billboards
+  g.fillStyle = hex(P.aggieGold);
+  for (const b of AD_PLACEMENTS.IN_WORLD_BILLBOARDS) g.fillRect(X(b.worldPos.x) - b.size[0] * s / 2, Z(b.worldPos.z) - 1.5 * s, b.size[0] * s, 3 * s);
+  // landmarks
+  g.font = `${11 * dpr}px Inter, sans-serif`; g.textAlign = 'center';
+  for (const l of landmarks) {
+    g.fillStyle = l.color; g.fillRect(X(l.x) - 9 * s, Z(l.z) - 9 * s, 18 * s, 18 * s);
+    g.fillStyle = '#fff'; g.fillText(l.name, X(l.x), Z(l.z) - Math.max(10 * s, 8 * dpr));
+  }
+  // cameras
+  for (const c of CAMERAS) {
+    const a = cameraAngle(c, crime.clockT);
+    g.fillStyle = 'rgba(255,69,58,.25)'; g.beginPath(); g.moveTo(X(c.x), Z(c.z));
+    g.arc(X(c.x), Z(c.z), c.range * s, a - c.halfAngle, a + c.halfAngle); g.closePath(); g.fill();
+  }
+  // spots
+  for (const sp of SPOTS) {
+    g.strokeStyle = hex(spotColor[sp.kind]); g.lineWidth = 2 * dpr;
+    g.beginPath(); g.arc(X(sp.x), Z(sp.z), sp.radius * s, 0, Math.PI * 2); g.stroke();
+  }
+  // cops
+  for (const c of cops) {
+    g.fillStyle = hex(copColor[c.type] ?? 0xffffff);
+    if (c.type === 'CHOPPER') { g.fillStyle = 'rgba(255,255,220,.18)'; g.beginPath(); g.arc(X(c.x), Z(c.z), 14 * s, 0, Math.PI * 2); g.fill(); g.fillStyle = '#ff453a'; }
+    g.beginPath(); g.arc(X(c.x), Z(c.z), Math.max(1.6 * s, 4 * dpr), 0, Math.PI * 2); g.fill();
+    if (c.stunned) { g.fillStyle = '#ff8a00'; g.fillText('🌶️', X(c.x), Z(c.z) - 8 * dpr); }
+  }
+  // player
+  g.save(); g.translate(X(player.x), Z(player.z)); g.rotate(-player.yaw);
+  const r = Math.max(2 * s, 6 * dpr);
+  g.fillStyle = hex(P.aggieGold); g.strokeStyle = hex(P.aggieNavy); g.lineWidth = 2 * dpr;
+  g.beginPath(); g.moveTo(0, -r * 1.4); g.lineTo(r, r); g.lineTo(-r, r); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+  // night
+  g.fillStyle = `rgba(13,19,33,${darkness(hour)})`; g.fillRect(0, 0, W, H);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  hour = (hour + dt * 24 / CLOCK_CONFIG.realSecondsPerGameDay) % 24;
+  const isRobberyWindow = hour >= CLOCK_CONFIG.robberyStartHour && hour < CLOCK_CONFIG.robberyEndHour;
+  bus.emit('time:tick', { hourFloat: hour, isRobberyWindow, lightingPhase: isRobberyWindow ? 'ROBBERY_2AM' : 'SANDBOX' });
+  const hh = Math.floor(hour), mm = Math.floor((hour % 1) * 60);
+  $('clock').textContent = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}${isRobberyWindow ? ' 🌙 HEIST WINDOW' : ''}`;
+  $('mode').textContent = player.bike ? 'bike' : 'on foot';
+
+  if (!bustOpen) {
+    let mx = 0, mz = 0;
+    if (keys.has('KeyW')) mz--; if (keys.has('KeyS')) mz++; if (keys.has('KeyA')) mx--; if (keys.has('KeyD')) mx++;
+    if (mx || mz) {
+      const l = Math.hypot(mx, mz), v = (player.bike ? BIKE : WALK) * speedMult * dt;
+      player.x += (mx / l) * v; player.z += (mz / l) * v;
+      player.yaw = Math.atan2(-mx, -mz);
+    }
+  }
+  bus.emit('player:move', { x: player.x, y: 0, z: player.z, yaw: player.yaw, isBiking: player.bike, carryingRegisterId: heistState?.phase === 'CARRYING' ? heistState.storeId : null, heatStars: crime.heat.stars });
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

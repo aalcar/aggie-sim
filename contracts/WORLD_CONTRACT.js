@@ -26,7 +26,7 @@ export function latLonToWorld(lat, lon) {
 export const CLOCK_CONFIG = Object.freeze({
   realSecondsPerGameDay: 480, // 8 real minutes = 24 game hours
   robberyStartHour: 2.0,      // 2:00 AM
-  robberyEndHour: 4.5,        // 4:30 AM (60 real seconds of low-light prime heist time)
+  robberyEndHour: 5.0,        // 5:00 AM (60 real seconds of low-light prime heist time)
   startingHour: 17.25,        // Spawn right into Yolo Golden Hour
 });
 

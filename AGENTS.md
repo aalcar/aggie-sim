@@ -17,7 +17,9 @@ Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js`
 Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero via CDN importmap in `index.html`.
 
 - Run: `python3 -m http.server 8000` then open http://localhost:8000
-- Gate: `node tools/verify.mjs` must pass before every push.
+- Gate: `node tools/verify.mjs` must pass before every push (CI runs it too).
+- 2D crime sandbox (dev only, the real world is 3D): http://localhost:8000/src/crime/sandbox.html
+- Deploy: Vercel, static, no build. Until `index.html` exists, `/` serves the sandbox (`vercel.json`); a real `index.html` wins automatically.
 
 ## Git
 

@@ -67,7 +67,7 @@ const bb = Object.fromEntries(C.AD_PLACEMENTS.IN_WORLD_BILLBOARDS.map((b) => [b.
 check('Silo billboard sits at the Silo', near(bb.billboard_silo_circle, w(C.CAMPUS_LANDMARKS.SILO_CASINO), 20));
 check('G St billboard sits on G St', near(bb.billboard_g_street_arch, w(C.PARODY_TARGETS.CRAZY_DEEDS), 20));
 const windowS = (C.CLOCK_CONFIG.robberyEndHour - C.CLOCK_CONFIG.robberyStartHour) * C.CLOCK_CONFIG.realSecondsPerGameDay / 24;
-check('robbery window is >= 45 real seconds', windowS >= 45, `${windowS}s`);
+check('robbery window is 60 real seconds', windowS === 60, `${windowS}s`);
 check('every slot symbol has a reel weight', Object.entries(C.SLOT_CABINETS).every(([id, c]) => c.symbols.every((s) => REEL_WEIGHTS[id][s] > 0)));
 check('crime spots are unique', new Set(SPOTS.map((s) => s.id)).size === SPOTS.length);
 check('3 hide zones, 4 cameras', HIDE_ZONES.length === 3 && CAMERAS.length === 4);

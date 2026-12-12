@@ -21,7 +21,7 @@ Inspired by Downtown Davis's real 2026 string of 30-second cash-register break-i
 1. **Petty Campus & Bathroom Hustles (Anytime, 1 Star):**
    - **Shields Bike-Rack Snatching:** Hold `E` with bolt cutters (`3.5s`, or `1.2s` with Golden Cutters) to liberate unattended bikes and chop them near the Train Depot.
    - **G Street Bathroom Supply Raid:** Sneak into **Crazy Deeds** or **Woodchuck's** restrooms to loot bulk paper towels and soap dispensers (+\$25 AggieBucks) or unlock the *"2 AM Mystery Bathroom Haircut"* achievement.
-2. **The Signature 30-Second Cash Register Smash-and-Grab (2:00 AM – 4:30 AM Turbo Window):**
+2. **The Signature 30-Second Cash Register Smash-and-Grab (2:00 AM – 5:00 AM Turbo Window):**
    - With our **8-minute turbo day cycle**, `2:00 AM` hits every 8 real minutes for 60 full seconds of low-light Downtown heist mayhem (daytime robberies are also possible, but trigger instant 3-star PD alarms).
    - **Breach -> 30s Rip -> Getaway -> Crack:** Toss a Quad Brick or pry the door, hold `E` to yank the heavy register cord loose before the 30s silent alarm expires, load it onto a **Cargo E-Bike** (or sprint at `-25%` speed), dodge security camera cones, and crack it open at the **Arboretum Culvert Fence** for **\$220 – \$1,350 AggieBucks**.
 3. **1–5 Star "Aggie Heat" Pursuit Escalation:**
