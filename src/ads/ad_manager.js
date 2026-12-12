@@ -1,0 +1,90 @@
+/**
+ * Rewarded ads: 'ads:watch' { placementId } -> 'ads:rewarded' { placementId, grantedAt }.
+ * Uses Google H5 Games Ads (adBreak) when ADSENSE_CLIENT is set and an ad is ready; otherwise
+ * (offline, ad-blocked, no fill, frequency-capped) falls back to a house ad: emits 'ads:houseAd'
+ * so the UI shows a countdown modal, then rewards after the placement's duration.
+ */
+import { DavisBus, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
+
+/** One-line swap once AdSense for Games approves the site, e.g. 'ca-pub-1234567890123456'. */
+export const ADSENSE_CLIENT = '';
+/** Keep 'on' until approval; Google serves test ads and won't count impressions. */
+export const ADBREAK_TEST = 'on';
+/** No callback from adBreak within this long = script blocked/dead: use the house ad. */
+const ADBREAK_SILENCE_MS = 2500;
+
+const PLACEMENTS = Object.fromEntries(
+  Object.values(AD_PLACEMENTS).filter((p) => p.placementId).map((p) => [p.placementId, p]),
+);
+
+export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, now = Date.now } = {}) {
+  let busy = null; // { placementId, timer, done }
+
+  const finish = (ok, reason) => {
+    if (!busy || busy.done) return;
+    busy.done = true;
+    clearTimeoutFn(busy.timer);
+    const { placementId } = busy;
+    busy = null;
+    bus.emit('ads:showing', { showing: false });
+    if (ok) bus.emit('ads:rewarded', { placementId, grantedAt: now() });
+    else bus.emit('ads:failed', { placementId, reason });
+  };
+
+  const houseAd = (p) => {
+    if (!busy || busy.done) return;
+    clearTimeoutFn(busy.timer);
+    bus.emit('ads:showing', { showing: true });
+    bus.emit('ads:houseAd', { placementId: p.placementId, durationSeconds: p.durationSeconds, ctaLabel: p.ctaLabel });
+    busy.timer = setTimeoutFn(() => finish(true), p.durationSeconds * 1000);
+  };
+
+  function watch({ placementId } = {}) {
+    const p = PLACEMENTS[placementId];
+    if (!p) return bus.emit('ads:failed', { placementId, reason: 'unknown_placement' });
+    if (busy) return bus.emit('ads:failed', { placementId, reason: 'busy' });
+    busy = { placementId, timer: null, done: false };
+    if (!adBreak) return houseAd(p);
+
+    let heard = false;
+    busy.timer = setTimeoutFn(() => { if (!heard) houseAd(p); }, ADBREAK_SILENCE_MS);
+    try {
+      adBreak({
+        type: 'reward',
+        name: placementId,
+        beforeAd: () => { heard = true; bus.emit('ads:showing', { showing: true }); },
+        afterAd: () => bus.emit('ads:showing', { showing: false }),
+        beforeReward: (showAdFn) => { heard = true; clearTimeoutFn(busy?.timer); showAdFn(); }, // player already opted in by clicking
+        adDismissed: () => finish(false, 'dismissed'),
+        adViewed: () => finish(true),
+        adBreakDone: (info) => { heard = true; if (busy && !busy.done) houseAd(p); /* no fill: info.breakStatus */ void info; },
+      });
+    } catch {
+      houseAd(p);
+    }
+  }
+
+  const offs = [
+    bus.on('ads:watch', watch),
+    bus.on('ads:cancel', () => finish(false, 'cancelled')),
+  ];
+  return { watch, get busy() { return busy?.placementId ?? null; }, dispose() { offs.forEach((f) => f()); } };
+}
+
+/** Browser boot: loads the H5 Games Ads script when a client id is set. */
+export function startAds() {
+  let adBreak = null;
+  if (ADSENSE_CLIENT && typeof document !== 'undefined') {
+    const s = document.createElement('script');
+    s.async = true;
+    s.crossOrigin = 'anonymous';
+    s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT}`;
+    if (ADBREAK_TEST === 'on') s.dataset.adbreakTest = 'on';
+    document.head.appendChild(s);
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adBreak = window.adConfig = (o) => window.adsbygoogle.push(o);
+    window.adConfig({ preloadAdBreaks: 'on', sound: 'on' });
+    adBreak = window.adBreak;
+  }
+  return createAds({ adBreak });
+}

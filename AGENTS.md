@@ -1,4 +1,6 @@
-# Davis Simulator — Agent Rules
+# Aggie Simulator — Agent Rules
+
+Game title is **Aggie Simulator** (`GAME_TITLE` in the contract). Use it for every user-facing title; internal names like `DavisBus` stay.
 
 Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js` are **read-only truth**: import them, never edit them. Need a contract change? Ask the founder.
 
@@ -29,6 +31,7 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | --- | --- | --- |
 | `input:interact` | UI (touch button) | `{ down: boolean }` — same as holding/releasing `E` (crime also listens to the keyboard) |
 | `input:spray` | UI (touch button) | `{}` — same as `Q` (ghost-pepper spray) |
+| `interact:prompt` with `targetId: null` | crime | clears the prompt |
 | `interact:progress` | crime | `{ targetId, progress: 0..1 }` — hold-E ring |
 | `cops:update` | crime | `{ cops: [{ id, type, x, z, yaw, stunned }] }` — every frame while heat > 0 |
 | `player:speedMultiplier` | crime | `{ multiplier, reason }` — player controller multiplies its speed by this |
@@ -50,6 +53,9 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `jackpot:remoteWon` | net | `{ amount }` — a peer hit the jackpot |
 | `ads:houseAd` | ads | `{ placementId, durationSeconds, ctaLabel }` — UI shows fallback ad modal with countdown |
 | `ads:failed` | ads | `{ placementId, reason }` |
+| `ads:cancel` | UI | `{}` — player closed the house ad early (no reward) |
+| `ads:showing` | ads | `{ showing }` — pause game audio while true (Google H5 policy) |
+| `ads:offer` | casino | `{ placementId, cabinetId }` — player is broke: show the "+5 Free Spins" ad button |
 | `buff:nitro` | ads/crime | `{ active, secondsLeft }` |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.

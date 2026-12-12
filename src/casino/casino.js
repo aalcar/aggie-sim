@@ -1,0 +1,110 @@
+/**
+ * Casino wiring: 'slots:spin' -> wallet -> 'slots:result', Register Smash bonus, Tercero Cow progressive pot
+ * (P2P-shared via net relaying 'jackpot:contribute' / 'jackpot:won'), and the "+5 free spins" ad reward.
+ */
+import { DavisBus, SLOT_CABINETS, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
+import { spinReels, evaluate, BONUS, FREE_SPIN, JACKPOT_SEED } from './slots.js';
+import { sharedWallet } from '../crime/wallet.js';
+
+const POT_KEY = 'davisSim.cowPot.v1';
+
+export function createCasino({
+  bus = DavisBus, rng = Math.random, wallet = sharedWallet(), storage = globalThis.localStorage,
+  setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout,
+} = {}) {
+  let pot = Number(storage?.getItem(POT_KEY)) || JACKPOT_SEED;
+  let bonus = null; // { cabinetId, bet, total, smashesLeft, timer }
+  const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
+  const savePot = () => { try { storage?.setItem(POT_KEY, String(Math.round(pot))); } catch { /* ignore */ } };
+  const emitPot = () => { savePot(); bus.emit('jackpot:update', { pot: Math.round(pot) }); };
+
+  function spin({ cabinetId, bet, useFreeSpin } = {}) {
+    const cab = SLOT_CABINETS[cabinetId];
+    if (!cab || bonus) return null;
+    let boost = 1;
+    if (useFreeSpin) {
+      if (!wallet.useSpin()) { toast('No free spins left.', 'bad'); return null; }
+      bet = cab.minBet * FREE_SPIN.betMultipleOfMin;
+      boost = FREE_SPIN.payoutBoost;
+    } else {
+      bet = Math.round(Math.min(cab.maxBet, Math.max(cab.minBet, Number(bet) || cab.minBet)));
+      if (!wallet.spend(bet)) {
+        toast('Out of AggieBucks!', 'bad');
+        bus.emit('ads:offer', { placementId: AD_PLACEMENTS.REWARDED_SLOT_SPINS.placementId, cabinetId });
+        return null;
+      }
+    }
+
+    if (cab.progressiveContributionRate) {
+      const amount = bet * cab.progressiveContributionRate;
+      pot += amount;
+      bus.emit('jackpot:contribute', { amount });
+      emitPot();
+    }
+
+    const stops = spinReels(cabinetId, rng);
+    const r = evaluate(cabinetId, stops);
+    let payout = Math.round(bet * r.multiplier * boost);
+    if (r.isJackpot) {
+      payout = Math.round(pot);
+      bus.emit('jackpot:won', { amount: payout });
+      pot = JACKPOT_SEED;
+      emitPot();
+      bus.emit('achievement:unlock', { id: 'COW_JACKPOT', name: 'Tercero Cow Tipper Supreme' });
+    }
+    if (payout) wallet.add(payout);
+    const result = { cabinetId, stops, payout, isJackpot: r.isJackpot, isBonusRound: r.isBonusRound, bet };
+    bus.emit('slots:result', result);
+    if (r.isBonusRound) startBonus(cabinetId, bet);
+    return result;
+  }
+
+  function startBonus(cabinetId, bet) {
+    bonus = { cabinetId, bet, total: 0, smashesLeft: BONUS.maxSmashes, timer: setTimeoutFn(endBonus, BONUS.durationSeconds * 1000) };
+    bus.emit('slots:bonus', { cabinetId, bet, durationSeconds: BONUS.durationSeconds, maxSmashes: BONUS.maxSmashes });
+  }
+
+  function smash() {
+    if (!bonus || bonus.smashesLeft <= 0) return;
+    const m = BONUS.smashMultipliers[Math.floor(rng() * BONUS.smashMultipliers.length)];
+    const award = bonus.bet * m;
+    bonus.total += award; bonus.smashesLeft--;
+    wallet.add(award); // credit per smash so a closed tab never eats winnings
+    bus.emit('slots:bonusSmashResult', { award, total: bonus.total, smashesLeft: bonus.smashesLeft });
+    if (!bonus.smashesLeft) endBonus();
+  }
+
+  function endBonus() {
+    if (!bonus) return;
+    clearTimeoutFn(bonus.timer);
+    bus.emit('slots:bonusEnd', { total: bonus.total });
+    bonus = null;
+  }
+
+  const offs = [
+    bus.on('slots:spin', spin),
+    bus.on('slots:bonusSmash', smash),
+    bus.on('jackpot:remoteContribute', (d) => {
+      const a = Number(d?.amount);
+      // Trust boundary: peers are untrusted. Cap to what one max-bet spin can add.
+      if (a > 0 && a <= SLOT_CABINETS.COW_JACKPOT.maxBet * SLOT_CABINETS.COW_JACKPOT.progressiveContributionRate) { pot += a; emitPot(); }
+    }),
+    bus.on('jackpot:remoteWon', (d) => {
+      pot = JACKPOT_SEED; emitPot();
+      const amt = Math.round(Number(d?.amount) || 0);
+      toast(`Someone just hit the Tercero Cow Jackpot${amt ? ` for $${amt.toLocaleString()}` : ''}! 🐄`, 'good');
+    }),
+    bus.on('ads:rewarded', (d) => {
+      const p = AD_PLACEMENTS.REWARDED_SLOT_SPINS;
+      if (d?.placementId !== p.placementId) return;
+      wallet.addSpins(p.rewardSpins);
+      wallet.add(p.rewardAggieBucks);
+      toast(`+${p.rewardSpins} free spins & $${p.rewardAggieBucks}!`, 'good');
+    }),
+  ];
+  emitPot();
+
+  return { spin, smash, get pot() { return pot; }, get bonus() { return bonus; }, dispose() { offs.forEach((f) => f()); } };
+}
+
+export const startCasino = () => createCasino();
