@@ -1,8 +1,10 @@
 /**
- * DAVIS SIMULATOR — LOCKED PHASE-0 WORLD CONTRACT (TONIGHT BLITZ EDITION)
+ * AGGIE SIMULATOR — LOCKED PHASE-0 WORLD CONTRACT (TONIGHT BLITZ EDITION)
  * Shared single source of truth for Astra 6.3, Opus 5.5, and Carbon.
  * Zero-build ES Module: import directly in browser & tools.
  */
+
+export const GAME_TITLE = 'Aggie Simulator';
 
 export const WORLD_ORIGIN = Object.freeze({
   name: 'Memorial Union Flagpole',

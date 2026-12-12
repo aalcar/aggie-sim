@@ -14,4 +14,4 @@ All core decisions are now locked into `WORLD_CONTRACT.js` and `STYLE_GUIDE.js` 
 | **Q8. Day/Night Clock Speed** | **Defaulted: 8-Min Turbo Cycle** | `2:00 AM – 4:30 AM` prime heist window hits every 8 real minutes (60s duration) + risky high-heat daytime robberies anytime |
 | **Q9. Multiplayer Rules** | **Defaulted: 30-Player P2P Chaos Lobby** | See other bikers crash, carry registers, flee cops, and celebrate Silo Casino jackpots via zero-server `Trystero` WebRTC |
 | **Q10. Build Stack** | **Defaulted: Zero-Build Vanilla ES Modules** | Runs instantly via `python3 -m http.server 8000` and deploys to Cloudflare Pages in 10 seconds |
-| **Q11. Game Title** | **Defaulted: Davis Simulator** | Splash headline: **DAVIS SIMULATOR** (`davissimulator.com`) |
+| **Q11. Game Title** | **LOCKED: Aggie Simulator** | Splash headline: **AGGIE SIMULATOR** (`GAME_TITLE` in `WORLD_CONTRACT.js`; domain TBD) |

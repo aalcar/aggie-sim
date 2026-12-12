@@ -1,4 +1,6 @@
-# Davis Simulator — Agent Rules
+# Aggie Simulator — Agent Rules
+
+Game title is **Aggie Simulator** (`GAME_TITLE` in the contract). Use it for every user-facing title; internal names like `DavisBus` stay.
 
 Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js` are **read-only truth**: import them, never edit them. Need a contract change? Ask the founder.
 

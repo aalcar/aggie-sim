@@ -1,5 +1,5 @@
 /**
- * DAVIS SIMULATOR — LOCKED VISUAL STYLE GUIDE
+ * AGGIE SIMULATOR — LOCKED VISUAL STYLE GUIDE
  * Zero-build ES Module shared by Astra 6.3 (3D shaders/materials) and Carbon (HUD/Slots).
  */
 
