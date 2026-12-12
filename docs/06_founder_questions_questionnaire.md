@@ -11,7 +11,7 @@ All core decisions are now locked into `WORLD_CONTRACT.js` and `STYLE_GUIDE.js` 
 | **Q5. Weapon Guardrail** | **LOCKED: Slapstick Tools Only (Zero Guns)** | Quad bricks, rusty/golden bolt cutters, ghost-pepper hot-sauce spray, cargo e-bikes |
 | **Q6. Signature Crimes** | **LOCKED: Register Rip + Petty Davis Lore** | 30-second 2:00 AM cash-register rip, bathroom paper-towel/soap raids, bike-rack bolt cutting |
 | **Q7. Day-1 Map Boundary** | **Defaulted: Core Campus-to-G-Street Corridor** | Continuous 12–16 chunk playable strip from Tercero Cows through Silo/Death Star/Quad straight east to G Street & Train Depot |
-| **Q8. Day/Night Clock Speed** | **Defaulted: 8-Min Turbo Cycle** | `2:00 AM – 4:30 AM` prime heist window hits every 8 real minutes (60s duration) + risky high-heat daytime robberies anytime |
+| **Q8. Day/Night Clock Speed** | **Defaulted: 8-Min Turbo Cycle** | `2:00 AM – 5:00 AM` prime heist window hits every 8 real minutes (60s duration) + risky high-heat daytime robberies anytime |
 | **Q9. Multiplayer Rules** | **Defaulted: 30-Player P2P Chaos Lobby** | See other bikers crash, carry registers, flee cops, and celebrate Silo Casino jackpots via zero-server `Trystero` WebRTC |
 | **Q10. Build Stack** | **Defaulted: Zero-Build Vanilla ES Modules** | Runs instantly via `python3 -m http.server 8000` and deploys to Cloudflare Pages in 10 seconds |
 | **Q11. Game Title** | **LOCKED: Aggie Simulator** | Splash headline: **AGGIE SIMULATOR** (`GAME_TITLE` in `WORLD_CONTRACT.js`; domain TBD) |
