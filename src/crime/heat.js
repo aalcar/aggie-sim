@@ -5,24 +5,25 @@
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 import { HIDE_ZONES } from './spots.js';
 
-// ponytail: speeds are guesses until Astra's player controller lands; tune here against real walk/bike speeds.
+// Tuned for walk 10 m/s, bike 40 m/s (sandbox). Bike outruns TAPS/Host; PD bike catches a register-laden bike (30 m/s);
+// cruisers catch everything but nitro (54 m/s). Retune if Astra's controller speeds differ.
 export const HEAT_TUNING = {
   tiers: [
     null,
-    { chaserType: 'TAPS', unit: 'TAPS', speed: 8, count: 1 },
-    { chaserType: 'AGGIE_HOST', unit: 'AGGIE_HOST', speed: 10, count: 2 },
-    { chaserType: 'DAVIS_PD_BIKE', unit: 'DAVIS_PD_BIKE', speed: 12.5, count: 3 },
-    { chaserType: 'PD_CRUISER', unit: 'PD_CRUISER', speed: 16, count: 3 },
-    { chaserType: 'CHOPPER', unit: 'PD_CRUISER', speed: 17, count: 4, chopper: true },
+    { chaserType: 'TAPS', unit: 'TAPS', speed: 25, count: 1 },
+    { chaserType: 'AGGIE_HOST', unit: 'AGGIE_HOST', speed: 30, count: 2 },
+    { chaserType: 'DAVIS_PD_BIKE', unit: 'DAVIS_PD_BIKE', speed: 38, count: 3 },
+    { chaserType: 'PD_CRUISER', unit: 'PD_CRUISER', speed: 46, count: 3 },
+    { chaserType: 'CHOPPER', unit: 'PD_CRUISER', speed: 48, count: 4, chopper: true },
   ],
-  catchRadius: { TAPS: 2.2, AGGIE_HOST: 2.6, DAVIS_PD_BIKE: 2.2, PD_CRUISER: 3.5 },
+  catchRadius: { TAPS: 4, AGGIE_HOST: 4.5, DAVIS_PD_BIKE: 4, PD_CRUISER: 6 },
   catchSeconds: 1.0,
-  spawnDistance: 70,
-  loseDistance: 90,
+  spawnDistance: 200,
+  loseDistance: 250,
   loseSecondsPerStar: 10,
   hideSecondsPerStar: 5,
-  chopperSpeed: 22,
-  sprayRadius: 6,
+  chopperSpeed: 60,
+  sprayRadius: 10,
   sprayCooldown: 8,
   stunSeconds: 4,
 };
