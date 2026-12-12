@@ -1,0 +1,66 @@
+# Davis Simulator — Agent Rules
+
+Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js` are **read-only truth**: import them, never edit them. Need a contract change? Ask the founder.
+
+## Ownership (do not write outside your folders)
+
+| Agent | Owns |
+| --- | --- |
+| Astra 6.3 | `tools/` (except `tools/verify.mjs`), `data/`, `src/core/`, `src/world/`, `src/player/` |
+| Opus 5.5 | `src/crime/`, `src/casino/`, `src/ads/`, `tools/verify.mjs` |
+| Carbon | `index.html`, `styles/`, `src/ui/`, `src/net/` |
+
+## Stack
+
+Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero via CDN importmap in `index.html`.
+
+- Run: `python3 -m http.server 8000` then open http://localhost:8000
+- Gate: `node tools/verify.mjs` must pass before every push.
+
+## Git
+
+Work on a branch named `<agent>/<topic>` (e.g. `astra/world-chunks`), open a PR into `main`. Small commits. Never force-push `main`.
+
+## Event bus
+
+All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js` (`DavisBus.emit(name, detail)` / `DavisBus.on(name, fn)`). The contract lists the core events. Extra events are listed below; add yours to this table in your PR.
+
+| Event | Emitted by | Detail |
+| --- | --- | --- |
+| `input:interact` | UI (touch button) | `{ down: boolean }` — same as holding/releasing `E` (crime also listens to the keyboard) |
+| `input:spray` | UI (touch button) | `{}` — same as `Q` (ghost-pepper spray) |
+| `interact:progress` | crime | `{ targetId, progress: 0..1 }` — hold-E ring |
+| `cops:update` | crime | `{ cops: [{ id, type, x, z, yaw, stunned }] }` — every frame while heat > 0 |
+| `player:speedMultiplier` | crime | `{ multiplier, reason }` — player controller multiplies its speed by this |
+| `player:respawn` | crime | `{ x, z }` — teleport player (after a bust) |
+| `bust:accept` | UI | `{}` — player declines the bail ad and takes the L |
+| `inventory:update` | crime | `{ tools: string[] }` — owned `HEIST_TOOLS` ids |
+| `shop:buy` | UI (AggiePhone) | `{ toolId }` |
+| `toast` | anyone | `{ text, tone: 'info'\|'good'\|'bad' }` |
+| `achievement:unlock` | crime/casino | `{ id, name }` |
+| `slots:spin` | UI | `{ cabinetId, bet, useFreeSpin }` — casino answers with `slots:result` |
+| `slots:bonus` | casino | `{ cabinetId, bet, durationSeconds, maxSmashes }` — start Register Smash mini-game |
+| `slots:bonusSmash` | UI | `{}` — player smashed one register |
+| `slots:bonusSmashResult` | casino | `{ award, total, smashesLeft }` |
+| `slots:bonusEnd` | casino | `{ total }` |
+| `jackpot:update` | casino | `{ pot }` |
+| `jackpot:contribute` | casino | `{ amount }` — net relays to peers |
+| `jackpot:remoteContribute` | net | `{ amount }` — a peer's contribution |
+| `jackpot:won` | casino | `{ amount }` — net relays to peers |
+| `jackpot:remoteWon` | net | `{ amount }` — a peer hit the jackpot |
+| `ads:houseAd` | ads | `{ placementId, durationSeconds, ctaLabel }` — UI shows fallback ad modal with countdown |
+| `ads:failed` | ads | `{ placementId, reason }` |
+| `buff:nitro` | ads/crime | `{ active, secondsLeft }` |
+
+Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
+
+## Boot
+
+`index.html` must call, once, after the world loads:
+
+```js
+import { startAds } from './src/ads/ad_manager.js';
+import { startCrime } from './src/crime/crime.js';
+import { startCasino } from './src/casino/casino.js';
+startAds(); startCrime(); startCasino();
+```
