@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- / rewrites here on Vercel: pin the base so relative module imports resolve from this folder. -->
+<base href="/src/crime/">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aggie Simulator: 2D crime sandbox (dev only)</title>
 <!-- Dev-only top-down harness for playtesting crime/casino/ads before the 3D world lands.
@@ -88,10 +90,6 @@ const $ = (id) => document.getElementById(id);
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const P = STYLE_GUIDE.palette;
 
-startAds();
-const crime = startCrime();
-startCasino();
-
 // ---- player + clock (stand-ins for Astra's controller + lighting clock) ----
 const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0, bike: false };
 let speedMult = 1, hour = CLOCK_CONFIG.startingHour, fullMap = false, scale = 2.5;
@@ -166,6 +164,11 @@ for (const t of Object.values(HEIST_TOOLS)) {
 }
 $('rich').onclick = () => { /* dev cheat */ import('./wallet.js').then((m) => m.sharedWallet().add(1000)); };
 $('reset').onclick = () => { localStorage.removeItem('davisSim.wallet.v1'); localStorage.removeItem('davisSim.cowPot.v1'); location.reload(); };
+
+// ---- boot systems after HUD listeners so the first wallet/heat events land ----
+startAds();
+const crime = startCrime();
+startCasino();
 
 // ---- render ----
 const cv = $('c'), g = cv.getContext('2d');
