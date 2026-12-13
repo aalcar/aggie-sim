@@ -1,0 +1,450 @@
+/**
+ * Dynamic 8-minute Yolo Golden Hour -> Dusk -> 2:00 AM Robbery -> Noon lighting & sky system.
+ * Pure ES Module — uses `three` via browser importmap.
+ */
+import * as THREE from 'three';
+import { CLOCK_CONFIG, DavisBus } from '../../contracts/WORLD_CONTRACT.js';
+import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+
+const HOURS_PER_DAY = 24;
+const TICK_EMIT_INTERVAL = 0.2; // ~5 Hz
+
+// Sort keyframes by hour ascending for cyclic wrap interpolation (2.0, 12.0, 17.5, 20.0)
+const SORTED_KEYFRAMES = [...STYLE_GUIDE.lightingKeyframes]
+  .sort((a, b) => a.hour - b.hour)
+  .map((kf) => ({
+    ...kf,
+    skyColor: new THREE.Color(kf.skyHex),
+    fogColor: new THREE.Color(kf.fogHex),
+    sunColor: new THREE.Color(kf.sunHex),
+    streetlampColor: new THREE.Color(kf.streetlampHex ?? 0xffaa4c),
+  }));
+
+const FOG_DENSITY_BY_NAME = {
+  NOON: 0.0009,
+  YOLO_GOLDEN_HOUR: 0.00145,
+  DUSK: 0.00175,
+  ROBBERY_2AM: 0.00205,
+};
+
+function wrapHour(h) {
+  const r = h % HOURS_PER_DAY;
+  return r < 0 ? r + HOURS_PER_DAY : r;
+}
+
+function smoothstep01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function cyclicHourDist(a, b) {
+  const d = Math.abs(a - b) % HOURS_PER_DAY;
+  return d > 12 ? HOURS_PER_DAY - d : d;
+}
+
+function createSkyDome() {
+  const geo = new THREE.SphereGeometry(880, 28, 18);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color(0xdf8d5e) },
+      uHorizonColor: { value: new THREE.Color(0xf2c185) },
+      uGroundColor: { value: new THREE.Color(0x2a2420) },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.3, 0.8).normalize() },
+      uSunColor: { value: new THREE.Color(0xff9e44) },
+      uNightFactor: { value: 0.0 },
+      uGoldenFactor: { value: 0.5 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uNightFactor;
+      uniform float uGoldenFactor;
+      varying vec3 vDir;
+
+      float hash31(vec3 p) {
+        p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+        p += dot(p, p.yxz + 19.19);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = d.y;
+
+        // Vertical sky gradient with warm horizon band
+        vec3 col;
+        if (h >= 0.0) {
+          float zenithT = pow(clamp(h, 0.0, 1.0), 0.58);
+          col = mix(uHorizonColor, uTopColor, zenithT);
+        } else {
+          float downT = pow(clamp(-h * 2.5, 0.0, 1.0), 0.7);
+          col = mix(uHorizonColor, uGroundColor, downT);
+        }
+
+        // Sun / moon glow & crisp disc
+        float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+        float halo = pow(sunDot, 10.0) * (0.28 + 0.35 * uGoldenFactor) * (1.0 - 0.5 * uNightFactor);
+        float core = smoothstep(0.9975, 0.9992, sunDot);
+        vec3 discColor = mix(uSunColor * 1.45, vec3(0.86, 0.92, 1.0), uNightFactor * 0.85);
+        col += uSunColor * halo;
+        col = mix(col, discColor, core * 0.92);
+
+        // Subtle crisp starfield fading in at dusk/night in the upper hemisphere
+        if (uNightFactor > 0.02 && h > 0.04) {
+          vec3 grid = floor(d * 180.0);
+          float r = hash31(grid);
+          if (r > 0.9945) {
+            float twinkle = 0.65 + 0.35 * hash31(grid + 7.13);
+            float horizonFade = smoothstep(0.04, 0.25, h);
+            float brightness = smoothstep(0.9945, 0.9998, r) * twinkle * horizonFade * uNightFactor;
+            col += vec3(0.88, 0.93, 1.0) * brightness * 0.95;
+          }
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'DavisSkyDome';
+  mesh.renderOrder = -100;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+export function createLighting(scene, { bus = DavisBus } = {}) {
+  const maxShadow = STYLE_GUIDE.performanceBudgets.maxShadowMapSize;
+
+  let hourFloat = wrapHour(CLOCK_CONFIG.startingHour);
+  let emitAccum = 0;
+
+  // Scratch colors to avoid per-frame allocations
+  const tmpSky = new THREE.Color();
+  const tmpFog = new THREE.Color();
+  const tmpSun = new THREE.Color();
+  const tmpGround = new THREE.Color();
+  const tmpHemiGround = new THREE.Color();
+  const dayHemiGround = new THREE.Color(0x4f5c3a);
+  const nightHemiGround = new THREE.Color(0x283854);
+  const nightHemiSky = new THREE.Color(0x3a5480);
+  const sunDir = new THREE.Vector3();
+
+  // Scene fog & background
+  const bgColor = new THREE.Color(0xdf8d5e);
+  const fog = new THREE.FogExp2(0xf2c185, 0.00145);
+  scene.background = bgColor;
+  scene.fog = fog;
+
+  // Hemisphere ambient light
+  const hemiLight = new THREE.HemisphereLight(0xdf8d5e, 0x4f5c3a, 0.6);
+  hemiLight.position.set(0, 120, 0);
+  scene.add(hemiLight);
+
+  // Directional Sun / Moon light with player-tracking shadow frustum
+  const sunLight = new THREE.DirectionalLight(0xff9e44, 1.45);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(maxShadow, maxShadow);
+  sunLight.shadow.camera.left = -85;
+  sunLight.shadow.camera.right = 85;
+  sunLight.shadow.camera.top = 85;
+  sunLight.shadow.camera.bottom = -85;
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 360;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.04;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  // Warm nocturnal streetlamp / bike headlight fill following player at dusk & 2 AM
+  const nightFillLight = new THREE.PointLight(0xffcb78, 0, 44, 1.35);
+  nightFillLight.position.set(0, 6, 0);
+  scene.add(nightFillLight);
+
+  // Sky Dome
+  const skyDome = createSkyDome();
+  scene.add(skyDome);
+
+  // Tracked emissive materials (building windows, streetlamps, neon)
+  /** @type {Map<THREE.Material, { kind: 'window'|'streetlamp'|'neon', scale: number }>} */
+  const trackedMaterials = new Map();
+
+  // Current interpolated state
+  const state = {
+    hourFloat,
+    isRobberyWindow: false,
+    lightingPhase: 'YOLO_GOLDEN_HOUR',
+    windowEmissive: 0.25,
+    streetlampIntensity: 0.2,
+    sunIntensity: 1.45,
+  };
+
+  function computeRobberyWindow(h) {
+    const start = CLOCK_CONFIG.robberyStartHour;
+    const end = CLOCK_CONFIG.robberyEndHour;
+    if (start <= end) {
+      return h >= start && h < end;
+    }
+    return h >= start || h < end;
+  }
+
+  function evaluateKeyframes(h) {
+    const kfs = SORTED_KEYFRAMES;
+    const n = kfs.length;
+    let idxA = n - 1;
+    let idxB = 0;
+
+    for (let i = 0; i < n; i++) {
+      if (h >= kfs[i].hour) {
+        idxA = i;
+        idxB = (i + 1) % n;
+      }
+    }
+
+    const a = kfs[idxA];
+    const b = kfs[idxB];
+    const span = idxB === 0 ? (HOURS_PER_DAY - a.hour) + b.hour : (b.hour - a.hour);
+    const offset = h >= a.hour ? (h - a.hour) : (HOURS_PER_DAY - a.hour) + h;
+    const rawT = span > 0 ? offset / span : 0;
+    const t = smoothstep01(rawT);
+
+    tmpSky.copy(a.skyColor).lerp(b.skyColor, t);
+    tmpFog.copy(a.fogColor).lerp(b.fogColor, t);
+    tmpSun.copy(a.sunColor).lerp(b.sunColor, t);
+
+    const sunIntensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+    const hemiIntensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
+    const windowEmissive = THREE.MathUtils.lerp(a.windowEmissive, b.windowEmissive, t);
+    const streetlampIntensity = THREE.MathUtils.lerp(a.streetlampIntensity, b.streetlampIntensity, t);
+    const fogDensity = THREE.MathUtils.lerp(
+      FOG_DENSITY_BY_NAME[a.name] ?? 0.0014,
+      FOG_DENSITY_BY_NAME[b.name] ?? 0.0014,
+      t,
+    );
+
+    const isRobberyWindow = computeRobberyWindow(h);
+    let lightingPhase = a.name;
+    if (isRobberyWindow) {
+      lightingPhase = 'ROBBERY_2AM';
+    } else {
+      let bestDist = Infinity;
+      for (const kf of kfs) {
+        const d = cyclicHourDist(h, kf.hour);
+        if (d < bestDist) {
+          bestDist = d;
+          lightingPhase = kf.name;
+        }
+      }
+    }
+
+    return {
+      sunIntensity,
+      hemiIntensity,
+      windowEmissive,
+      streetlampIntensity,
+      fogDensity,
+      isRobberyWindow,
+      lightingPhase,
+    };
+  }
+
+  function computeCelestialDir(h, outVec) {
+    // Daytime sun arc: rises East (+X) around 6:00, zenith at 12:30 (slightly South +Z for Davis 38.5N), sets West (-X) around 19:30
+    // Nighttime moon arc: gentle high arc so 2 AM still has directional rim shading & soft moonlight shadows
+    const isDay = h >= 5.75 && h <= 19.75;
+    if (isDay) {
+      const p = (h - 5.75) / (19.75 - 5.75); // 0..1
+      const elev = Math.max(0.11, Math.sin(p * Math.PI) * 1.18);
+      const az = (0.5 - p) * Math.PI * 0.92; // +East to -West
+      const cosE = Math.cos(elev);
+      outVec.set(Math.sin(az) * cosE, Math.sin(elev), Math.cos(az) * cosE * 0.45 + 0.25).normalize();
+    } else {
+      // Nighttime moon arc from 19:75 -> 24 -> 5.75 (10 hours)
+      const nightElapsed = h > 19.75 ? (h - 19.75) : (HOURS_PER_DAY - 19.75 + h);
+      const p = nightElapsed / 10.0;
+      const elev = Math.max(0.24, Math.sin(p * Math.PI) * 0.85);
+      const az = (0.5 - p) * Math.PI * 0.75;
+      const cosE = Math.cos(elev);
+      outVec.set(-Math.sin(az) * cosE, Math.sin(elev), -Math.cos(az) * cosE * 0.35 - 0.2).normalize();
+    }
+    return outVec;
+  }
+
+  function applyMaterialEmissives() {
+    for (const [mat, cfg] of trackedMaterials) {
+      if (!mat || typeof mat.emissiveIntensity !== 'number') continue;
+      if (cfg.kind === 'streetlamp') {
+        mat.emissiveIntensity = state.streetlampIntensity * cfg.scale;
+      } else if (cfg.kind === 'neon') {
+        // Neon stays hot at dusk & 2 AM robbery hours, subtle during bright noon
+        const neonFactor = Math.max(0.25, Math.min(1.5, state.streetlampIntensity * 1.05 + 0.15));
+        mat.emissiveIntensity = neonFactor * cfg.scale;
+      } else {
+        mat.emissiveIntensity = state.windowEmissive * cfg.scale;
+      }
+    }
+  }
+
+  function applyLighting(playerPos) {
+    const evald = evaluateKeyframes(hourFloat);
+
+    state.hourFloat = hourFloat;
+    state.isRobberyWindow = evald.isRobberyWindow;
+    state.lightingPhase = evald.lightingPhase;
+    state.windowEmissive = evald.windowEmissive;
+    state.streetlampIntensity = evald.streetlampIntensity;
+    state.sunIntensity = evald.sunIntensity;
+
+    // Night & Golden Hour blend factors for sky shader and hemi ground color
+    const nightFactor = THREE.MathUtils.clamp((evald.streetlampIntensity - 0.15) / 1.05, 0, 1);
+    const goldenDist = Math.min(cyclicHourDist(hourFloat, 17.5), cyclicHourDist(hourFloat, 6.75));
+    const goldenFactor = THREE.MathUtils.clamp(1.0 - goldenDist / 3.0, 0, 1);
+
+    bgColor.copy(tmpSky);
+    fog.color.copy(tmpFog);
+    fog.density = evald.fogDensity;
+
+    hemiLight.color.copy(tmpSky).lerp(nightHemiSky, nightFactor * 0.55);
+    tmpHemiGround.copy(dayHemiGround).lerp(nightHemiGround, nightFactor);
+    hemiLight.groundColor.copy(tmpHemiGround);
+    hemiLight.intensity = Math.max(evald.hemiIntensity, 0.48 * nightFactor);
+
+    sunLight.color.copy(tmpSun);
+    sunLight.intensity = Math.max(evald.sunIntensity, 0.34 * nightFactor);
+
+    computeCelestialDir(hourFloat, sunDir);
+
+    // Snap shadow target to 2m world grid so shadow texels never swim as the player bikes
+    const px = playerPos?.x ?? 0;
+    const py = playerPos?.y ?? 0;
+    const pz = playerPos?.z ?? 0;
+    const snapX = Math.round(px / 2) * 2;
+    const snapZ = Math.round(pz / 2) * 2;
+
+    nightFillLight.position.set(px, py + 5.8, pz);
+    nightFillLight.intensity = Math.max(0, evald.streetlampIntensity) * 2.1;
+
+    sunLight.target.position.set(snapX, 0, snapZ);
+    sunLight.target.updateMatrixWorld();
+    sunLight.position.set(
+      snapX + sunDir.x * 165,
+      sunDir.y * 165,
+      snapZ + sunDir.z * 165,
+    );
+
+    // Keep sky dome centered on player
+    skyDome.position.set(px, 0, pz);
+    const u = skyDome.material.uniforms;
+    u.uTopColor.value.copy(tmpSky);
+    u.uHorizonColor.value.copy(tmpFog);
+    tmpGround.copy(tmpFog).multiplyScalar(0.32);
+    u.uGroundColor.value.copy(tmpGround);
+    u.uSunDir.value.copy(sunDir);
+    u.uSunColor.value.copy(tmpSun);
+    u.uNightFactor.value = nightFactor;
+    u.uGoldenFactor.value = goldenFactor;
+
+    applyMaterialEmissives();
+  }
+
+  function emitTick() {
+    bus?.emit('time:tick', {
+      hourFloat: state.hourFloat,
+      isRobberyWindow: state.isRobberyWindow,
+      lightingPhase: state.lightingPhase,
+    });
+  }
+
+  function setHour(h) {
+    if (typeof h !== 'number' || Number.isNaN(h)) return;
+    hourFloat = wrapHour(h);
+    emitAccum = 0;
+    applyLighting(sunLight.target.position);
+    emitTick();
+  }
+
+  function update(dt, playerPos) {
+    const safeDt = Math.max(0, Math.min(0.25, dt || 0));
+    const hoursPerSecond = HOURS_PER_DAY / CLOCK_CONFIG.realSecondsPerGameDay;
+    hourFloat = wrapHour(hourFloat + safeDt * hoursPerSecond);
+
+    applyLighting(playerPos);
+
+    emitAccum += safeDt;
+    if (emitAccum >= TICK_EMIT_INTERVAL) {
+      emitAccum = 0;
+      emitTick();
+    }
+  }
+
+  function registerWindowMaterial(mat, kindOrOptions) {
+    if (!mat) return mat;
+    let kind = 'window';
+    let scale = 1.0;
+    if (typeof kindOrOptions === 'string') {
+      kind = kindOrOptions;
+    } else if (kindOrOptions && typeof kindOrOptions === 'object') {
+      kind = kindOrOptions.kind || 'window';
+      scale = typeof kindOrOptions.scale === 'number' ? kindOrOptions.scale : 1.0;
+    } else if (mat.userData?.lightingRole) {
+      kind = mat.userData.lightingRole;
+    }
+    trackedMaterials.set(mat, { kind, scale });
+    applyMaterialEmissives();
+    return mat;
+  }
+
+  function getState() {
+    return {
+      hourFloat: state.hourFloat,
+      isRobberyWindow: state.isRobberyWindow,
+      lightingPhase: state.lightingPhase,
+      windowEmissive: state.windowEmissive,
+      streetlampIntensity: state.streetlampIntensity,
+      sunIntensity: state.sunIntensity,
+    };
+  }
+
+  // Listen for dev/hotkey `time:set` events (e.g. T -> 1.92 / 1:55 AM)
+  const offTimeSet = bus?.on?.('time:set', (detail) => {
+    const target = detail?.hourFloat ?? detail?.hour;
+    if (typeof target === 'number') setHour(target);
+  });
+
+  // Initial sync
+  applyLighting({ x: 0, z: 0 });
+  emitTick();
+
+  function dispose() {
+    offTimeSet?.();
+    trackedMaterials.clear();
+    scene.remove(hemiLight);
+    scene.remove(sunLight);
+    scene.remove(sunLight.target);
+    scene.remove(nightFillLight);
+    scene.remove(skyDome);
+    skyDome.geometry.dispose();
+    skyDome.material.dispose();
+  }
+
+  return {
+    update,
+    setHour,
+    getState,
+    registerWindowMaterial,
+    dispose,
+  };
+}

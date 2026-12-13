@@ -1,0 +1,1546 @@
+/**
+ * Procedural 3D Landmarks, Parody Storefronts, Spot Rings & Sweeping Security Cameras
+ * for Aggie Simulator.
+ *
+ * Every coordinate derives directly from WORLD_CONTRACT.js and src/crime/spots.js
+ * so buildings, registers, restrooms, bike racks, hide zones, and camera cones align to the meter.
+ */
+import * as THREE from 'three';
+import {
+  CAMPUS_LANDMARKS,
+  PARODY_TARGETS,
+  DavisBus,
+  latLonToWorld,
+} from '../../contracts/WORLD_CONTRACT.js';
+import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import {
+  SPOTS,
+  CAMERAS,
+  HIDE_ZONES,
+  cameraAngle,
+} from '../crime/spots.js';
+
+const P = STYLE_GUIDE.palette;
+
+function safeGroundY(terrain, x, z) {
+  if (terrain && typeof terrain.getGroundHeight === 'function') {
+    const h = terrain.getGroundHeight(x, z);
+    return Number.isFinite(h) ? h : 0;
+  }
+  return 0;
+}
+
+/**
+ * Creates a crisp CanvasTexture and material for glowing or painted signs.
+ */
+function createSignCanvas(width, height, drawFn, disposables, {
+  emissive = true,
+  doubleSide = false,
+  transparent = false,
+} = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  drawFn(ctx, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  disposables.textures.push(texture);
+
+  const mat = emissive
+    ? new THREE.MeshStandardMaterial({
+        map: texture,
+        emissiveMap: texture,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.75,
+        roughness: 0.35,
+        metalness: 0.05,
+        transparent,
+        side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+      })
+    : new THREE.MeshStandardMaterial({
+        map: texture,
+        roughness: 0.65,
+        metalness: 0.05,
+        transparent,
+        side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+      });
+
+  disposables.materials.push(mat);
+
+  return {
+    canvas,
+    ctx,
+    texture,
+    material: mat,
+    redraw(fn) {
+      ctx.clearRect(0, 0, width, height);
+      fn(ctx, width, height);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+/**
+ * Builds a flat sector BufferGeometry in the XZ plane centered on +X (angle 0),
+ * with +Y normals so rotation.y = -theta matches spots.js atan2(dz, dx).
+ */
+function buildCameraSectorGeometry(radius, halfAngle, segments = 20) {
+  const positions = new Float32Array((segments + 2) * 3);
+  const normals = new Float32Array((segments + 2) * 3);
+  const indices = [];
+
+  positions[0] = 0;
+  positions[1] = 0;
+  positions[2] = 0;
+  normals[0] = 0;
+  normals[1] = 1;
+  normals[2] = 0;
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const a = -halfAngle + t * (halfAngle * 2);
+    const idx = (i + 1) * 3;
+    positions[idx] = Math.cos(a) * radius;
+    positions[idx + 1] = 0;
+    positions[idx + 2] = Math.sin(a) * radius;
+    normals[idx] = 0;
+    normals[idx + 1] = 1;
+    normals[idx + 2] = 0;
+    if (i < segments) {
+      indices.push(0, i + 2, i + 1);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Builds a dashed ring in the XZ plane for hide zones.
+ */
+function buildDashedRingMesh(radius, colorHex, segments, disposables, opacity = 0.55) {
+  const group = new THREE.Group();
+  const dashMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  disposables.materials.push(dashMat);
+
+  const arcStep = (Math.PI * 2) / segments;
+  const dashArc = arcStep * 0.55;
+  const dashGeo = new THREE.RingGeometry(radius - 0.35, radius + 0.35, 4, 1, 0, dashArc);
+  dashGeo.rotateX(-Math.PI / 2);
+  disposables.geometries.push(dashGeo);
+
+  const inst = new THREE.InstancedMesh(dashGeo, dashMat, segments);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < segments; i++) {
+    dummy.position.set(0, 0, 0);
+    dummy.rotation.set(0, i * arcStep, 0);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  inst.renderOrder = 2;
+  group.add(inst);
+  return { group, material: dashMat };
+}
+
+export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {}) {
+  const root = new THREE.Group();
+  root.name = 'AggieLandmarks';
+  scene.add(root);
+
+  const colliders = [];
+  const interactiveZones = [];
+  const disposables = { geometries: [], materials: [], textures: [] };
+  const nightNeonMaterials = [];
+  const nightWindowMaterials = [];
+  const pulseRings = [];
+  const cameraVisuals = [];
+  const unsubs = [];
+
+  const trackGeo = (g) => { disposables.geometries.push(g); return g; };
+  const trackMat = (m) => { disposables.materials.push(m); return m; };
+
+  function addCollider(cx, cz, width, depth, label) {
+    const halfX = width * 0.5;
+    const halfZ = depth * 0.5;
+    colliders.push({
+      minX: cx - halfX,
+      maxX: cx + halfX,
+      minZ: cz - halfZ,
+      maxZ: cz + halfZ,
+      x: cx,
+      z: cz,
+      halfX,
+      halfZ,
+      kind: 'box',
+      label,
+    });
+  }
+
+  // Shared palette materials
+  const mats = {
+    stucco: trackMat(new THREE.MeshStandardMaterial({ color: P.yoloStucco, roughness: 0.82 })),
+    stuccoTrim: trackMat(new THREE.MeshStandardMaterial({ color: P.stuccoTrim, roughness: 0.75 })),
+    navy: trackMat(new THREE.MeshStandardMaterial({ color: P.aggieNavy, roughness: 0.55 })),
+    gold: trackMat(new THREE.MeshStandardMaterial({ color: P.aggieGold, roughness: 0.35, metalness: 0.35 })),
+    goldMetal: trackMat(new THREE.MeshStandardMaterial({ color: P.aggieGold, roughness: 0.25, metalness: 0.78 })),
+    concrete: trackMat(new THREE.MeshStandardMaterial({ color: P.deathStarConcrete, roughness: 0.9 })),
+    concreteDark: trackMat(new THREE.MeshStandardMaterial({ color: P.concreteShadow, roughness: 0.92 })),
+    brick: trackMat(new THREE.MeshStandardMaterial({ color: P.downtownBrick, roughness: 0.85 })),
+    hotRed: trackMat(new THREE.MeshStandardMaterial({ color: P.crazyHotRed, roughness: 0.6 })),
+    steel: trackMat(new THREE.MeshStandardMaterial({ color: 0x8d96a0, roughness: 0.35, metalness: 0.75 })),
+    darkMetal: trackMat(new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.45, metalness: 0.6 })),
+    wood: trackMat(new THREE.MeshStandardMaterial({ color: 0x7b5438, roughness: 0.88 })),
+    woodLight: trackMat(new THREE.MeshStandardMaterial({ color: 0xa67c52, roughness: 0.85 })),
+    hay: trackMat(new THREE.MeshStandardMaterial({ color: 0xd9b85c, roughness: 0.95 })),
+    water: trackMat(new THREE.MeshStandardMaterial({ color: P.arboretumWater, roughness: 0.2, metalness: 0.1 })),
+    white: trackMat(new THREE.MeshStandardMaterial({ color: 0xf6f4ee, roughness: 0.65 })),
+    canopyGreen: trackMat(new THREE.MeshStandardMaterial({ color: P.arboretumCanopy, roughness: 0.8 })),
+    espresso: trackMat(new THREE.MeshStandardMaterial({ color: 0x4b3123, roughness: 0.8 })),
+    pubGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x1d4d3a, roughness: 0.7 })),
+    terracotta: trackMat(new THREE.MeshStandardMaterial({ color: 0xb8563a, roughness: 0.78 })),
+    windowWarm: trackMat(new THREE.MeshStandardMaterial({
+      color: 0x3b4d63,
+      emissive: new THREE.Color(0xffc778),
+      emissiveIntensity: 0.25,
+      roughness: 0.2,
+      metalness: 0.3,
+    })),
+    neonGold: trackMat(new THREE.MeshStandardMaterial({
+      color: P.aggieGold,
+      emissive: new THREE.Color(P.aggieGold),
+      emissiveIntensity: 1.1,
+      roughness: 0.25,
+    })),
+    neonRed: trackMat(new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      emissive: new THREE.Color(0xff3b30),
+      emissiveIntensity: 1.15,
+      roughness: 0.25,
+    })),
+    neonCyan: trackMat(new THREE.MeshStandardMaterial({
+      color: 0x32d7ff,
+      emissive: new THREE.Color(0x32d7ff),
+      emissiveIntensity: 1.1,
+      roughness: 0.25,
+    })),
+    neonMagenta: trackMat(new THREE.MeshStandardMaterial({
+      color: 0xff3ea5,
+      emissive: new THREE.Color(0xff3ea5),
+      emissiveIntensity: 1.2,
+      roughness: 0.25,
+    })),
+  };
+
+  nightWindowMaterials.push(mats.windowWarm);
+  nightNeonMaterials.push(mats.neonGold, mats.neonRed, mats.neonCyan, mats.neonMagenta);
+
+  const unitBox = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  const unitCyl = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 12));
+
+  function addBox(parent, w, h, d, x, y, z, mat, castShadow = true, receiveShadow = true) {
+    const m = new THREE.Mesh(unitBox, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    m.castShadow = castShadow;
+    m.receiveShadow = receiveShadow;
+    parent.add(m);
+    return m;
+  }
+
+  function addCyl(parent, rTop, rBot, h, x, y, z, mat, segs = 12) {
+    const g = (rTop === rBot && segs === 12)
+      ? unitCyl
+      : trackGeo(new THREE.CylinderGeometry(rTop, rBot, h, segs));
+    const m = new THREE.Mesh(g, mat);
+    if (g === unitCyl) {
+      m.scale.set(rTop * 2, h, rTop * 2);
+    }
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  // =========================================================================
+  // 1. MU_SPAWN (Memorial Union, Animated Flagpole & CoHo Espresso Kiosk)
+  // =========================================================================
+  let flagGeo = null;
+  let flagBasePositions = null;
+  {
+    const muOrigin = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
+    const muGroup = new THREE.Group();
+    const gy = safeGroundY(terrain, muOrigin.x, muOrigin.z - 24);
+    muGroup.position.set(muOrigin.x, gy, muOrigin.z - 24);
+    root.add(muGroup);
+
+    // Main Memorial Union massing
+    addBox(muGroup, 34, 10.5, 13, 0, 5.25, 0, mats.stucco);
+    // Upper cornice & Aggie Navy fascia
+    addBox(muGroup, 35.2, 1.1, 14.2, 0, 10.8, 0, mats.stuccoTrim);
+    addBox(muGroup, 34.4, 0.9, 13.4, 0, 11.7, 0, mats.navy);
+    // Central raised pavilion
+    addBox(muGroup, 14, 3.2, 10, 0, 13.2, -0.5, mats.stucco);
+    addBox(muGroup, 14.8, 0.6, 10.8, 0, 15.0, -0.5, mats.navy);
+    // Front colonnade porch (facing +Z toward spawn)
+    addBox(muGroup, 26, 0.5, 4.2, 0, 0.25, 7.6, mats.stuccoTrim);
+    addBox(muGroup, 26, 0.7, 4.2, 0, 5.6, 7.6, mats.stuccoTrim);
+    addBox(muGroup, 26.2, 0.35, 4.4, 0, 6.1, 7.6, mats.navy);
+    for (let i = -5; i <= 5; i++) {
+      if (i === 0) continue; // open center entrance
+      addBox(muGroup, 0.75, 5.2, 0.75, i * 2.4, 2.9, 9.2, mats.stuccoTrim);
+    }
+    // Glowing lobby windows & grand entry doors
+    addBox(muGroup, 6.4, 3.8, 0.3, 0, 2.3, 6.55, mats.windowWarm, false, false);
+    for (let i = -3; i <= 3; i++) {
+      if (i === 0) continue;
+      addBox(muGroup, 2.8, 2.4, 0.25, i * 4.4, 7.8, 6.55, mats.windowWarm, false, false);
+      addBox(muGroup, 2.6, 2.6, 0.25, i * 4.4, 2.8, 6.55, mats.windowWarm, false, false);
+    }
+    // MU Signboard
+    const muSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 42px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('MEMORIAL UNION', w / 2, h / 2 + 2);
+    }, disposables);
+    nightNeonMaterials.push(muSign.material);
+    const muSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(14, 2.6)), muSign.material);
+    muSignMesh.position.set(0, 12.9, 4.56);
+    muGroup.add(muSignMesh);
+
+    addCollider(muOrigin.x, muOrigin.z - 24, 34, 14, 'MU_BUILDING');
+
+    // Animated Golden Flagpole offset left of spawn camera sightline (-6.5, -6)
+    const fpX = muOrigin.x - 6.5;
+    const fpZ = muOrigin.z - 6;
+    const fpY = safeGroundY(terrain, fpX, fpZ);
+    const fpGroup = new THREE.Group();
+    fpGroup.position.set(fpX, fpY, fpZ);
+    root.add(fpGroup);
+
+    addCyl(fpGroup, 1.3, 1.5, 0.45, 0, 0.225, 0, mats.stuccoTrim, 10);
+    addCyl(fpGroup, 0.85, 1.0, 0.45, 0, 0.65, 0, mats.navy, 10);
+    addCyl(fpGroup, 0.11, 0.18, 13.5, 0, 7.4, 0, mats.goldMetal, 10);
+    const finial = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.32, 10, 10)), mats.goldMetal);
+    finial.position.set(0, 14.3, 0);
+    fpGroup.add(finial);
+
+    const flagSign = createSignCanvas(256, 160, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#FFBF00';
+      ctx.fillRect(0, 0, w, 16);
+      ctx.fillRect(0, h - 16, w, 16);
+      ctx.font = 'bold 42px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UC DAVIS', w / 2, h * 0.46);
+      ctx.font = '600 22px Inter, sans-serif';
+      ctx.fillStyle = '#F3EAD8';
+      ctx.fillText('AGGIES', w / 2, h * 0.74);
+    }, disposables, { emissive: false, doubleSide: true });
+
+    flagGeo = trackGeo(new THREE.PlaneGeometry(3.8, 2.2, 12, 4));
+    flagGeo.translate(1.9, 0, 0); // pivot on pole
+    flagBasePositions = new Float32Array(flagGeo.attributes.position.array);
+    const flagMesh = new THREE.Mesh(flagGeo, flagSign.material);
+    flagMesh.position.set(0.12, 12.6, 0);
+    fpGroup.add(flagMesh);
+
+    // CoHo Espresso Kiosk positioned cleanly north of Opus's COHO_COFFEE spot (mu.x + 10, mu.z + 4),
+    // facing south (+Z) toward the glowing coffee marker without blocking its radius-4 interaction zone.
+    const cohoX = muOrigin.x + 10;
+    const cohoZ = muOrigin.z - 2;
+    const cohoY = safeGroundY(terrain, cohoX, cohoZ);
+    const cohoGroup = new THREE.Group();
+    cohoGroup.position.set(cohoX, cohoY, cohoZ);
+    root.add(cohoGroup);
+
+    // Kiosk booth behind (local z = -2.2 -> world z = mu.z - 4.2, depth 2.6 -> south edge mu.z - 2.9)
+    addBox(cohoGroup, 5.2, 2.9, 2.6, 0, 1.45, -2.2, mats.stucco);
+    addBox(cohoGroup, 5.5, 0.25, 0.9, 0, 1.15, -0.7, mats.woodLight); // counter ledge
+    // Espresso machine props
+    addBox(cohoGroup, 1.1, 0.65, 0.6, -1.0, 1.6, -0.85, mats.steel);
+    addBox(cohoGroup, 0.55, 0.5, 0.5, 1.1, 1.5, -0.85, mats.darkMetal);
+    // Striped awning
+    const awningGroup = new THREE.Group();
+    awningGroup.position.set(0, 3.05, -0.8);
+    awningGroup.rotation.x = 0.24;
+    for (let i = 0; i < 6; i++) {
+      addBox(awningGroup, 0.9, 0.14, 2.4, -2.25 + i * 0.9, 0, 0, i % 2 === 0 ? mats.navy : mats.gold);
+    }
+    cohoGroup.add(awningGroup);
+    // Glowing CoHo Coffee sign
+    const cohoSign = createSignCanvas(384, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 40px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CoHo Coffee', w / 2, h * 0.44);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '600 20px Inter, sans-serif';
+      ctx.fillText('COLD BREW • +25% SPEED', w / 2, h * 0.78);
+    }, disposables);
+    nightNeonMaterials.push(cohoSign.material);
+    const cohoSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.4, 1.1)), cohoSign.material);
+    cohoSignMesh.position.set(0, 3.9, -0.95);
+    cohoGroup.add(cohoSignMesh);
+
+    addCollider(cohoX, cohoZ - 2.2, 5.2, 2.6, 'COHO_KIOSK');
+  }
+
+  // =========================================================================
+  // 2. SHIELDS_LIBRARY + 3 Steel Bike Racks with Parked Bikes
+  // =========================================================================
+  {
+    const sh = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
+    const libZ = sh.z + 16;
+    const libY = safeGroundY(terrain, sh.x, libZ);
+    const libGroup = new THREE.Group();
+    libGroup.position.set(sh.x, libY, libZ);
+    root.add(libGroup);
+
+    // Classic tiered Shields Library facade facing -Z (north toward racks)
+    addBox(libGroup, 38, 10.5, 15, 0, 5.25, 0, mats.stucco);
+    addBox(libGroup, 39, 0.9, 16, 0, 10.8, 0, mats.stuccoTrim);
+    addBox(libGroup, 26, 4.5, 11, 0, 13.3, 0.8, mats.stucco);
+    addBox(libGroup, 27, 0.8, 12, 0, 15.8, 0.8, mats.navy);
+    // Brick plinth accent
+    addBox(libGroup, 38.4, 2.2, 15.4, 0, 1.1, 0, mats.brick);
+    // Grand north archway & columns
+    addBox(libGroup, 14, 8.8, 2.8, 0, 4.4, -8.3, mats.stuccoTrim);
+    addBox(libGroup, 6.2, 6.4, 1.2, 0, 3.2, -9.2, mats.windowWarm, false, false);
+    for (const cx of [-6.0, -3.6, 3.6, 6.0]) {
+      addCyl(libGroup, 0.45, 0.52, 8.2, cx, 4.1, -9.8, mats.stuccoTrim, 10);
+    }
+    // Tall reading room windows along north facade
+    for (const wx of [-15, -11, 11, 15]) {
+      addBox(libGroup, 2.4, 5.2, 0.25, wx, 6.2, -7.56, mats.windowWarm, false, false);
+    }
+
+    const shSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#F3EAD8';
+      ctx.font = 'bold 40px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SHIELDS LIBRARY', w / 2, h / 2 + 2);
+    }, disposables);
+    nightNeonMaterials.push(shSign.material);
+    const shSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13, 2.4)), shSign.material);
+    shSignMesh.position.set(0, 9.8, -9.75);
+    shSignMesh.rotation.y = Math.PI; // face north (-Z)
+    libGroup.add(shSignMesh);
+
+    addCollider(sh.x, libZ, 38, 16, 'SHIELDS_LIBRARY');
+
+    // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
+    const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
+    const bikeMats = bikeColors.map((c) => trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })));
+    const wheelGeo = trackGeo(new THREE.TorusGeometry(0.34, 0.06, 6, 12));
+
+    [-12, 0, 12].forEach((dx, rackIdx) => {
+      const rx = sh.x + dx;
+      const rz = sh.z - 12;
+      const ry = safeGroundY(terrain, rx, rz);
+      const rack = new THREE.Group();
+      rack.position.set(rx, ry, rz);
+      root.add(rack);
+
+      // Galvanized base rails
+      addBox(rack, 5.2, 0.08, 0.14, 0, 0.04, -0.5, mats.steel, false, true);
+      addBox(rack, 5.2, 0.08, 0.14, 0, 0.04, 0.5, mats.steel, false, true);
+
+      // 5 steel U-loops
+      for (let i = -2; i <= 2; i++) {
+        const lx = i * 1.1;
+        addCyl(rack, 0.04, 0.04, 0.85, lx, 0.42, -0.45, mats.steel, 6);
+        addCyl(rack, 0.04, 0.04, 0.85, lx, 0.42, 0.45, mats.steel, 6);
+        addBox(rack, 0.08, 0.08, 0.94, lx, 0.85, 0, mats.steel, false, false);
+      }
+
+      // 4 colorful low-poly parked bikes per rack
+      for (let b = 0; b < 4; b++) {
+        const bx = -1.65 + b * 1.1;
+        const bMat = bikeMats[(rackIdx * 4 + b) % bikeMats.length];
+        const bike = new THREE.Group();
+        bike.position.set(bx, 0, (b % 2 === 0 ? 0.15 : -0.15));
+        bike.rotation.y = b % 2 === 0 ? 0.08 : Math.PI - 0.08;
+
+        const w1 = new THREE.Mesh(wheelGeo, mats.darkMetal);
+        w1.position.set(0, 0.36, -0.55);
+        w1.rotation.y = Math.PI / 2;
+        bike.add(w1);
+        const w2 = new THREE.Mesh(wheelGeo, mats.darkMetal);
+        w2.position.set(0, 0.36, 0.55);
+        w2.rotation.y = Math.PI / 2;
+        bike.add(w2);
+
+        addBox(bike, 0.08, 0.1, 1.05, 0, 0.78, 0, bMat, false, false);
+        addBox(bike, 0.08, 0.55, 0.08, 0, 0.65, -0.42, bMat, false, false);
+        addBox(bike, 0.52, 0.07, 0.07, 0, 0.96, -0.46, mats.steel, false, false);
+        addBox(bike, 0.18, 0.08, 0.28, 0, 0.92, 0.25, mats.darkMetal, false, false);
+        rack.add(bike);
+      }
+    });
+  }
+
+  // =========================================================================
+  // 3. DEATH_STAR (Social Sciences & Humanities Brutalist Concrete Maze)
+  // =========================================================================
+  {
+    const ds = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
+    const dsY = safeGroundY(terrain, ds.x, ds.z);
+    const dsGroup = new THREE.Group();
+    dsGroup.position.set(ds.x, dsY, ds.z);
+    root.add(dsGroup);
+
+    // Wide-open rideable concrete courtyard floor at (0, 0)
+    addBox(dsGroup, 52, 0.18, 52, 0, 0.09, 0, mats.concreteDark, false, true);
+
+    // 4 iconic angular brutalist wedge towers at corners (±18, ±18),
+    // leaving 24m central courtyard + 12m-wide open avenues on all 4 axes!
+    const corners = [
+      { sx: -1, sz: -1, h: 17 },
+      { sx: 1, sz: -1, h: 15 },
+      { sx: -1, sz: 1, h: 14 },
+      { sx: 1, sz: 1, h: 18 },
+    ];
+    for (const c of corners) {
+      const tx = c.sx * 18;
+      const tz = c.sz * 18;
+      // Main tower core
+      addBox(dsGroup, 11.5, c.h, 11.5, tx, c.h * 0.5, tz, mats.concrete);
+      // Brutalist cantilevered overhang wedge on top
+      addBox(dsGroup, 14.5, 3.6, 14.5, tx - c.sx * 1.2, c.h - 2.2, tz - c.sz * 1.2, mats.concreteDark);
+      // Horizontal brutalist concrete rib bands
+      addBox(dsGroup, 12.2, 0.7, 12.2, tx, 5.2, tz, mats.concreteDark);
+      addBox(dsGroup, 12.2, 0.7, 12.2, tx, 9.8, tz, mats.concreteDark);
+      // Slit recessed brutalist windows
+      addBox(dsGroup, 7.5, 1.2, 11.8, tx, 7.5, tz, mats.windowWarm, false, false);
+      addBox(dsGroup, 11.8, 1.2, 7.5, tx, 7.5, tz, mats.windowWarm, false, false);
+      // Diagonal concrete fin buttress pointing outward
+      const fin = addBox(dsGroup, 2.2, c.h * 0.75, 6.0, tx + c.sx * 5.2, c.h * 0.35, tz + c.sz * 5.2, mats.concrete);
+      fin.rotation.y = (c.sx * c.sz > 0) ? Math.PI * 0.25 : -Math.PI * 0.25;
+
+      // Collider ONLY on the corner tower footprint — corridors & courtyard stay 100% rideable!
+      addCollider(ds.x + tx, ds.z + tz, 11.8, 11.8, 'DEATH_STAR_TOWER');
+    }
+
+    // 4 Elevated Brutalist Skybridges overhead at y = 7.8m (players bike freely underneath!)
+    addBox(dsGroup, 26, 2.6, 4.4, 0, 7.8, -18, mats.concrete);
+    addBox(dsGroup, 26, 2.6, 4.4, 0, 7.8, 18, mats.concrete);
+    addBox(dsGroup, 4.4, 2.6, 26, -18, 7.8, 0, mats.concrete);
+    addBox(dsGroup, 4.4, 2.6, 26, 18, 7.8, 0, mats.concrete);
+    // Diagonal upper skybridge slicing dramatically across the courtyard at y = 11.5m
+    const diagBridge = addBox(dsGroup, 42, 2.2, 3.6, 0, 11.8, 0, mats.concreteDark);
+    diagBridge.rotation.y = Math.PI * 0.25;
+
+    // Brutalist Death Star sign on west skybridge
+    const dsSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#2A2E35';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#30D158';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#F3EAD8';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('THE DEATH STAR • HIDE ZONE', w / 2, h / 2 + 2);
+    }, disposables);
+    nightNeonMaterials.push(dsSign.material);
+    const dsSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11, 2.1)), dsSign.material);
+    dsSignMesh.position.set(-20.3, 7.8, 0);
+    dsSignMesh.rotation.y = -Math.PI / 2;
+    dsGroup.add(dsSignMesh);
+  }
+
+  // =========================================================================
+  // 4. SILO_CASINO (Silo Tower, Craft Pavilion, Speakeasy & Live Jackpot Sign)
+  // =========================================================================
+  let jackpotSignObj = null;
+  let jackpotSignMesh = null;
+  let jackpotCurrentPot = 25000;
+  {
+    const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
+    const towerX = silo.x + 18;
+    const towerZ = silo.z - 16;
+    const towerY = safeGroundY(terrain, towerX, towerZ);
+
+    // Cylindrical brick/stucco Silo Tower + Craft Pavilion at (x + 18, z - 16)
+    const siloGroup = new THREE.Group();
+    siloGroup.position.set(towerX, towerY, towerZ);
+    root.add(siloGroup);
+
+    addCyl(siloGroup, 5.2, 5.4, 17, 0, 8.5, 0, mats.brick, 16);
+    addCyl(siloGroup, 5.55, 5.55, 0.5, 0, 5.5, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.55, 5.55, 0.5, 0, 11.5, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.55, 5.55, 0.8, 0, 16.8, 0, mats.navy, 16);
+    const siloDome = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(5.8, 4.2, 16)),
+      mats.stuccoTrim,
+    );
+    siloDome.position.set(0, 19.2, 0);
+    siloDome.castShadow = true;
+    siloGroup.add(siloDome);
+
+    // Attached Craft Pavilion wing
+    addBox(siloGroup, 11, 5.2, 8.5, 8.5, 2.6, 1.5, mats.stucco);
+    addBox(siloGroup, 11.8, 0.6, 9.2, 8.5, 5.4, 1.5, mats.navy);
+    addBox(siloGroup, 7.5, 2.4, 0.25, 8.5, 2.6, 5.82, mats.windowWarm, false, false);
+
+    addCollider(towerX, towerZ, 11, 11, 'SILO_TOWER');
+    addCollider(towerX + 8.5, towerZ + 1.5, 11, 8.5, 'SILO_CRAFT_PAVILION');
+
+    // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway near (-290, 360)
+    const pitX = -290;
+    const pitZ = 360;
+    const pitY = safeGroundY(terrain, pitX, pitZ);
+    const archX = silo.x;
+    const archZ = silo.z - 1.5;
+    const archY = safeGroundY(terrain, archX, archZ);
+    const archGroup = new THREE.Group();
+    archGroup.position.set(archX, archY, archZ);
+    root.add(archGroup);
+
+    // Archway pillars well clear of walking center
+    addBox(archGroup, 0.65, 5.6, 0.65, -5.8, 2.8, 0, mats.darkMetal);
+    addBox(archGroup, 0.65, 5.6, 0.65, 5.8, 2.8, 0, mats.darkMetal);
+    addBox(archGroup, 12.4, 0.45, 0.7, 0, 5.7, 0, mats.navy);
+    // Neon accent strips
+    addBox(archGroup, 0.16, 5.2, 0.16, -5.4, 2.7, 0.35, mats.neonMagenta, false, false);
+    addBox(archGroup, 0.16, 5.2, 0.16, 5.4, 2.7, 0.35, mats.neonMagenta, false, false);
+    addBox(archGroup, 11.6, 0.16, 0.16, 0, 5.4, 0.35, mats.neonGold, false, false);
+
+    const speakeasySign = createSignCanvas(640, 128, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0, '#1B0B2E');
+      grad.addColorStop(0.5, '#022851');
+      grad.addColorStop(1, '#2D0A22');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FF3EA5';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 46px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SILO SPEAKEASY • SLOTS', w / 2, h * 0.46);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = '600 22px Inter, sans-serif';
+      ctx.fillText('24/7 UNDERGROUND CASINO • WALK RIGHT IN', w / 2, h * 0.8);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(speakeasySign.material);
+    const archBanner = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.2, 2.2)), speakeasySign.material);
+    archBanner.position.set(0, 6.8, 0);
+    archGroup.add(archBanner);
+
+    // Helper to build a glowing 3D Slot Machine Cabinet
+    function createSlotCabinet(variant, wx, wz, rotY = 0) {
+      const cy = safeGroundY(terrain, wx, wz);
+      const cab = new THREE.Group();
+      cab.position.set(wx, cy, wz);
+      cab.rotation.y = rotY;
+      root.add(cab);
+
+      const isCrazy = variant === 'CRAZY_HOT_777';
+      const bodyMat = isCrazy ? mats.hotRed : mats.navy;
+      const trimMat = isCrazy ? mats.neonGold : mats.neonCyan;
+
+      // Base pedestal & upper cabinet
+      addBox(cab, 1.35, 1.05, 1.0, 0, 0.525, 0, bodyMat);
+      addBox(cab, 1.45, 0.18, 1.15, 0, 1.1, 0.1, mats.darkMetal); // button deck
+      addBox(cab, 1.32, 1.35, 0.85, 0, 1.82, -0.06, bodyMat);
+      // Glowing marquee topper
+      addBox(cab, 1.42, 0.55, 0.9, 0, 2.75, -0.06, trimMat, false, false);
+      // Chrome side rails
+      addBox(cab, 0.08, 2.4, 0.1, -0.68, 1.3, 0.42, mats.goldMetal, false, false);
+      addBox(cab, 0.08, 2.4, 0.1, 0.68, 1.3, 0.42, mats.goldMetal, false, false);
+      // Pull lever on right side
+      addCyl(cab, 0.04, 0.04, 0.9, 0.82, 1.55, 0.08, mats.steel, 6);
+      const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.13, 8, 8)), isCrazy ? mats.neonRed : mats.neonGold);
+      knob.position.set(0.82, 2.02, 0.08);
+      cab.add(knob);
+
+      // Glowing reel screen canvas
+      const screenSign = createSignCanvas(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = isCrazy ? '#240707' : '#061529';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = isCrazy ? '#FFBF00' : '#32D7FF';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(isCrazy ? 'CRAZY HOT 777' : 'COW JACKPOT', w / 2, 34);
+        // Reels
+        const reels = isCrazy ? ['7', '7', '7'] : ['🐄', '🐄', '🐄'];
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = '#FFFDF5';
+          ctx.fillRect(20 + i * 76, 62, 64, 118);
+          ctx.strokeStyle = '#FFBF00';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(20 + i * 76, 62, 64, 118);
+          ctx.fillStyle = isCrazy ? '#D93829' : '#022851';
+          ctx.font = 'bold 52px Inter, sans-serif';
+          ctx.fillText(reels[i], 52 + i * 76, 140);
+        }
+        ctx.fillStyle = '#FFBF00';
+        ctx.font = 'bold 22px Inter, sans-serif';
+        ctx.fillText('PRESS E TO SPIN', w / 2, 224);
+      }, disposables);
+      nightNeonMaterials.push(screenSign.material);
+      const screenMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.14, 1.14)), screenSign.material);
+      screenMesh.position.set(0, 1.82, 0.39);
+      cab.add(screenMesh);
+
+      return cab;
+    }
+
+    // Two glowing 3D Slot Machine Cabinets in the Speakeasy pit around (-290, 360)
+    // AND quick-access glowing cabinets/kiosks right at (silo.x - 4, silo.z + 4) & (silo.x + 4, silo.z + 4)
+    const crazyX = silo.x - 4;
+    const crazyZ = silo.z + 4;
+    const cowX = silo.x + 4;
+    const cowZ = silo.z + 4;
+
+    createSlotCabinet('CRAZY_HOT_777', crazyX, crazyZ, 0.15);
+    createSlotCabinet('COW_JACKPOT', cowX, cowZ, -0.15);
+    // Additional underground speakeasy floor pair at pit center (-290, 360)
+    createSlotCabinet('CRAZY_HOT_777', pitX - 2.2, pitZ + 3.0, Math.PI * 0.92);
+    createSlotCabinet('COW_JACKPOT', pitX + 2.2, pitZ + 3.0, -Math.PI * 0.92);
+
+    // Quick-access glowing Speakeasy Entry Kiosks at ground level (silo.x, silo.z) & (silo.x - 6, silo.z + 2)
+    for (const [kx, kz, label] of [
+      [silo.x, silo.z, 'SPEAKEASY ENTRY'],
+      [silo.x - 6, silo.z + 2, 'QUICK SLOTS'],
+    ]) {
+      const ky = safeGroundY(terrain, kx, kz);
+      const kiosk = new THREE.Group();
+      kiosk.position.set(kx, ky, kz);
+      root.add(kiosk);
+      addCyl(kiosk, 0.18, 0.24, 1.5, 0, 0.75, 0, mats.darkMetal, 8);
+      addBox(kiosk, 1.25, 0.75, 0.18, 0, 1.75, 0, mats.neonGold, false, false);
+      const ks = createSignCanvas(256, 128, (ctx, w, h) => {
+        ctx.fillStyle = '#022851';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#FFBF00';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        ctx.fillStyle = '#FFBF00';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, w / 2, h * 0.42);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '600 18px Inter, sans-serif';
+        ctx.fillText('PRESS E AT CABINETS', w / 2, h * 0.75);
+      }, disposables, { doubleSide: true });
+      nightNeonMaterials.push(ks.material);
+      const km = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.18, 0.65)), ks.material);
+      km.position.set(0, 1.75, 0.11);
+      kiosk.add(km);
+    }
+
+    // Subtle sunken speakeasy carpet floor pad around (-290, 360)
+    const floorPad = new THREE.Mesh(
+      trackGeo(new THREE.CircleGeometry(9.5, 24)),
+      trackMat(new THREE.MeshStandardMaterial({
+        color: 0x2a103b,
+        emissive: new THREE.Color(0x1e0830),
+        emissiveIntensity: 0.45,
+        roughness: 0.85,
+      })),
+    );
+    floorPad.rotation.x = -Math.PI / 2;
+    floorPad.position.set(pitX, pitY + 0.05, pitZ);
+    root.add(floorPad);
+
+    // Register interactive zones for BOTH slot cabinets
+    interactiveZones.push(
+      {
+        id: 'WORLD:SLOTS_CRAZY',
+        kind: 'SLOTS',
+        cabinetId: 'CRAZY_HOT_777',
+        x: crazyX,
+        z: crazyZ,
+        radius: 5.5,
+        label: 'Press E: Play Crazy Deeds Hot Cash 777',
+      },
+      {
+        id: 'WORLD:SLOTS_COW',
+        kind: 'SLOTS',
+        cabinetId: 'COW_JACKPOT',
+        x: cowX,
+        z: cowZ,
+        radius: 5.5,
+        label: 'Press E: Play Tercero Cow Progressive Jackpot',
+      },
+    );
+
+    // Live Glowing 3D Floating Progressive Jackpot Sign above Silo Speakeasy
+    const drawJackpot = (ctx, w, h, pot) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#091B3A');
+      grad.addColorStop(1, '#2B0825');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('TERCERO COW PROGRESSIVE JACKPOT', w / 2, h * 0.27);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 84px Inter, sans-serif';
+      ctx.fillText(`$${Math.round(pot).toLocaleString()}`, w / 2, h * 0.68);
+    };
+
+    jackpotSignObj = createSignCanvas(
+      768,
+      224,
+      (ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot),
+      disposables,
+      { doubleSide: true },
+    );
+    nightNeonMaterials.push(jackpotSignObj.material);
+
+    jackpotSignMesh = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(10.5, 3.1)),
+      jackpotSignObj.material,
+    );
+    const jpBaseY = safeGroundY(terrain, silo.x, silo.z + 4) + 8.4;
+    jackpotSignMesh.position.set(silo.x, jpBaseY, silo.z + 4);
+    jackpotSignMesh.userData.baseY = jpBaseY;
+    root.add(jackpotSignMesh);
+
+    if (bus && typeof bus.on === 'function') {
+      unsubs.push(bus.on('jackpot:update', (detail) => {
+        const pot = Number(detail?.pot);
+        if (Number.isFinite(pot) && pot >= 0) {
+          jackpotCurrentPot = pot;
+          jackpotSignObj.redraw((ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot));
+        }
+      }));
+    }
+  }
+
+  // =========================================================================
+  // 5. TERCERO_COWS (Dairy Cattle Barn, Split-Rail Fence, Hay Bales, Trough)
+  // =========================================================================
+  {
+    const cows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
+    const barnZ = cows.z - 22;
+    const barnY = safeGroundY(terrain, cows.x, barnZ);
+    const barnGroup = new THREE.Group();
+    barnGroup.position.set(cows.x, barnY, barnZ);
+    root.add(barnGroup);
+
+    // Classic UC Davis Red Dairy Barn
+    addBox(barnGroup, 22, 6.4, 12, 0, 3.2, 0, mats.hotRed);
+    // Pitched roof slopes
+    const roofL = addBox(barnGroup, 23, 0.5, 7.6, 0, 8.0, -3.0, mats.brick);
+    roofL.rotation.x = -0.46;
+    const roofR = addBox(barnGroup, 23, 0.5, 7.6, 0, 8.0, 3.0, mats.brick);
+    roofR.rotation.x = 0.46;
+    // Roof cupola
+    addBox(barnGroup, 2.8, 2.0, 2.8, 0, 10.2, 0, mats.white);
+    const cupolaRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.3, 1.4, 4)), mats.brick);
+    cupolaRoof.position.set(0, 11.9, 0);
+    cupolaRoof.rotation.y = Math.PI / 4;
+    barnGroup.add(cupolaRoof);
+    // White barn doors + X trim facing +Z toward pasture
+    addBox(barnGroup, 5.2, 4.4, 0.25, 0, 2.2, 6.08, mats.white);
+    addBox(barnGroup, 0.22, 4.4, 0.3, 0, 2.2, 6.14, mats.hotRed);
+    addBox(barnGroup, 22.3, 0.35, 0.35, 0, 6.3, 6.05, mats.white);
+
+    const barnSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 38px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UC DAVIS DAIRY BARN', w / 2, h / 2 + 2);
+    }, disposables, { emissive: false });
+    const barnSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10, 1.85)), barnSign.material);
+    barnSignMesh.position.set(0, 5.4, 6.16);
+    barnGroup.add(barnSignMesh);
+
+    addCollider(cows.x, barnZ, 22, 12, 'TERCERO_DAIRY_BARN');
+
+    // Split-rail wooden pasture fence with wide 10m open gates on all 4 sides
+    const pastureY = safeGroundY(terrain, cows.x, cows.z);
+    const fenceGroup = new THREE.Group();
+    fenceGroup.position.set(cows.x, pastureY, cows.z);
+    root.add(fenceGroup);
+
+    function addFenceRun(x1, z1, x2, z2) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const steps = Math.max(2, Math.round(len / 3.5));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        addBox(fenceGroup, 0.22, 1.35, 0.22, x1 + dx * t, 0.675, z1 + dz * t, mats.wood);
+      }
+      for (const railY of [0.55, 1.08]) {
+        const rail = addBox(fenceGroup, 0.14, 0.14, len, (x1 + x2) / 2, railY, (z1 + z2) / 2, mats.woodLight);
+        rail.rotation.y = angle;
+      }
+    }
+
+    // North & South sides with wide open center gates (x in [-5, +5] open)
+    addFenceRun(-22, -14, -5, -14);
+    addFenceRun(5, -14, 22, -14);
+    addFenceRun(-22, 16, -5, 16);
+    addFenceRun(5, 16, 22, 16);
+    // West & East sides with wide open center gates (z in [-4, +6] open)
+    addFenceRun(-22, -14, -22, -4);
+    addFenceRun(-22, 6, -22, 16);
+    addFenceRun(22, -14, 22, -4);
+    addFenceRun(22, 6, 22, 16);
+
+    // Hay bales
+    const baleCoords = [
+      [-15, -11, 0.2], [-13.2, -10.4, -0.15], [-14.2, -10.8, 0.1, 1.15],
+      [16, -10, 0.5], [17.8, -9.2, 0.1], [15, 12, -0.4],
+    ];
+    for (const b of baleCoords) {
+      const bale = addCyl(fenceGroup, 0.85, 0.85, 1.5, b[0], (b[3] || 0.85), b[1], mats.hay, 10);
+      bale.rotation.z = Math.PI / 2;
+      bale.rotation.y = b[2];
+    }
+
+    // Water trough
+    addBox(fenceGroup, 4.2, 0.85, 1.5, -10, 0.425, 11, mats.steel);
+    addBox(fenceGroup, 3.8, 0.15, 1.2, -10, 0.78, 11, mats.water, false, false);
+  }
+
+  // =========================================================================
+  // 6. ARBORETUM_FENCE (Putah Creek Culvert Arch, Graffiti, Crates & Lantern)
+  // =========================================================================
+  let fenceLanternLight = null;
+  let fenceLanternMat = null;
+  {
+    const f = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+    const fy = safeGroundY(terrain, f.x, f.z);
+    const fGroup = new THREE.Group();
+    fGroup.position.set(f.x, fy, f.z);
+    root.add(fGroup);
+
+    // Wide concrete culvert retaining wing walls (clear 12m opening around (0, 0)!)
+    addBox(fGroup, 2.2, 5.2, 9.5, -7.5, 2.6, 0, mats.concrete);
+    addBox(fGroup, 2.2, 5.2, 9.5, 7.5, 2.6, 0, mats.concrete);
+    // Overhead concrete culvert arch deck (clearance 4.8m high — bike right under!)
+    addBox(fGroup, 17.5, 1.4, 9.8, 0, 5.5, 0, mats.concreteDark);
+    addBox(fGroup, 18.2, 0.5, 10.4, 0, 6.4, 0, mats.concrete);
+    // Curved arch ribs under deck
+    for (const az of [-4.4, 0, 4.4]) {
+      const archRing = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(6.4, 0.45, 6, 16, Math.PI)),
+        mats.concrete,
+      );
+      archRing.position.set(0, 0.2, az);
+      fGroup.add(archRing);
+    }
+
+    // Colliders only on outer wing walls — center (f.x, f.z) stays 100% open!
+    addCollider(f.x - 7.5, f.z, 2.4, 9.5, 'ARBORETUM_CULVERT_W');
+    addCollider(f.x + 7.5, f.z, 2.4, 9.5, 'ARBORETUM_CULVERT_E');
+
+    // Graffiti accent panel on inner west culvert wall
+    const graf = createSignCanvas(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#595D64';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 54px Inter, sans-serif';
+      ctx.save();
+      ctx.translate(w / 2, h * 0.4);
+      ctx.rotate(-0.06);
+      ctx.textAlign = 'center';
+      ctx.fillText('CULVERT FENCE', 0, 0);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.fillText('CASH 4 REGISTERS $$$', 0, 56);
+      ctx.restore();
+      ctx.strokeStyle = '#FF3EA5';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(28, 220);
+      ctx.lineTo(w - 28, 205);
+      ctx.stroke();
+    }, disposables);
+    nightNeonMaterials.push(graf.material);
+    const grafMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.2, 3.1)), graf.material);
+    grafMesh.position.set(-6.34, 2.6, 0);
+    grafMesh.rotation.y = Math.PI / 2;
+    fGroup.add(grafMesh);
+
+    // Shady fence crates tucked next to east wall (clear of center!)
+    addBox(fGroup, 1.4, 1.2, 1.4, 5.2, 0.6, -1.8, mats.wood);
+    addBox(fGroup, 1.2, 1.0, 1.2, 5.4, 0.5, 0.2, mats.woodLight);
+    addBox(fGroup, 1.0, 0.9, 1.0, 5.3, 1.65, -1.6, mats.woodLight);
+    // Warm flickering lantern sitting on the stacked crates
+    fenceLanternMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffd27d,
+      emissive: new THREE.Color(0xff9e3b),
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    }));
+    addCyl(fGroup, 0.16, 0.2, 0.42, 5.3, 2.32, -1.6, fenceLanternMat, 8);
+    fenceLanternLight = new THREE.PointLight(0xffa742, 3.2, 18, 1.6);
+    fenceLanternLight.position.set(5.3, 2.6, -1.6);
+    fGroup.add(fenceLanternLight);
+  }
+
+  // =========================================================================
+  // 7. AMTRAK_DEPOT (Mission-Revival Station, Chop Shop & Animated Train)
+  // =========================================================================
+  let trainGroup = null;
+  let trainTrackCenterX = 0;
+  let trainTrackZ = 0;
+  {
+    const dep = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
+    const stZ = dep.z - 16;
+    const stY = safeGroundY(terrain, dep.x, stZ);
+    const depGroup = new THREE.Group();
+    depGroup.position.set(dep.x, stY, stZ);
+    root.add(depGroup);
+
+    // Mission-Revival Davis Train Depot station
+    addBox(depGroup, 26, 6.2, 9.2, 0, 3.1, 0, mats.stucco);
+    // Mission curved gable accent in center
+    addBox(depGroup, 8.2, 2.4, 1.0, 0, 7.2, 4.4, mats.stucco);
+    addBox(depGroup, 8.2, 2.4, 1.0, 0, 7.2, -4.4, mats.stucco);
+    // Terracotta hipped roof
+    const depotRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(16.8, 3.4, 4)), mats.terracotta);
+    depotRoof.scale.set(1.2, 1, 0.55);
+    depotRoof.rotation.y = Math.PI / 4;
+    depotRoof.position.set(0, 7.8, 0);
+    depotRoof.castShadow = true;
+    depGroup.add(depotRoof);
+
+    // Platform canopy & columns on south side (facing dep.z)
+    addBox(depGroup, 30, 0.35, 4.2, 0, 4.1, 6.5, mats.terracotta);
+    for (let cx = -13; cx <= 13; cx += 6.5) {
+      addBox(depGroup, 0.45, 4.0, 0.45, cx, 2.0, 8.2, mats.stuccoTrim);
+    }
+    // Glowing station windows
+    for (const wx of [-9, -5, 5, 9]) {
+      addBox(depGroup, 2.2, 2.6, 0.22, wx, 2.6, 4.65, mats.windowWarm, false, false);
+    }
+    // Depot Clock
+    const clockSign = createSignCanvas(160, 160, (ctx, w, h) => {
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w / 2 - 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.fill();
+      ctx.strokeStyle = '#022851';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = '#022851';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, h / 2);
+      ctx.lineTo(w / 2 + 28, h / 2 - 22);
+      ctx.moveTo(w / 2, h / 2);
+      ctx.lineTo(w / 2, h / 2 - 46);
+      ctx.stroke();
+    }, disposables, { transparent: true });
+    nightNeonMaterials.push(clockSign.material);
+    const clockMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.0, 2.0)), clockSign.material);
+    clockMesh.position.set(0, 7.3, 4.96);
+    depGroup.add(clockMesh);
+
+    // Station nameplate
+    const depSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 42px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DAVIS AMTRAK DEPOT', w / 2, h / 2 + 2);
+    }, disposables);
+    nightNeonMaterials.push(depSign.material);
+    const depSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11, 2.0)), depSign.material);
+    depSignMesh.position.set(0, 5.0, 4.72);
+    depGroup.add(depSignMesh);
+
+    addCollider(dep.x, stZ, 26, 10, 'AMTRAK_DEPOT_STATION');
+
+    // Chop Shop lean-to awning right beside DEPOT_CHOP (dep.x, dep.z + 10)
+    const chopX = dep.x;
+    const chopZ = dep.z + 10;
+    const chopY = safeGroundY(terrain, chopX, chopZ);
+    const chopGroup = new THREE.Group();
+    chopGroup.position.set(chopX + 6.2, chopY, chopZ);
+    root.add(chopGroup);
+
+    // Timber posts + corrugated metal lean-to roof (offset east so (dep.x, dep.z + 10) is clear!)
+    addBox(chopGroup, 0.28, 3.6, 0.28, -2.2, 1.8, -3.2, mats.wood);
+    addBox(chopGroup, 0.28, 3.6, 0.28, -2.2, 1.8, 3.2, mats.wood);
+    addBox(chopGroup, 0.28, 2.9, 0.28, 2.2, 1.45, -3.2, mats.wood);
+    addBox(chopGroup, 0.28, 2.9, 0.28, 2.2, 1.45, 3.2, mats.wood);
+    const leanRoof = addBox(chopGroup, 5.4, 0.16, 7.4, 0, 3.35, 0, mats.steel);
+    leanRoof.rotation.z = -0.15;
+    // Workbench + spare bike wheels
+    addBox(chopGroup, 1.3, 1.0, 4.2, 1.5, 0.5, 0, mats.woodLight);
+    const chopSign = createSignCanvas(384, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#1E1A18';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DEPOT CHOP SHOP', w / 2, h * 0.44);
+      ctx.fillStyle = '#30D158';
+      ctx.font = '600 18px Inter, sans-serif';
+      ctx.fillText('BIKES BOUGHT • NO QUESTIONS', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(chopSign.material);
+    const chopSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 1.2)), chopSign.material);
+    chopSignMesh.position.set(-2.35, 3.9, 0);
+    chopSignMesh.rotation.y = -Math.PI / 2;
+    chopGroup.add(chopSignMesh);
+
+    addCollider(chopX + 7.7, chopZ, 1.6, 6.4, 'DEPOT_CHOP_BENCH');
+
+    // Railroad Tracks + Animated Capitol Corridor Commuter Train (along z = dep.z - 26)
+    trainTrackCenterX = dep.x;
+    trainTrackZ = dep.z - 26;
+    const trY = safeGroundY(terrain, trainTrackCenterX, trainTrackZ);
+    const trackGroup = new THREE.Group();
+    trackGroup.position.set(trainTrackCenterX, trY, trainTrackZ);
+    root.add(trackGroup);
+
+    // Parallel steel rails (280m long)
+    addBox(trackGroup, 280, 0.12, 0.16, 0, 0.08, -0.85, mats.steel, false, true);
+    addBox(trackGroup, 280, 0.12, 0.16, 0, 0.08, 0.85, mats.steel, false, true);
+    // Instanced wooden railroad ties (1 draw call)
+    const tieGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.09, 2.5));
+    const tieCount = 140;
+    const ties = new THREE.InstancedMesh(tieGeo, mats.wood, tieCount);
+    const td = new THREE.Object3D();
+    for (let i = 0; i < tieCount; i++) {
+      td.position.set(-139 + i * 2.0, 0.045, 0);
+      td.updateMatrix();
+      ties.setMatrixAt(i, td.matrix);
+    }
+    ties.instanceMatrix.needsUpdate = true;
+    trackGroup.add(ties);
+
+    // Capitol Corridor Train (blue/gold low-poly engine + 3 bi-level cars)
+    trainGroup = new THREE.Group();
+    trainGroup.position.set(trainTrackCenterX, trY, trainTrackZ);
+    root.add(trainGroup);
+
+    // Locomotive at front (+X)
+    addBox(trainGroup, 14, 3.9, 3.1, 24, 2.35, 0, mats.navy);
+    addBox(trainGroup, 14.2, 0.55, 3.18, 24, 2.1, 0, mats.gold); // Capitol Corridor gold stripe
+    addBox(trainGroup, 2.2, 2.2, 2.9, 31.4, 1.9, 0, mats.navy); // nose
+    addBox(trainGroup, 0.3, 0.55, 1.8, 32.55, 2.4, 0, mats.neonGold, false, false); // headlights
+    addBox(trainGroup, 2.4, 1.0, 2.6, 29.8, 3.4, 0, mats.windowWarm, false, false); // cab windshield
+
+    // 3 Bi-Level Commuter Cars trailing behind
+    for (let c = 0; c < 3; c++) {
+      const cx = 8 - c * 16.5;
+      addBox(trainGroup, 15.2, 4.3, 3.1, cx, 2.55, 0, mats.steel);
+      addBox(trainGroup, 15.3, 0.9, 3.16, cx, 3.9, 0, mats.navy);
+      addBox(trainGroup, 15.3, 0.45, 3.18, cx, 2.2, 0, mats.gold);
+      // Glowing upper & lower deck windows
+      addBox(trainGroup, 12.8, 0.75, 3.18, cx, 3.2, 0, mats.windowWarm, false, false);
+      addBox(trainGroup, 11.4, 0.75, 3.18, cx, 1.35, 0, mats.windowWarm, false, false);
+      // Bogies / couplers
+      addBox(trainGroup, 2.0, 0.65, 2.2, cx + 4.8, 0.38, 0, mats.darkMetal);
+      addBox(trainGroup, 2.0, 0.65, 2.2, cx - 4.8, 0.38, 0, mats.darkMetal);
+      addBox(trainGroup, 1.4, 1.2, 1.6, cx + 8.2, 1.6, 0, mats.darkMetal);
+    }
+  }
+
+  // =========================================================================
+  // 8. ALL 4 PARODY_TARGETS DOWNTOWN DAVIS STOREFRONTS
+  // =========================================================================
+  const STORE_THEMES = {
+    CRAZY_DEEDS: {
+      wallMat: mats.brick,
+      trimMat: mats.hotRed,
+      awningA: mats.hotRed,
+      awningB: mats.white,
+      neonBg: '#2A0707',
+      neonBorder: '#FF3B30',
+      neonText: '#FFBF00',
+    },
+    WOODCHUCKS_PIZZA: {
+      wallMat: mats.brick,
+      trimMat: mats.wood,
+      awningA: mats.hotRed,
+      awningB: mats.canopyGreen,
+      neonBg: '#261408',
+      neonBorder: '#FF9F0A',
+      neonText: '#FFE08A',
+    },
+    WUNDERPUB: {
+      wallMat: mats.stucco,
+      trimMat: mats.pubGreen,
+      awningA: mats.pubGreen,
+      awningB: mats.gold,
+      neonBg: '#091E1A',
+      neonBorder: '#30D158',
+      neonText: '#FFBF00',
+    },
+    MUSHKAS_CAFE: {
+      wallMat: mats.stucco,
+      trimMat: mats.espresso,
+      awningA: mats.espresso,
+      awningB: mats.gold,
+      neonBg: '#1F130B',
+      neonBorder: '#FFBF00',
+      neonText: '#FFF3D6',
+    },
+  };
+
+  for (const store of Object.values(PARODY_TARGETS)) {
+    const pos = latLonToWorld(store.lat, store.lon);
+    const sy = safeGroundY(terrain, pos.x, pos.z);
+    const theme = STORE_THEMES[store.id] || STORE_THEMES.CRAZY_DEEDS;
+
+    const sGroup = new THREE.Group();
+    sGroup.position.set(pos.x, sy, pos.z);
+    root.add(sGroup);
+
+    // Main shop body offset to x in [+2.2, +6.2] (width 4.0, depth 8.0 in Z: [-4.0, +4.0]).
+    // Leaves (0, 0) REGISTER spot AND (+7, 0) BATHROOM spot 100% open & walkable!
+    addBox(sGroup, 4.0, 6.2, 8.0, 4.2, 3.1, 0, theme.wallMat);
+    // Decorative parapet roofline
+    addBox(sGroup, 4.3, 0.65, 8.3, 4.2, 6.45, 0, theme.trimMat);
+
+    // Recessed open front vestibule / porch floor & awning over (0, 0)
+    addBox(sGroup, 3.4, 0.12, 7.6, 0.5, 0.06, 0, mats.stuccoTrim, false, true);
+    const awning = new THREE.Group();
+    awning.position.set(1.0, 3.45, 0);
+    awning.rotation.z = 0.25; // slopes down toward -X street front
+    for (let i = 0; i < 6; i++) {
+      addBox(awning, 2.6, 0.14, 1.24, 0, 0, -3.1 + i * 1.24, i % 2 === 0 ? theme.awningA : theme.awningB);
+    }
+    sGroup.add(awning);
+
+    // Front display windows on west facade (x = 2.15)
+    addBox(sGroup, 0.15, 2.2, 2.2, 2.15, 1.8, -2.3, mats.windowWarm, false, false);
+    addBox(sGroup, 0.15, 2.2, 2.2, 2.15, 1.8, 2.3, mats.windowWarm, false, false);
+    // Open doorway frame in center
+    addBox(sGroup, 0.22, 2.7, 1.8, 2.16, 1.35, 0, mats.darkMetal, false, false);
+
+    // Glowing 3D Cash Register on a counter right at (0.6, 0) — NO collider blocking (0, 0)!
+    addBox(sGroup, 0.9, 1.05, 1.9, 0.95, 0.525, 0, mats.wood);
+    addBox(sGroup, 0.55, 0.36, 0.68, 0.85, 1.23, 0, mats.darkMetal);
+    addBox(sGroup, 0.45, 0.12, 0.6, 0.85, 1.12, 0, mats.neonGold, false, false); // glowing cash drawer
+    addBox(sGroup, 0.18, 0.26, 0.36, 0.72, 1.5, 0, mats.neonRed, false, false); // price display
+
+    // Neon Storefront Sign (displayName + parodyAddress) facing -X toward G Street
+    const storeSign = createSignCanvas(512, 128, (ctx, w, h) => {
+      ctx.fillStyle = theme.neonBg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = theme.neonBorder;
+      ctx.lineWidth = 7;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.fillStyle = theme.neonText;
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(store.displayName.toUpperCase(), w / 2, h * 0.4);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '600 22px Inter, sans-serif';
+      ctx.fillText(`${store.parodyAddress} • DAVIS`, w / 2, h * 0.77);
+    }, disposables);
+    nightNeonMaterials.push(storeSign.material);
+    const storeSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.2, 1.8)), storeSign.material);
+    storeSignMesh.position.set(2.12, 4.95, 0);
+    storeSignMesh.rotation.y = -Math.PI / 2;
+    sGroup.add(storeSignMesh);
+
+    // Side-projecting neon blade sign readable while biking down G Street
+    const bladeSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.8, 0.9)), storeSign.material);
+    bladeSign.position.set(1.2, 5.1, -4.15);
+    bladeSign.material.side = THREE.DoubleSide;
+    sGroup.add(bladeSign);
+
+    // Back Alley Restroom Door & Glowing "RESTROOM" Sign facing +X right at (x + 7, z)
+    addBox(sGroup, 0.18, 2.35, 1.15, 6.24, 1.175, 0, mats.darkMetal, false, false);
+    addBox(sGroup, 0.22, 0.14, 0.14, 6.29, 1.1, 0.38, mats.goldMetal, false, false); // door handle
+    const restSign = createSignCanvas(256, 72, (ctx, w, h) => {
+      ctx.fillStyle = '#061B26';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#32D7FF';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RESTROOM', w / 2, h / 2 + 2);
+    }, disposables);
+    nightNeonMaterials.push(restSign.material);
+    const restSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 0.55)), restSign.material);
+    restSignMesh.position.set(6.28, 2.85, 0);
+    restSignMesh.rotation.y = Math.PI / 2;
+    sGroup.add(restSignMesh);
+
+    // Collider ONLY on main shop core — keeps (0,0) register, (+7,0) bathroom, (-8,0) camera 100% clear!
+    addCollider(pos.x + 4.2, pos.z, 4.0, 8.0, `STORE_${store.id}`);
+  }
+
+  // =========================================================================
+  // 9. PULSING GROUND MARKER RINGS FOR ALL SPOTS & HIDE ZONES
+  // =========================================================================
+  const SPOT_COLORS = {
+    REGISTER: 0xff3b30,
+    BATHROOM: 0x32d7ff,
+    COUNTERFEIT: 0xfbbf24,
+    COW: 0xf4f1ea,
+    COFFEE: 0xd97706,
+    BIKE_RACK: 0x30d158,
+    FENCE: 0xffbf00,
+    CHOP: 0xffbf00,
+  };
+
+  for (const spot of SPOTS) {
+    const colorHex = SPOT_COLORS[spot.kind] ?? 0xffbf00;
+    const rOuter = Math.min(spot.radius * 0.72, 3.6);
+    const rInner = Math.max(0.4, rOuter - 0.32);
+    const ringGeo = trackGeo(new THREE.RingGeometry(rInner, rOuter, 28));
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = trackMat(new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(spot.x, safeGroundY(terrain, spot.x, spot.z) + 0.09, spot.z);
+    ring.renderOrder = 3;
+    root.add(ring);
+    pulseRings.push({ mesh: ring, mat: ringMat, phase: (spot.x + spot.z) * 0.05 });
+  }
+
+  // Subtle glowing translucent green dashed rings for every HIDE_ZONE
+  for (const hz of HIDE_ZONES) {
+    const segs = hz.radius >= 40 ? 48 : 36;
+    const dashed = buildDashedRingMesh(hz.radius, 0x30d158, segs, disposables, 0.45);
+    dashed.group.position.set(hz.x, safeGroundY(terrain, hz.x, hz.z) + 0.11, hz.z);
+    root.add(dashed.group);
+  }
+
+  // =========================================================================
+  // 10. 3D SWEEPING SECURITY CAMERA CONES FOR ALL CAMERAS
+  // =========================================================================
+  const coneMat = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xff2d20,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }));
+  const beamMat = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xff3b30,
+    transparent: true,
+    opacity: 0.12,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }));
+
+  for (const cam of CAMERAS) {
+    const cy = safeGroundY(terrain, cam.x, cam.z);
+    const camRoot = new THREE.Group();
+    camRoot.position.set(cam.x, cy, cam.z);
+    root.add(camRoot);
+
+    // Tall metal pole
+    addCyl(camRoot, 0.1, 0.14, 4.6, 0, 2.3, 0, mats.darkMetal, 8);
+    // Rotating head pivot
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 4.6, 0);
+    camRoot.add(headPivot);
+
+    // Camera box pointing along +X (matching sector angle 0)
+    addBox(headPivot, 0.72, 0.34, 0.36, 0.25, 0, 0, mats.white);
+    addBox(headPivot, 0.18, 0.22, 0.22, 0.65, 0, 0, mats.darkMetal); // lens
+    const led = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.07, 6, 6)), mats.neonRed);
+    led.position.set(0.62, 0.2, 0);
+    headPivot.add(led);
+
+    // Translucent sweeping red sector on the ground
+    const sectorPivot = new THREE.Group();
+    sectorPivot.position.set(0, 0.14, 0);
+    camRoot.add(sectorPivot);
+
+    const sectorGeo = trackGeo(buildCameraSectorGeometry(cam.range, cam.halfAngle, 20));
+    const sectorMesh = new THREE.Mesh(sectorGeo, coneMat);
+    sectorMesh.renderOrder = 4;
+    sectorPivot.add(sectorMesh);
+
+    // Thin volumetric beam from camera lens down to mid-sector
+    const beamGeo = trackGeo(new THREE.ConeGeometry(cam.range * Math.sin(cam.halfAngle) * 0.45, cam.range * 0.7, 10, 1, true));
+    beamGeo.translate(0, -cam.range * 0.35, 0);
+    beamGeo.rotateZ(Math.PI / 2 - 0.32);
+    const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+    beamMesh.position.set(0.6, 0, 0);
+    headPivot.add(beamMesh);
+
+    cameraVisuals.push({ cam, headPivot, sectorPivot, led });
+  }
+
+  // =========================================================================
+  // LIGHTING STATE TRACKING + ANIMATION UPDATE
+  // =========================================================================
+  let lastWindowEmissive = 0.25;
+  let isNightOrRobbery = false;
+
+  if (bus && typeof bus.on === 'function') {
+    unsubs.push(bus.on('time:tick', (d) => {
+      if (!d) return;
+      isNightOrRobbery = Boolean(d.isRobberyWindow || d.hourFloat >= 19.5 || d.hourFloat < 6.0);
+    }));
+  }
+
+  let internalTime = 0;
+
+  function update(dt, clockT, lightingState) {
+    const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
+    internalTime += safeDt;
+    const t = Number.isFinite(clockT) ? clockT : internalTime;
+
+    // 1. Update lighting-driven window & neon glow
+    if (lightingState && typeof lightingState === 'object') {
+      if (Number.isFinite(lightingState.windowEmissive)) {
+        lastWindowEmissive = lightingState.windowEmissive;
+      }
+      if (typeof lightingState.isRobberyWindow === 'boolean') {
+        isNightOrRobbery = lightingState.isRobberyWindow || (lightingState.streetlampIntensity ?? 0) > 0.5;
+      } else if (Number.isFinite(lightingState.streetlampIntensity)) {
+        isNightOrRobbery = lightingState.streetlampIntensity > 0.5;
+      }
+    } else if (lighting && typeof lighting.getState === 'function') {
+      const ls = lighting.getState();
+      if (ls && Number.isFinite(ls.windowEmissive)) lastWindowEmissive = ls.windowEmissive;
+    }
+
+    const neonBoost = isNightOrRobbery ? 1.55 : 0.78;
+    for (const m of nightNeonMaterials) {
+      m.emissiveIntensity = neonBoost;
+    }
+    for (const m of nightWindowMaterials) {
+      m.emissiveIntensity = Math.max(0.15, lastWindowEmissive);
+    }
+
+    // 2. Wave the MU Flagpole flag
+    if (flagGeo && flagBasePositions) {
+      const posAttr = flagGeo.attributes.position;
+      const arr = posAttr.array;
+      for (let i = 0; i < arr.length; i += 3) {
+        const bx = flagBasePositions[i];
+        const by = flagBasePositions[i + 1];
+        const factor = bx / 3.8; // 0 at pole, 1 at trailing edge
+        arr[i + 2] = Math.sin(bx * 1.9 - t * 4.2 + by * 0.6) * 0.28 * factor;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // 3. Gently bob the floating Silo Progressive Jackpot Sign
+    if (jackpotSignMesh) {
+      jackpotSignMesh.position.y = jackpotSignMesh.userData.baseY + Math.sin(t * 2.1) * 0.25;
+    }
+
+    // 4. Flicker the Arboretum Fence lantern
+    if (fenceLanternLight && fenceLanternMat) {
+      const flick = 0.85 + Math.sin(t * 13.0) * 0.1 + Math.sin(t * 29.0) * 0.06;
+      fenceLanternLight.intensity = (isNightOrRobbery ? 4.8 : 2.2) * flick;
+      fenceLanternMat.emissiveIntensity = 1.6 * flick;
+    }
+
+    // 5. Animate the Capitol Corridor Commuter Train every ~35s
+    if (trainGroup) {
+      const cycle = 35.0;
+      const phase = (t % cycle) / cycle; // 0..1
+      // Smooth glide across [-160, +160] with a brief station slow-down in the middle
+      const u = phase * 2 - 1; // -1..+1
+      const eased = u + 0.18 * Math.sin(u * Math.PI); // slows slightly near center
+      const offsetX = eased * 155;
+      trainGroup.position.x = trainTrackCenterX + offsetX;
+      trainGroup.visible = Math.abs(offsetX) < 148;
+    }
+
+    // 6. Pulse spot marker rings
+    for (const pr of pulseRings) {
+      const s = 0.94 + Math.sin(t * 3.2 + pr.phase) * 0.08;
+      pr.mesh.scale.set(s, 1, s);
+      pr.mat.opacity = 0.45 + Math.sin(t * 3.2 + pr.phase) * 0.22;
+    }
+
+    // 7. Sweep all 3D Security Camera Cones using exact spots.js cameraAngle()
+    for (const cv of cameraVisuals) {
+      const ang = cameraAngle(cv.cam, t);
+      // Sector geometry is centered on +X with +Z = +PI/2; Three.js rotation.y = -ang aligns exactly.
+      cv.headPivot.rotation.y = -ang;
+      cv.sectorPivot.rotation.y = -ang;
+      cv.led.visible = Math.floor(t * 2.5) % 2 === 0;
+    }
+  }
+
+  function dispose() {
+    for (const off of unsubs) off();
+    scene.remove(root);
+    for (const g of disposables.geometries) g.dispose();
+    for (const m of disposables.materials) m.dispose();
+    for (const t of disposables.textures) t.dispose();
+  }
+
+  return {
+    colliders,
+    interactiveZones,
+    update,
+    dispose,
+  };
+}
