@@ -645,10 +645,14 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   /** @type {any} */ // THREE.PointLight
   let fenceLanternLight = null;
+  let fencePosX = 0;
+  let fencePosZ = 0;
   /** @type {any} */ // THREE.MeshStandardMaterial
   let fenceLanternMat = null;
   {
     const f = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+    fencePosX = f.x;
+    fencePosZ = f.z;
     const fy = safeGroundY(terrain, f.x, f.z);
     const fGroup = new THREE.Group();
     fGroup.position.set(f.x, fy, f.z);
@@ -714,8 +718,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       roughness: 0.2,
     }));
     addCyl(fGroup, 0.16, 0.2, 0.42, 5.3, 2.32, -1.6, fenceLanternMat, 8);
-    fenceLanternLight = new THREE.PointLight(0xffa742, 3.2, 18, 1.6);
+    fenceLanternLight = new THREE.PointLight(0xffa742, 0, 18, 1.6);
     fenceLanternLight.position.set(5.3, 2.6, -1.6);
+    fenceLanternLight.visible = false;
     fGroup.add(fenceLanternLight);
   }
 
@@ -1572,10 +1577,13 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       posAttr.needsUpdate = true;
     }
 
-    // 4. Flicker the Arboretum Fence lantern
+    // 4. Flicker the Arboretum Fence lantern (PointLight only when nearby & night/robbery so daytime uses 0 PointLights)
     if (fenceLanternLight && fenceLanternMat) {
       const flick = 0.85 + Math.sin(t * 13.0) * 0.1 + Math.sin(t * 29.0) * 0.06;
-      fenceLanternLight.intensity = (isNightOrRobbery ? 4.8 : 2.2) * flick;
+      const nearFence = !hasPlayer || ((px - fencePosX) * (px - fencePosX) + (pz - fencePosZ) * (pz - fencePosZ) <= 95 * 95);
+      const showFencePointLight = isNightOrRobbery && nearFence;
+      fenceLanternLight.visible = showFencePointLight;
+      fenceLanternLight.intensity = showFencePointLight ? 4.8 * flick : 0;
       fenceLanternMat.emissiveIntensity = 1.6 * flick;
     }
 

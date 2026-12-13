@@ -43,9 +43,11 @@ function cyclicHourDist(a, b) {
 }
 
 function createSkyDome() {
-  const geo = new THREE.SphereGeometry(880, 28, 18);
+  const geo = new THREE.SphereGeometry(620, 24, 14);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
     depthWrite: false,
     fog: false,
     uniforms: {
@@ -62,7 +64,9 @@ function createSkyDome() {
       varying vec3 vDir;
       void main() {
         vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // Place sky at clip depth 1.0 (xyww) and render after opaque scene for hardware Early-Z culling
+        vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = clipPos.xyww;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -76,6 +80,12 @@ function createSkyDome() {
       uniform float uTime;
       varying vec3 vDir;
 
+      float hash21(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
       float hash31(vec3 p) {
         p = fract(p * vec3(443.8975, 397.2973, 491.1871));
         p += dot(p, p.yxz + 19.19);
@@ -86,10 +96,10 @@ function createSkyDome() {
         vec2 i = floor(p);
         vec2 f = fract(p);
         vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = hash31(vec3(i, 0.37));
-        float b = hash31(vec3(i + vec2(1.0, 0.0), 0.37));
-        float c = hash31(vec3(i + vec2(0.0, 1.0), 0.37));
-        float d = hash31(vec3(i + vec2(1.0, 1.0), 0.37));
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
         return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
@@ -164,7 +174,7 @@ function createSkyDome() {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'DavisSkyDome';
-  mesh.renderOrder = -100;
+  mesh.renderOrder = 1;
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -209,25 +219,20 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   hemiLight.position.set(0, 120, 0);
   scene.add(hemiLight);
 
-  // Directional Sun / Moon light with player-tracking shadow frustum
+  // Directional Sun / Moon light with tightly-fitted player-tracking shadow frustum
   const sunLight = new THREE.DirectionalLight(0xff9e44, 1.45);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(maxShadow, maxShadow);
-  sunLight.shadow.camera.left = -78;
-  sunLight.shadow.camera.right = 78;
-  sunLight.shadow.camera.top = 78;
-  sunLight.shadow.camera.bottom = -78;
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 360;
-  sunLight.shadow.bias = -0.00038;
-  sunLight.shadow.normalBias = 0.032;
+  sunLight.shadow.camera.left = -56;
+  sunLight.shadow.camera.right = 56;
+  sunLight.shadow.camera.top = 56;
+  sunLight.shadow.camera.bottom = -56;
+  sunLight.shadow.camera.near = 8;
+  sunLight.shadow.camera.far = 270;
+  sunLight.shadow.bias = -0.00042;
+  sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
   scene.add(sunLight.target);
-
-  // Warm nocturnal streetlamp / bike headlight fill following player at dusk & 2 AM
-  const nightFillLight = new THREE.PointLight(0xffbe68, 0, 44, 1.35);
-  nightFillLight.position.set(0, 6, 0);
-  scene.add(nightFillLight);
 
   // Sky Dome
   const skyDome = createSkyDome();
@@ -396,7 +401,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     hemiLight.color.copy(tmpSky).lerp(nightHemiSky, nightFactor * 0.55);
     tmpHemiGround.copy(dayHemiGround).lerp(nightHemiGround, nightFactor);
     hemiLight.groundColor.copy(tmpHemiGround);
-    hemiLight.intensity = Math.max(evald.hemiIntensity, 0.48 * nightFactor);
+    hemiLight.intensity = Math.max(evald.hemiIntensity, 0.56 * nightFactor);
 
     sunLight.color.copy(tmpSun).lerp(moonSunColor, nightFactor * 0.45);
     sunLight.intensity = Math.max(evald.sunIntensity, 0.34 * nightFactor);
@@ -413,15 +418,12 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     const snapX = Math.round(px / 2) * 2;
     const snapZ = Math.round(pz / 2) * 2;
 
-    nightFillLight.position.set(px, py + 5.8, pz);
-    nightFillLight.intensity = Math.max(0, evald.streetlampIntensity) * 2.1;
-
     sunLight.target.position.set(snapX, 0, snapZ);
     sunLight.target.updateMatrixWorld();
     sunLight.position.set(
-      snapX + sunDir.x * 165,
-      sunDir.y * 165,
-      snapZ + sunDir.z * 165,
+      snapX + sunDir.x * 135,
+      sunDir.y * 135,
+      snapZ + sunDir.z * 135,
     );
 
     // Keep sky dome centered on player
@@ -575,6 +577,10 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   applyLighting({ x: 0, y: 0, z: 0 });
   emitTick();
 
+  function setShadowEnabled(enabled) {
+    sunLight.castShadow = Boolean(enabled);
+  }
+
   function dispose() {
     offTimeSet?.();
     offTimeCommand?.();
@@ -583,7 +589,6 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     scene.remove(hemiLight);
     scene.remove(sunLight);
     scene.remove(sunLight.target);
-    scene.remove(nightFillLight);
     scene.remove(skyDome);
     skyDome.geometry.dispose();
     skyDome.material.dispose();
@@ -595,6 +600,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     resetGlobalSync,
     getOffsetSeconds,
     getState,
+    setShadowEnabled,
     registerWindowMaterial,
     dispose,
   };

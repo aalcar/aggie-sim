@@ -714,6 +714,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     tail.rotation.x = 0.6;
     const glow = new THREE.PointLight(0xff3010, 0, 60, 1.6);
     glow.position.set(0, 18, 24);
+    glow.visible = false;
     group.add(glow);
     root.add(group);
     return { group, legs, head, tail, glow, phase: 'idle', t: 0, x: 0, z: 0, yaw: 0, hit: false };
@@ -727,6 +728,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     enforcer.phase = 'rise';
     enforcer.t = 0;
     enforcer.hit = false;
+    enforcer.glow.visible = true;
     enforcer.group.visible = true;
   }
 
@@ -760,7 +762,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         }
       } else {
         sink = Math.max(0, e.t - 1.2) * 22;
-        if (e.t > 2.6) { e.phase = 'idle'; e.group.visible = false; e.glow.intensity = 0; return; }
+        if (e.t > 2.6) { e.phase = 'idle'; e.group.visible = false; e.glow.intensity = 0; e.glow.visible = false; return; }
       }
       const gait = e.phase === 'leave' && e.t > 1.2 ? 0 : Math.sin(e.t * 11) * 0.55;
       e.legs[0].rotation.x = e.legs[3].rotation.x = gait;
@@ -947,6 +949,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
 
     const glow = new THREE.PointLight(0xffaa22, 0, 55, 1.5);
     glow.position.set(0, 8.0, 4.0);
+    glow.visible = false;
     group.add(glow);
 
     root.add(group);
@@ -1160,6 +1163,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     eggheadBossVisual.group.scale.set(1, 1, 1);
     eggheadBossVisual.group.rotation.set(0, 0, 0);
     eggheadBossVisual.glow.intensity = 0;
+    eggheadBossVisual.glow.visible = false;
     eggheadBossVisual.shockwaveRing.visible = false;
     eggheadBossVisual.reticleGroup.visible = false;
     clearBossOrbs();
@@ -1217,6 +1221,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     eggheadBossVisual.reticleGroup.visible = false;
     eggheadBossVisual.group.scale.set(1, 1, 1);
     eggheadBossVisual.group.rotation.set(0, eggheadBoss.yaw, 0);
+    eggheadBossVisual.glow.visible = true;
     eggheadBossVisual.group.visible = true;
 
     emitBossState();

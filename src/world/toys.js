@@ -1059,6 +1059,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // MAIN ANIMATION UPDATE
   // =========================================================================
   let clock = 0;
+  let toyTick = 0;
 
   /**
    * @param {number} dt
@@ -1068,6 +1069,10 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   function update(dt, playerState = null, lightingState = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     clock += safeDt;
+    toyTick += 1;
+    const hasPlayer = Boolean(playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z));
+    const px = hasPlayer ? playerState.x : 0;
+    const pz = hasPlayer ? playerState.z : 0;
 
     // 1. Tick ramp, boost-pad, and coin streak cooldowns
     for (let i = 0; i < ramps.length; i++) {
@@ -1088,7 +1093,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     }
     boostGlowMat.emissiveIntensity = 1.35 + Math.sin(clock * 6.5) * 0.45;
 
-    // 3. Spin, bob, and respawn all 60 Golden Aggie Tokens in 1 InstancedMesh pass
+    // 3. Spin, bob, and respawn all 60 Golden Aggie Tokens (throttled >140m away)
+    let tokenDirty = false;
     for (let i = 0; i < tokens.length; i++) {
       const tk = tokens[i];
       if (tk.respawnTimer > 0) {
@@ -1098,7 +1104,16 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         dummy.scale.set(0, 0, 0);
         dummy.updateMatrix();
         tokenInst.setMatrixAt(i, dummy.matrix);
+        tokenDirty = true;
         continue;
+      }
+
+      if (hasPlayer && toyTick > 2 && tk.scale >= 1) {
+        const dx = tk.x - px;
+        const dz = tk.z - pz;
+        if (dx * dx + dz * dz > 140 * 140 && ((i + toyTick) % 3) !== 0) {
+          continue;
+        }
       }
 
       if (tk.scale < 1) {
@@ -1110,13 +1125,23 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       dummy.scale.set(tk.scale, tk.scale, tk.scale);
       dummy.updateMatrix();
       tokenInst.setMatrixAt(i, dummy.matrix);
+      tokenDirty = true;
     }
-    tokenInst.instanceMatrix.needsUpdate = true;
+    if (tokenDirty) {
+      tokenInst.instanceMatrix.needsUpdate = true;
+    }
 
-    // 3b. Animate all 10 UC Davis Lore Plaques (lively spin for uncollected, calm golden glow for unlocked)
+    // 3b. Animate all 10 UC Davis Lore Plaques (throttled >140m away)
     lorePlaqueLockedMat.emissiveIntensity = 0.85 + Math.sin(clock * 3.8) * 0.35;
     for (let i = 0; i < lorePlaques.length; i++) {
       const lp = lorePlaques[i];
+      if (hasPlayer && toyTick > 2) {
+        const lx = lp.plaqueMesh.position.x - px;
+        const lz = lp.plaqueMesh.position.z - pz;
+        if (lx * lx + lz * lz > 140 * 140 && ((i + toyTick) % 3) !== 0) {
+          continue;
+        }
+      }
       if (lp.unlocked) {
         lp.plaqueMesh.position.y = lp.baseY + Math.sin(clock * 1.4 + lp.phase) * 0.08;
         lp.plaqueMesh.rotation.set(0, clock * 0.65 + lp.phase, 0);
@@ -1130,9 +1155,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     }
 
     // 4. Resolve active gameplay flags
-    const px = Number.isFinite(playerState?.x) ? playerState.x : 0;
     const py = Number.isFinite(playerState?.y) ? playerState.y : safeGroundY(terrain, px, 0);
-    const pz = Number.isFinite(playerState?.z) ? playerState.z : 0;
 
     const carryingRegister = Boolean(playerState?.carryingRegisterId) || busHeistPhase === 'CARRYING';
     const heatStars = Number.isFinite(playerState?.heatStars) ? playerState.heatStars : busHeatStars;

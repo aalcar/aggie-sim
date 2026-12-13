@@ -490,9 +490,10 @@ function buildPlayerVisuals() {
   headlightBeam.renderOrder = 2;
   handlebarGroup.add(headlightBeam);
 
-  // Forward-offset real dynamic PointLight illuminating the road ahead
+  // Forward-offset real dynamic PointLight illuminating the road ahead (disabled until lightsOn)
   const headlightLight = new THREE.PointLight(0xfff3cc, 0, 32, 1.5);
   headlightLight.position.set(0, 1.25, -7.5);
+  headlightLight.visible = false;
   bikeGroup.add(headlightLight);
 
   // Rear Glowing Red LED Tail-Light on seatpost/rack
@@ -707,21 +708,17 @@ function buildPlayerVisuals() {
   rearCell.position.set(0, 0.71, 0.78);
   ebikeUpgradeGroup.add(rearCell);
 
-  // Front fairing + LED headlight
+  // Front fairing + LED headlight (uses shared bike headlightLight + volumetric cone mesh)
   const fairing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.22, 0.12)), matGold);
   fairing.position.set(0, 0.92, -0.56);
   const headlight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.05)), matHeadlight);
   headlight.position.set(0, 0.94, -0.63);
   ebikeUpgradeGroup.add(fairing);
-  const beam = new THREE.SpotLight(0xfff5da, 62, 24, .34, .72, 1.4);
-  beam.position.set(0,.96,-.74);
-  beam.target.position.set(0,0,-7);
   const rearLamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(.19,.085,.06)),
     trackMat(new THREE.MeshStandardMaterial({color:0xff263c,emissive:0xff0612,emissiveIntensity:2})));
   rearLamp.position.set(0,.77,.94);
   addTube(bikeGroup,0,.78,.23,0,.77,.94,matBikeFrame,.65);
-  bikeGroup.add(headlight,beam,beam.target,rearLamp);
-  beam.name='Bike headlight';
+  bikeGroup.add(headlight,rearLamp);
   rearLamp.name='Bike tail light';
 
   // ---- Carried Stolen Cash Register Mesh ----
@@ -2433,6 +2430,7 @@ export function createPlayerController({
     // Real 3D bike LED headlight, volumetric beam cone, PointLight, and rear tail-light
     const beamActive = lightsOn && isBiking;
     visuals.headlightBeam.visible = beamActive;
+    visuals.headlightLight.visible = beamActive;
     visuals.headlightLight.intensity = beamActive ? 3.2 : 0;
     visuals.matHeadlightLens.emissiveIntensity = beamActive ? 2.6 : 0.15;
     visuals.matTaillight.emissiveIntensity = beamActive ? 2.8 : 0.15;
