@@ -26,6 +26,24 @@ const SPOT_COLORS = {
   CAMPUS_HEIST: '#f43f5e',
 };
 
+const waterwayPath = typeof Path2D !== 'undefined' ? new Path2D() : null;
+const lakesPath = typeof Path2D !== 'undefined' ? new Path2D() : null;
+if (waterwayPath && lakesPath) {
+  for (let i = 0; i < WATERWAY.length; i++) {
+    const [x, z] = WATERWAY[i];
+    if (i === 0) waterwayPath.moveTo(x, z);
+    else waterwayPath.lineTo(x, z);
+  }
+  for (const lake of LAKES) {
+    for (let i = 0; i < lake.length; i++) {
+      const [x, z] = lake[i];
+      if (i === 0) lakesPath.moveTo(x, z);
+      else lakesPath.lineTo(x, z);
+    }
+    lakesPath.closePath();
+  }
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x
@@ -209,6 +227,12 @@ export function createMinimap({
   let fullMapOpen = false;
   let lastPointerWasDrag = false;
   let disposed = false;
+  let miniCssW = 0;
+  let miniCssH = 0;
+  let fullCssW = 0;
+  let fullCssH = 0;
+  let miniDirty = true;
+  let lastMiniDrawMs = -Infinity;
   let layer;
   const miniBase=baseCache(), fullBase=baseCache();
   let miniWidth = 120;
@@ -221,7 +245,7 @@ export function createMinimap({
   const pointers = new Map();
   const events = new AbortController();
   const options = {signal:events.signal};
-  buildingLayer(landmarks).then(result => {layer=result; return result;}).catch(error => console.warn('Map buildings unavailable',error));
+  buildingLayer(landmarks).then(result => {layer=result; miniDirty = true; update(); return result;}).catch(error => console.warn('Map buildings unavailable',error));
 
   // ---------- Minimap DOM ----------
 
@@ -292,6 +316,30 @@ export function createMinimap({
   const fullTooltipEl = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-tooltip'));
   const fullCloseBtn = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-close-btn'));
   const clearButton = /** @type {HTMLButtonElement} */ (fullOverlay.querySelector('[data-map="clear"]'));
+  const resizeObserver = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver((entries) => {
+        let fullChanged = false;
+        for (const entry of entries) {
+          const w = entry.contentRect.width;
+          const h = entry.contentRect.height;
+          if (w <= 0 || h <= 0) continue;
+          if (entry.target === miniWrap && (w !== miniCssW || h !== miniCssH)) {
+            miniCssW = w;
+            miniCssH = h;
+            miniDirty = true;
+          } else if (entry.target === fullCanvasWrap && (w !== fullCssW || h !== fullCssH)) {
+            fullCssW = w;
+            fullCssH = h;
+            fullChanged = true;
+          }
+        }
+        if (fullMapOpen && fullChanged) update();
+      })
+    : null;
+  if (resizeObserver) {
+    resizeObserver.observe(miniWrap);
+    resizeObserver.observe(fullCanvasWrap);
+  }
 
   // Precompute full-map world bounds from all landmarks, targets, spots, waterway
   const bounds = (() => {
@@ -359,19 +407,27 @@ export function createMinimap({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = ctx.fillStyle = '#327b96';
-    ctx.lineWidth = Math.max(2, 10 * scale);
-    for (const path of [WATERWAY, ...LAKES]) {
-      ctx.beginPath();
-      path.forEach(([x, z], idx) => {
-        const p = toCanvas(x, z);
-        if (idx === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      if (path === WATERWAY) {
-        ctx.stroke();
-      } else {
-        ctx.closePath();
-        ctx.fill();
+    if (waterwayPath && lakesPath && scale > 0) {
+      ctx.translate(origin.x, origin.y);
+      ctx.scale(scale, scale);
+      ctx.lineWidth = Math.max(2, 10 * scale) / scale;
+      ctx.stroke(waterwayPath);
+      ctx.fill(lakesPath);
+    } else {
+      ctx.lineWidth = Math.max(2, 10 * scale);
+      for (const path of [WATERWAY, ...LAKES]) {
+        ctx.beginPath();
+        path.forEach(([x, z], idx) => {
+          const p = toCanvas(x, z);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        if (path === WATERWAY) {
+          ctx.stroke();
+        } else {
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
     ctx.restore();
@@ -790,9 +846,13 @@ export function createMinimap({
   function drawMini() {
 
     // Keep the player centered independently of the full map camera.
-    const rect = miniWrap.getBoundingClientRect();
-    const cssW = rect.width || 186;
-    const cssH = rect.height || 186;
+    if (miniCssW <= 0 || miniCssH <= 0) {
+      const rect = miniWrap.getBoundingClientRect();
+      miniCssW = rect.width || 186;
+      miniCssH = rect.height || 186;
+    }
+    const cssW = miniCssW;
+    const cssH = miniCssH;
     const { dpr } = fitCanvas(miniCanvas, cssW, cssH);
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
@@ -813,12 +873,23 @@ export function createMinimap({
 
   function update() {
     if (disposed) return;
-    if (!fullMapOpen) drawMini();
+    if (!fullMapOpen) {
+      const now = performance.now();
+      if (miniDirty || now - lastMiniDrawMs >= 33) {
+        miniDirty = false;
+        lastMiniDrawMs = now;
+        drawMini();
+      }
+    }
     // Draw Full Map if visible
     if (fullMapOpen) {
-      const fRect = fullCanvasWrap.getBoundingClientRect();
-      const fw = fRect.width || 800;
-      const fh = fRect.height || 520;
+      if (fullCssW <= 0 || fullCssH <= 0) {
+        const fRect = fullCanvasWrap.getBoundingClientRect();
+        fullCssW = fRect.width || 800;
+        fullCssH = fRect.height || 520;
+      }
+      const fw = fullCssW;
+      const fh = fullCssH;
       const { dpr: fDpr } = fitCanvas(fullCanvas, fw, fh);
       fullCtx.save();
       fullCtx.scale(fDpr, fDpr);
@@ -921,8 +992,15 @@ export function createMinimap({
     bus.emit('ui:modalOpen', { open: anyOpen });
     pointers.clear();
     lastPointerWasDrag = false;
-    if (fullMapOpen) locate();
-    else update();
+    if (fullMapOpen) {
+      const fRect = fullCanvasWrap.getBoundingClientRect();
+      fullCssW = fRect.width || 800;
+      fullCssH = fRect.height || 520;
+      locate();
+    } else {
+      miniDirty = true;
+      update();
+    }
   }
 
   function toggleFullMap() {
@@ -936,11 +1014,12 @@ export function createMinimap({
   if (!clearButton) throw new Error('Missing clear button');
   function locate() {
     center={x:player.x,z:player.z};
-    zoom=Math.max(.75,fullCanvasWrap.clientWidth/560);
+    zoom=Math.max(.75,(fullCssW || fullCanvasWrap.clientWidth)/560);
     update();
   }
   function adjustMini(step) {
     miniWidth=Math.max(60,Math.min(300,miniWidth-step*30));
+    miniDirty = true;
     update();
   }
   function worldPoint(x,z) {
@@ -971,6 +1050,7 @@ export function createMinimap({
       gpsPin = null;
       syncClearButton();
       bus.emit('gps:pin', /** @type {any} */ (null));
+      miniDirty = true;
       update();
     }
   },options);
@@ -1115,35 +1195,43 @@ export function createMinimap({
     }),
     bus.on('cops:update', (d) => {
       cops = Array.isArray(d?.cops) ? d.cops : [];
+      miniDirty = true;
     }),
     bus.on('net:peers', (d) => {
       peers = normalizePeers(d);
+      miniDirty = true;
     }),
     bus.on('unitrans:update', (d) => {
       unitransBuses = Array.isArray(d?.buses) ? d.buses : [];
+      miniDirty = true;
     }),
     bus.on('cows:update', (d) => {
       busCows = Array.isArray(d?.cows) ? d.cows : [];
+      miniDirty = true;
     }),
     bus.on('cow:tipped', (d) => {
       const cx = Number.isFinite(Number(d?.x)) ? Number(d.x) : player.x;
       const cz = Number.isFinite(Number(d?.z)) ? Number(d.z) : player.z;
       cowTipRipples.push({ x: cx, z: cz, at: performance.now() });
+      miniDirty = true;
       update();
     }),
     bus.on('cow:remoteTipped', (d) => {
       if (Number.isFinite(Number(d?.x)) && Number.isFinite(Number(d?.z))) {
         cowTipRipples.push({ x: Number(d.x), z: Number(d.z), at: performance.now() });
+        miniDirty = true;
         update();
       }
     }),
     bus.on('lore:update', (d) => {
       unlockedLoreIds = new Set(Array.isArray(d?.unlockedIds) ? d.unlockedIds : []);
+      miniDirty = true;
       update();
     }),
     bus.on('lore:discovered', (d) => {
       if (d?.entry?.id) {
         unlockedLoreIds.add(d.entry.id);
+        miniDirty = true;
         update();
       }
     }),
@@ -1161,6 +1249,7 @@ export function createMinimap({
         waypoint = null;
       }
       syncClearButton();
+      miniDirty = true;
       update();
     }),
   ];
@@ -1176,6 +1265,7 @@ export function createMinimap({
     },
     dispose() {
       disposed = true;
+      resizeObserver?.disconnect();
       events.abort();
       offs.forEach((off) => off());
       miniWrap.removeEventListener('click', onMiniClick);
