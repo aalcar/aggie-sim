@@ -932,7 +932,8 @@ export function createChunkManager(scene, terrain, lighting) {
   // dynamic light on the player, vehicles, signs and surrounding walls.
   const spill=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,
     blending:THREE.AdditiveBlending,depthWrite:false,opacity:0,fog:false});
-  const fixtures=[];
+  /** @type {Map<string, Array<{ x: number, y: number, z: number }>>} */
+  const fixturesByChunk = new Map();
   const lights=Array.from({length:3},()=>{
     const light=new THREE.PointLight(0xffdeaa,0,24,1.65);
     rootGroup.add(light);
@@ -1129,25 +1130,51 @@ export function createChunkManager(scene, terrain, lighting) {
       }
     }
 
-    const isOnAnyRoadAsphalt = (lx, lz) => {
-      for (let s = 0; s < normalizedRoads.length; s++) {
-        const seg = normalizedRoads[s];
-        if (seg.type !== 'road' && seg.type !== 'rail') continue;
-        const rThresh = seg.width * 0.5 + 0.55;
-        const rThreshSq = rThresh * rThresh;
-        const spts = seg.points;
-        for (let k = 0; k < spts.length - 1; k++) {
-          if (distSqToSegment2D(lx, lz, spts[k][0], spts[k][1], spts[k + 1][0], spts[k + 1][1]) < rThreshSq) {
-            return true;
+    const ASPHALT_CELL = 32;
+    /** @type {Map<number, Array<{ x0: number, z0: number, x1: number, z1: number, rThreshSq: number }>>} */
+    const asphaltGrid = new Map();
+    for (let s = 0; s < normalizedRoads.length; s++) {
+      const seg = normalizedRoads[s];
+      if (seg.type !== 'road' && seg.type !== 'rail') continue;
+      const rThresh = seg.width * 0.5 + 0.55;
+      const rThreshSq = rThresh * rThresh;
+      const spts = seg.points;
+      for (let k = 0; k < spts.length - 1; k++) {
+        const [x0, z0] = spts[k];
+        const [x1, z1] = spts[k + 1];
+        const gx0 = Math.floor((Math.min(x0, x1) - rThresh) / ASPHALT_CELL);
+        const gx1 = Math.floor((Math.max(x0, x1) + rThresh) / ASPHALT_CELL);
+        const gz0 = Math.floor((Math.min(z0, z1) - rThresh) / ASPHALT_CELL);
+        const gz1 = Math.floor((Math.max(z0, z1) + rThresh) / ASPHALT_CELL);
+        const entry = { x0, z0, x1, z1, rThreshSq };
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const gk = gx * 65536 + gz;
+            let cell = asphaltGrid.get(gk);
+            if (!cell) {
+              cell = [];
+              asphaltGrid.set(gk, cell);
+            }
+            cell.push(entry);
           }
         }
       }
-      return false;
-    };
+    }
 
     for (let i = 0; i < candidateLamps.length; i++) {
       const c = candidateLamps[i];
-      if (!isOnAnyRoadAsphalt(c.x, c.z)) {
+      const cell = asphaltGrid.get(Math.floor(c.x / ASPHALT_CELL) * 65536 + Math.floor(c.z / ASPHALT_CELL));
+      let hitRoad = false;
+      if (cell) {
+        for (let j = 0; j < cell.length; j++) {
+          const e = cell[j];
+          if (distSqToSegment2D(c.x, c.z, e.x0, e.z0, e.x1, e.z1) < e.rThreshSq) {
+            hitRoad = true;
+            break;
+          }
+        }
+      }
+      if (!hitRoad) {
         addAutoLamp(c.x, c.z, c.dirX, c.dirZ);
       }
     }
@@ -1183,6 +1210,8 @@ export function createChunkManager(scene, terrain, lighting) {
       const m = new THREE.Mesh(geo, roadSurfaceMat);
       m.name = item.name;
       m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
       roadsGroup.add(m);
     }
 
@@ -1192,14 +1221,14 @@ export function createChunkManager(scene, terrain, lighting) {
   }
 
   /**
-   * Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call)
+   * Build one 250m chunk's full-detail group + silhouette mesh
    * @param {number} cx
    * @param {number} cz
    * @param {any} chunkData
    * @param {any[] | undefined} autoLamps
-   * @param {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }> | null} [globalBuildingBoxes]
+   * @param {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>> | null} [globalBuildingGrid]
    */
-  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingBoxes = null) {
+  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingGrid = null) {
     const key = `${cx},${cz}`;
     const fullGroup = new THREE.Group();
     fullGroup.name = `Chunk_${key}`;
@@ -1293,6 +1322,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const cPole = new THREE.Color(0x2a2f36);
     const cBulb = new THREE.Color(0xffe0a8);
     const cHaloWhite = new THREE.Color(0xffffff);
+    let chunkFixtures = fixturesByChunk.get(key);
     // Cap streetlamps per chunk to keep vertex count super crisp
     const lampLimit = Math.min(rawLamps.length, 36);
     for (let i = 0; i < lampLimit; i++) {
@@ -1302,12 +1332,16 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
       if (terrain?.isWater?.(lx, lz)) continue;
       let blockedLamp = false;
-      const checkBoxes = globalBuildingBoxes || colliders;
-      for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
-        const col = checkBoxes[cIdx];
-        if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
-          blockedLamp = true;
-          break;
+      const checkBoxes = globalBuildingGrid
+        ? globalBuildingGrid.get(Math.floor(lx / 64) * 65536 + Math.floor(lz / 64))
+        : colliders;
+      if (checkBoxes) {
+        for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
+          const col = checkBoxes[cIdx];
+          if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
+            blockedLamp = true;
+            break;
+          }
         }
       }
       if (blockedLamp) continue;
@@ -1332,7 +1366,11 @@ export function createChunkManager(scene, terrain, lighting) {
       const bulbY = baseY + lh - 0.24;
       const bulbZ = lz + dirZ * 0.85;
 
-      fixtures.push({x:bulbX,y:baseY+lh-.45,z:bulbZ});
+      if (!chunkFixtures) {
+        chunkFixtures = [];
+        fixturesByChunk.set(key, chunkFixtures);
+      }
+      chunkFixtures.push({ x: bulbX, y: baseY + lh - 0.45, z: bulbZ });
       const start=pools.pos.length/3;
       for(let j=0;j<=16;j++) {
         const angle=j*Math.PI/8;
@@ -1353,48 +1391,35 @@ export function createChunkManager(scene, terrain, lighting) {
 
     let drawCalls = 0;
 
-    const mainGeo = buildBufferGeometry(mainBldgBuilder);
-    if (mainGeo) {
-      const m = new THREE.Mesh(mainGeo, buildingMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
+    const addStaticMesh = (geo, mat, shadow = false) => {
+      const m = new THREE.Mesh(geo, mat);
+      if (shadow) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
       fullGroup.add(m);
       drawCalls++;
-    }
+    };
+
+    const mainGeo = buildBufferGeometry(mainBldgBuilder);
+    if (mainGeo) addStaticMesh(mainGeo, buildingMat, true);
 
     const winGeo = buildBufferGeometry(winBuilder, false);
-    if (winGeo) {
-      const m = new THREE.Mesh(winGeo, windowMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (winGeo) addStaticMesh(winGeo, windowMat);
 
     const treeGeo = buildBufferGeometry(treeBuilder);
-    if (treeGeo) {
-      const m = new THREE.Mesh(treeGeo, treeMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (treeGeo) addStaticMesh(treeGeo, treeMat, true);
 
-    const poolGeo=buildBufferGeometry(pools);
-    if(poolGeo) {
-      fullGroup.add(new THREE.Mesh(poolGeo,spill));
-      drawCalls++;
-    }
+    const poolGeo = buildBufferGeometry(pools);
+    if (poolGeo) addStaticMesh(poolGeo, spill);
+
     const lampGeo = buildBufferGeometry(lampBuilder);
-    if (lampGeo) {
-      const m = new THREE.Mesh(lampGeo, streetlampMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (lampGeo) addStaticMesh(lampGeo, streetlampMat);
+
     const lampHaloGeo = buildBufferGeometry(lampHaloBuilder);
-    if (lampHaloGeo) {
-      const m = new THREE.Mesh(lampHaloGeo, lampHaloMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (lampHaloGeo) addStaticMesh(lampHaloGeo, lampHaloMat);
 
     /** @type {any} */ // THREE.Mesh (three is shimmed as any)
     let silMesh = null;
@@ -1403,6 +1428,8 @@ export function createChunkManager(scene, terrain, lighting) {
       silMesh = new THREE.Mesh(silGeo, silhouetteMat);
       silMesh.name = `Silhouette_${key}`;
       silMesh.visible = false;
+      silMesh.matrixAutoUpdate = false;
+      silMesh.updateMatrix();
       rootGroup.add(silMesh);
     }
 
@@ -1430,7 +1457,7 @@ export function createChunkManager(scene, terrain, lighting) {
         rootGroup.remove(rec.silMesh);
       }
     }
-    fixtures.length=0;
+    fixturesByChunk.clear();
     chunkMap.clear();
     lastPlayerCx = Number.NaN;
     lastPlayerCz = Number.NaN;
@@ -1448,6 +1475,14 @@ export function createChunkManager(scene, terrain, lighting) {
   async function load(url = './data/davis_chunks.json', campusRecords=null) {
     /** @type {any} */ // parsed chunk JSON, shape checked below
     let data = null;
+    let campusLoadFailed = false;
+    const campusFetch = campusRecords
+      ? null
+      : loadCampus().catch((error) => {
+        console.warn('Campus layer unavailable', error);
+        campusLoadFailed = true;
+        return [];
+      });
     try {
       const res = campusRecords ? null : await fetch(/** @type {string} */ (url));
       if (res?.ok) {
@@ -1471,13 +1506,9 @@ export function createChunkManager(scene, terrain, lighting) {
       data = campusChunks(campusRecords);
       usingFallbackData = false;
     } else {
-      try {
-        data = campusChunks(await loadCampus(), data);
-      } catch (error) {
-        console.warn('Campus layer unavailable', error);
-        usingFallbackData = true;
-        data = campusChunks([], data);
-      }
+      const campusData = await campusFetch;
+      if (campusLoadFailed) usingFallbackData = true;
+      data = campusChunks(campusData, data);
     }
     isCampusOnlyMode = Boolean(data.campusOnly);
     clearChunks();
@@ -1508,15 +1539,31 @@ export function createChunkManager(scene, terrain, lighting) {
     const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
     const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
 
-    // Pre-collect all building AABBs across every chunk so roadside auto-lamps never clip cross-chunk buildings
-    /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
-    const globalBuildingBoxes = [];
+    // Index all building AABBs into 64m grid cells so roadside auto-lamps never clip cross-chunk buildings
+    /** @type {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>>} */
+    const globalBuildingGrid = new Map();
     for (let eIdx = 0; eIdx < entries.length; eIdx++) {
       const chBldgs = entries[eIdx][2]?.buildings;
       if (!Array.isArray(chBldgs)) continue;
       for (let bIdx = 0; bIdx < chBldgs.length; bIdx++) {
         const nb = normalizeBuilding(chBldgs[bIdx]);
-        if (nb && isValidCollider(nb.aabb)) globalBuildingBoxes.push(nb.aabb);
+        if (!nb || !isValidCollider(nb.aabb)) continue;
+        const box = nb.aabb;
+        const x0 = Math.floor((box.minX - 1.2) / 64);
+        const x1 = Math.floor((box.maxX + 1.2) / 64);
+        const z0 = Math.floor((box.minZ - 1.2) / 64);
+        const z1 = Math.floor((box.maxZ + 1.2) / 64);
+        for (let gx = x0; gx <= x1; gx++) {
+          for (let gz = z0; gz <= z1; gz++) {
+            const gk = gx * 65536 + gz;
+            let cell = globalBuildingGrid.get(gk);
+            if (!cell) {
+              cell = [];
+              globalBuildingGrid.set(gk, cell);
+            }
+            cell.push(box);
+          }
+        }
       }
     }
 
@@ -1525,14 +1572,14 @@ export function createChunkManager(scene, terrain, lighting) {
     for (const [cx, cz, ch] of entries) {
       const key = `${cx},${cz}`;
       builtKeys.add(key);
-      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingBoxes);
+      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingGrid);
     }
 
     // Ensure roadside lamp-only chunks along corridor roads also materialize
     for (const [key, lamps] of autoLampsByChunk) {
       if (builtKeys.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
-      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingBoxes);
+      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingGrid);
     }
 
     // Activate initial chunks around spawn (0, 0)
@@ -1547,19 +1594,60 @@ export function createChunkManager(scene, terrain, lighting) {
     const pcx = Math.floor(px / chunkSize);
     const pcz = Math.floor(pz / chunkSize);
 
-    const night=Math.min(1,lighting?.getState?.().streetlampIntensity??0);
-    spill.opacity=night*.27;
-    const candidates=[];
-    if(night>.02) for(const f of fixtures) {
-      const d=(f.x-px)**2+(f.z-pz)**2;
-      if(d<42**2) candidates.push({f,d});
+    const night = Math.min(1, lighting?.getState?.().streetlampIntensity ?? 0);
+    spill.opacity = night * 0.27;
+    spill.visible = spill.opacity > 0.004;
+
+    if (night > 0.02) {
+      /** @type {{ x: number, y: number, z: number } | null} */
+      let best0 = null;
+      /** @type {{ x: number, y: number, z: number } | null} */
+      let best1 = null;
+      /** @type {{ x: number, y: number, z: number } | null} */
+      let best2 = null;
+      let d0 = 42 * 42;
+      let d1 = 42 * 42;
+      let d2 = 42 * 42;
+      for (let dcx = -1; dcx <= 1; dcx++) {
+        for (let dcz = -1; dcz <= 1; dcz++) {
+          const list = fixturesByChunk.get(`${pcx + dcx},${pcz + dcz}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const f = list[i];
+            const dx = f.x - px;
+            const dz = f.z - pz;
+            const dSq = dx * dx + dz * dz;
+            if (dSq >= d2) continue;
+            if (dSq < d0) {
+              best2 = best1; d2 = d1;
+              best1 = best0; d1 = d0;
+              best0 = f; d0 = dSq;
+            } else if (dSq < d1) {
+              best2 = best1; d2 = d1;
+              best1 = f; d1 = dSq;
+            } else {
+              best2 = f; d2 = dSq;
+            }
+          }
+        }
+      }
+      const bestFixtures = [best0, best1, best2];
+      const bestDists = [d0, d1, d2];
+      for (let i = 0; i < lights.length; i++) {
+        const f = bestFixtures[i];
+        const light = lights[i];
+        if (f) {
+          light.intensity = night * 105 * Math.min(1, (42 - Math.sqrt(bestDists[i])) / 14);
+          light.position.set(f.x, f.y, f.z);
+        } else {
+          light.intensity = 0;
+        }
+      }
+    } else {
+      for (let i = 0; i < lights.length; i++) {
+        lights[i].intensity = 0;
+      }
     }
-    candidates.sort((a,b)=>a.d-b.d);
-    lights.forEach((light,i)=>{
-      const c=candidates[i];
-      light.intensity=c?night*105*Math.min(1,(42-Math.sqrt(c.d))/14):0;
-      if(c) light.position.set(c.f.x,c.f.y,c.f.z);
-    });
     if (pcx === lastPlayerCx && pcz === lastPlayerCz) return;
     lastPlayerCx = pcx;
     lastPlayerCz = pcz;
@@ -1587,15 +1675,22 @@ export function createChunkManager(scene, terrain, lighting) {
     }
   }
 
-  /** Return AABB colliders `{ minX, maxX, minZ, maxZ }[]` for buildings within `radius` meters of (x, z) */
-  function getCollidersNear(x, z, radius = 25) {
+  /**
+   * Populate and return AABB colliders `{ minX, maxX, minZ, maxZ }[]` within `radius` meters of (x, z).
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [radius]
+   * @param {any[] | null} [out]
+   */
+  function getCollidersNear(x, z, radius = 25, out = null) {
     const r = Math.max(1, radius);
     const minCx = Math.floor((x - r) / chunkSize)-1;
     const maxCx = Math.floor((x + r) / chunkSize)+1;
     const minCz = Math.floor((z - r) / chunkSize)-1;
     const maxCz = Math.floor((z + r) / chunkSize)+1;
 
-    const out = [];
+    const target = out || [];
+    target.length = 0;
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cz = minCz; cz <= maxCz; cz++) {
         const rec = chunkMap.get(`${cx},${cz}`);
@@ -1607,12 +1702,12 @@ export function createChunkManager(scene, terrain, lighting) {
           if (c.maxX >= x - r && c.minX <= x + r && c.maxZ >= z - r && c.minZ <= z + r) {
             if (!isCampusOnlyMode && overlapsAnyRamp(c)) continue;
             if (usingFallbackData && overlapsAnyRoadCenterline(c)) continue;
-            out.push(c);
+            target.push(c);
           }
         }
       }
     }
-    return out;
+    return target;
   }
 
   function getRoadSegments() {

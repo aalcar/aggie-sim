@@ -128,10 +128,22 @@ export const RESERVED_ZONES = Object.freeze([
   }),
 ]);
 
-export async function loadCampus() {
-  const response = await fetch(new URL('../../data/campus.json', import.meta.url));
-  if (!response.ok) throw Error('UC Davis map HTTP ' + response.status);
-  return response.json();
+/** @type {Promise<any> | null} */
+let campusPromise = null;
+
+export function loadCampus() {
+  if (!campusPromise) {
+    campusPromise = fetch(new URL('../../data/campus.json', import.meta.url))
+      .then((response) => {
+        if (!response.ok) throw Error('UC Davis map HTTP ' + response.status);
+        return response.json();
+      })
+      .catch((err) => {
+        campusPromise = null;
+        throw err;
+      });
+  }
+  return campusPromise;
 }
 
 export function bounds({ footprint }) {
