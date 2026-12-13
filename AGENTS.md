@@ -18,10 +18,12 @@ Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero v
 
 - Run: `python3 -m http.server 8000` then open http://localhost:8000
 - Gate: `node tools/verify.mjs` must pass before every push (CI runs it too).
+- Types: TypeScript strict via JSDoc (`tsconfig.json`), CI job `typecheck`; the repo is at 0 errors and must stay there (no `@ts-ignore`).
+- Types: TypeScript strict via JSDoc (`tsconfig.json`), CI job `typecheck`; the repo is at 0 errors and must stay there (no `@ts-ignore`).
 - Lint: `npx oxlint@1` (config `.oxlintrc.json`). CI fails a PR on lint errors in any JS file it touches, so fix a file's errors when you edit it.
 - 2D crime sandbox (dev only, the real world is 3D): http://localhost:8000/src/crime/sandbox.html
 - Deploy: Vercel, static, no build. Until `index.html` exists, `/` serves the sandbox (`vercel.json`); a real `index.html` wins automatically.
-  - **Open a PR and you're done:** it auto-merges the moment `verify`, `guard` and `smoke` pass, then auto-deploys to production (https://aggie-sim.vercel.app), then prod gets smoke-tested (auto-rollback on failure). Open it as a **draft** to hold it back. PRs get Vercel preview links.
+  - **Open a PR and you're done:** it auto-merges the moment `verify`, `guard`, `smoke`, `lint` and `typecheck` pass, then auto-deploys to production (https://aggie-sim.vercel.app), then prod gets smoke-tested (auto-rollback on failure). Open it as a **draft** to hold it back. PRs get Vercel preview links.
   - Manual deploy (any collaborator): GitHub, then Actions, then **deploy**, then Run workflow, picking preview or production (production from `main` only). It runs the gate, deploys, then smoke-tests prod.
 
 ## Git
