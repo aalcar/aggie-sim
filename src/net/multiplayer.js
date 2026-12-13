@@ -7,6 +7,7 @@ import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 
 const APP_ID = 'aggie-simulator-v1';
 const DEFAULT_ROOM_ID = 'aggie-sim-davis-lobby-1';
+const NOSTR_RELAYS = Object.freeze(['wss://relay.damus.io', 'wss://nos.lol']);
 const HANDLE_KEY = 'aggieSim.handle.v1';
 const MAX_PEERS = 30;
 const STALE_PEER_MS = 8000;
@@ -187,13 +188,15 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   // Emit initial solo state right away so UI/HUD renders immediately
   emitPeers(true);
 
-  // Async P2P connection bootstrap (never rejects uncaught)
-  (async () => {
+  let connectStarted = false;
+  async function connect() {
+    if (connectStarted || disposed) return;
+    connectStarted = true;
     try {
       const trystero = await loadTrystero();
       if (disposed || !trystero) return;
 
-      room = trystero.joinRoom({ appId: APP_ID }, roomId);
+      room = trystero.joinRoom({ appId: APP_ID, relayUrls: [...NOSTR_RELAYS] }, roomId);
       status = 'connected';
 
       const [sendState, getState] = room.makeAction('pState');
@@ -293,9 +296,27 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       status = 'solo';
       emitPeers(true);
     }
+  }
+
+  // Defer WebRTC/Nostr relay connection until first user interaction (Play click / keypress),
+  // or immediately when joining an explicit ?room= lobby. Avoids noisy external WebSocket errors on passive load.
+  const hasExplicitRoom = (() => {
+    try { return Boolean(new URLSearchParams(globalThis.location?.search || '').get('room')); } catch { return false; }
   })();
+  const onFirstGesture = () => {
+    globalThis.removeEventListener?.('pointerdown', onFirstGesture, true);
+    globalThis.removeEventListener?.('keydown', onFirstGesture, true);
+    connect();
+  };
+  if (hasExplicitRoom) {
+    connect();
+  } else if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('pointerdown', onFirstGesture, { once: true, capture: true });
+    globalThis.addEventListener('keydown', onFirstGesture, { once: true, capture: true });
+  }
 
   return {
+    connect,
     getPeers: snapshotPeers,
     getRoomInfo() {
       return {
@@ -309,6 +330,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     sendEmote,
     dispose() {
       disposed = true;
+      globalThis.removeEventListener?.('pointerdown', onFirstGesture, true);
+      globalThis.removeEventListener?.('keydown', onFirstGesture, true);
       clearInterval(broadcastTimer);
       clearInterval(pruneTimer);
       offs.forEach((f) => f());
