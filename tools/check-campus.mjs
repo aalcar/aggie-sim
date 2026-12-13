@@ -1,6 +1,8 @@
 // Zero-dependency regression checks for campus data and the route to the counter.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {wallDistance} from '../src/world/footprint.js';
+import {CAMPUS_LANDMARKS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 import {bounds,campusChunks} from '../src/world/campus.js';
 const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url), 'utf8'));
 const records=await read('campus');
@@ -24,3 +26,17 @@ for(let i=1;i<route.length;i++) {
   }
 }
 console.log(ids.size,'UC Davis records,',records.length,'parts,',buildings.length,'in game alongside custom landmarks');
+
+const survey=await read('davis');
+const streets=game.roads.filter(r=>r.kind==='road');
+assert.deepEqual(streets.map(r=>r.points),survey.paths.filter(([k])=>k==='road').map(([,line])=>line));
+const ds=CAMPUS_LANDMARKS.DEATH_STAR;
+const {x,z}=latLonToWorld(ds.lat,ds.lon);
+const wings=buildings.filter(b=>b.name==='Social Sciences & Humanities');
+assert.equal(wings.length,4);
+assert(Math.min(...wings.map(b=>wallDistance(b,x,z).distance))<10);
+assert(buildings.every(b=>wallDistance(b,x,z).distance>2));
+const court={footprint:[[0,0],[20,0],[20,20],[0,20]],holes:[[[5,5],[5,15],[15,15],[15,5]]]};
+assert.equal(wallDistance(court,10,10).distance,5);
+assert.equal(wallDistance(court,4,10).distance,-1);
+console.log(streets.length,'continuous street centerlines and clear Death Star arrival');

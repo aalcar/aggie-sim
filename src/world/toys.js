@@ -255,14 +255,14 @@ function createGpsArrowGeometry() {
 // ===========================================================================
 const RAMP_SPECS = [
   { id: 'quad_south', name: 'Main Quad South Launch', x: 0, z: 65, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 38 },
-  { id: 'quad_death_star', name: 'Quad-to-Death-Star Jump', x: 95, z: 60, yaw: -Math.PI * 0.65, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.0, boostSpeed: 38 },
+  { id: 'quad_death_star', name: 'Quad-to-Death-Star Jump', x: 62, z: -12, yaw: -Math.PI * 0.24, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.0, boostSpeed: 38 },
   { id: 'shields_plaza', name: 'Shields Plaza Ramp', x: 24, z: 210, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 40 },
   { id: 'arboretum_south', name: 'Arboretum Creek Mega Jump (South)', x: 42, z: 422, yaw: Math.PI, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
   { id: 'arboretum_north', name: 'Arboretum Creek Mega Jump (North)', x: 42, z: 492, yaw: 0, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
   { id: 'silo_circle', name: 'Silo Bike Circle Launch', x: -235, z: 325, yaw: -Math.PI * 0.3, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.5, boostSpeed: 40 },
   { id: 'silo_roof', name: 'Silo Speakeasy Roof Jump', x: -315, z: 340, yaw: Math.PI * 0.5, width: 7.0, length: 11.0, height: 2.8, launchVy: 14.5, boostSpeed: 42 },
   { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -720, z: 605, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
-  { id: 'death_star_courtyard', name: 'Death Star Courtyard Launch', x: 208, z: 95, yaw: Math.PI, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
+  { id: 'death_star_courtyard', name: 'Death Star Approach Launch', x: 80, z: -51, yaw: 0, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'corridor_highway', name: 'Corridor Highway Jump', x: 480, z: -60, yaw: -Math.PI * 0.4, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
   { id: 'g_street_entry', name: 'Downtown G St. Entry Launch', x: 840, z: -220, yaw: -Math.PI * 0.35, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
   { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990, z: -175, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
@@ -271,7 +271,7 @@ const RAMP_SPECS = [
 const BOOST_PAD_SPECS = [
   { id: 'boost_mu_launch', name: 'MU Spawn Turbo Strip', x: 0, z: 28, yaw: Math.PI, width: 4.8, length: 9.5 },
   { id: 'boost_quad_mid', name: 'Main Quad Turbo Strip', x: 0, z: 145, yaw: Math.PI, width: 4.8, length: 9.5 },
-  { id: 'boost_quad_east', name: 'Death Star Express Strip', x: 115, z: 78, yaw: -Math.PI * 0.65, width: 4.8, length: 9.5 },
+  { id: 'boost_quad_east', name: 'Death Star Express Strip', x: 58, z: -8, yaw: -Math.PI * 0.24, width: 4.8, length: 9.5 },
   { id: 'boost_death_star_east', name: 'East Corridor Boost', x: 315, z: 25, yaw: -Math.PI * 0.42, width: 4.8, length: 9.5 },
   { id: 'boost_corridor_mid', name: 'Downtown Highway Boost', x: 640, z: -135, yaw: -Math.PI * 0.38, width: 4.8, length: 9.5 },
   { id: 'boost_g_street', name: 'G Street Getaway Strip', x: 885, z: -240, yaw: -Math.PI * 0.3, width: 4.8, length: 9.5 },
@@ -290,7 +290,7 @@ const GROUND_TOKEN_COORDS = [
   // Shields -> Arboretum Run-Up (4 coins)
   [32, 275], [38, 310], [42, 345], [42, 385],
   // Quad -> Death Star (4 coins)
-  [55, 42], [135, 82], [170, 102], [208, 125],
+  [55, -5], [71, -25], [79, -55], [110, -85],
   // Shields -> Silo Bike Circle (5 coins)
   [-60, 225], [-130, 260], [-200, 295], [-260, 322], [-287, 345],
   // Death Star -> Corridor -> Downtown G Street (6 coins)

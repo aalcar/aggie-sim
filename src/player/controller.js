@@ -1,3 +1,4 @@
+import { wallDistance } from '../world/footprint.js';
 /**
  * Aggie Simulator — 3D Player Controller (On-Foot + Mountable Bike + Cargo E-Bike)
  * Owns expressive low-poly Aggie student mesh, bike/e-bike visuals, carried cash register,
@@ -965,7 +966,13 @@ export function createPlayerController({
         let nz = 0;
         let pen = 0;
 
-        if (col.kind === 'aabb') {
+        if (raw[i].footprint) {
+          const hit = wallDistance(raw[i], x, z);
+          if (hit.distance >= radius) continue;
+          nx = hit.nx;
+          nz = hit.nz;
+          pen = radius - hit.distance;
+        } else if (col.kind === 'aabb') {
           const cx = clamp(x, col.minX, col.maxX);
           const cz = clamp(z, col.minZ, col.maxZ);
           const dx = x - cx;
