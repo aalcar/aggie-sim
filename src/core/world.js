@@ -58,7 +58,7 @@ export async function createWorld({
   const chunks = createChunkManager(engine.scene, terrain, lighting);
   const [,transit]=await Promise.all([
     chunks.load('./data/davis_chunks.json'),
-    createUnitrans(engine.scene,terrain,bus).catch(error=>{
+    createUnitrans(engine.scene,terrain,bus,lighting).catch(error=>{
       console.warn('Unitrans unavailable',error);
       return null;
     }),
