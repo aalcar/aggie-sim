@@ -9,6 +9,7 @@ import {
   PARODY_TARGETS,
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
+import { LAKES, WATERWAY } from '../world/arboretum.js';
 import { buildingLayer, baseCache, mapLabels } from './cartography.js';
 import { SPOTS, CAMERAS, HIDE_ZONES, RESPAWN, cameraAngle } from '../crime/spots.js';
 
@@ -22,19 +23,6 @@ const SPOT_COLORS = {
   COW: '#f4f1ea',
   COFFEE: '#d97706',
 };
-
-// Authentic Arboretum Waterway curve running east-west through ARBORETUM_FENCE
-const ARBORETUM_WATERWAY = [
-  { x: -860, z: 545 },
-  { x: -580, z: 525 },
-  { x: -290, z: 490 },
-  { x: -70, z: 468 },
-  { x: 87, z: 455 },
-  { x: 265, z: 446 },
-  { x: 470, z: 422 },
-  { x: 690, z: 375 },
-  { x: 920, z: 315 },
-];
 
 const LANDMARKS = Object.values(CAMPUS_LANDMARKS).map((l) => ({
   ...l,
@@ -194,7 +182,9 @@ export function createMinimap({
     LANDMARKS.forEach((l) => include(l.x, l.z));
     TARGETS.forEach((t) => include(t.x, t.z));
     SPOTS.forEach((s) => include(s.x, s.z));
-    ARBORETUM_WATERWAY.forEach((p) => include(p.x, p.z));
+    for (const path of [WATERWAY, ...LAKES]) {
+      for (const [x, z] of path) include(x, z);
+    }
     const pad = 160;
     return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
   })();
@@ -246,20 +236,24 @@ export function createMinimap({
 
     // 1. Arboretum Waterway
     ctx.save();
-    ctx.beginPath();
-    ARBORETUM_WATERWAY.forEach((pt, idx) => {
-      const p = toCanvas(pt.x, pt.z);
-      if (idx === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    });
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(45, 106, 125, 0.55)';
-    ctx.lineWidth = Math.max(5, 24 * scale);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(90, 200, 250, 0.25)';
-    ctx.lineWidth = Math.max(2, 8 * scale);
-    ctx.stroke();
+    ctx.strokeStyle = ctx.fillStyle = '#327b96';
+    ctx.lineWidth = Math.max(2, 10 * scale);
+    for (const path of [WATERWAY, ...LAKES]) {
+      ctx.beginPath();
+      path.forEach(([x, z], idx) => {
+        const p = toCanvas(x, z);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      if (path === WATERWAY) {
+        ctx.stroke();
+      } else {
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     ctx.restore();
 
     // 2. Roads from getRoadSegments()

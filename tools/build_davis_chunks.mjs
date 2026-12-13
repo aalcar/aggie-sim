@@ -1,3 +1,4 @@
+import { frontage } from '../src/world/storefronts.js';
 // Rebuild the live world offline from the same survey used by cartography.
 import {readFileSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
@@ -61,7 +62,7 @@ for(const side of [-1,1]) {
   reserve(L.AMTRAK_DEPOT,side*9,-5.4,10,1.4);
   reserve(L.AMTRAK_DEPOT,side*18,-9,.45,.45);
 }
-for(const store of Object.values(PARODY_TARGETS)) reserve(store,4.2,0,4,8);
+for(const store of Object.values(PARODY_TARGETS)) reserve(store,2.35,0,7.7,frontage[store.id]);
 
 // In the flat world an overhanging footprint cannot span a street. Reserve
 // at least a 4 m carriageway before accepting supplementary downtown buildings.
@@ -92,7 +93,7 @@ for(const [x,z] of survey.trees) if(!blocked(x,z,1)) chunk(x,z).trees.push([x,z]
 
 const roads=[];
 const widths={road:8,service:4,walk:2,bike:3,rail:3};
-for(const [kind,line,name] of survey.paths) {
+for(const [kind,line,name,bikes] of survey.paths) {
   let width=widths[kind];
   if(!width) continue;
   // Keep the centerline continuous on narrow streets with tight setbacks.
@@ -124,7 +125,7 @@ for(const [kind,line,name] of survey.paths) {
         run=null;
       } else if(!run) {
         run=[point(k)];
-        roads.push({kind,width,name,points:run});
+        roads.push({kind,width,name,bikes,points:run});
       }
     }
     if(run) run.push(line[i]);

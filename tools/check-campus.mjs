@@ -40,3 +40,24 @@ const court={footprint:[[0,0],[20,0],[20,20],[0,20]],holes:[[[5,5],[5,15],[15,15
 assert.equal(wallDistance(court,10,10).distance,5);
 assert.equal(wallDistance(court,4,10).distance,-1);
 console.log(streets.length,'continuous street centerlines and clear Death Star arrival');
+
+// Trace the north entry and cross aisles against both survey and furniture boxes.
+const {shields}=await import('../src/world/shields.js');
+const library=CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
+const origin=latLonToWorld(library.lat,library.lon);
+const obstacles=[...boxes];
+shields(null,{
+  box:()=>({rotation:{}}), cyl:()=>({rotation:{}}), mats:{}, material:options=>options,
+  collide(dx,dz,w,d) {
+    const cx=origin.x+dx,cz=origin.z+16+dz;
+    obstacles.push({x:cx,z:cz,left:cx-w/2,right:cx+w/2,top:cz-d/2,bottom:cz+d/2});
+  },
+});
+for(let step=0;step<=100;step++) {
+  for(const [dx,dz] of [[0,-24+.29*step],[-16+.32*step,-.4]]) {
+    const px=origin.x+dx,pz=origin.z+16+dz;
+    assert(!obstacles.some(box=>px>=box.left-.5 && px<=box.right+.5 &&
+      pz>=box.top-.5 && pz<=box.bottom+.5),'Shields aisle blocked');
+  }
+}
+console.log('Shields north entrance and reading room aisles clear');

@@ -4,7 +4,8 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
-import { SAC } from '../world/rail.js';
+import { indoorCamera } from '../world/storefronts.js';
+import { railCamera } from '../world/rail.js';
 
 const MIN_CAM_DIST = 6;
 const MAX_CAM_DIST = 18;
@@ -188,10 +189,16 @@ export function createEngine({ container = null, lighting = null, terrain = null
     const ty = targetPos?.y ?? 0;
     const tz = targetPos?.z ?? 0;
 
-    if (targetPos?.ridingTrain) {
-      const arrivingAtSac=Math.abs(tx-SAC.x)<150;
-      camera.position.set(tx-15,ty+10,tz+(arrivingAtSac?20:-6));
+    if (targetPos?.ridingBus) {
+      camera.position.set(tx+Math.sin(targetYaw)*16,ty+10,tz+Math.cos(targetYaw)*16);
       camera.lookAt(tx,ty+1,tz);
+      cameraInitialized=false;
+      return;
+    }
+    if (targetPos?.ridingTrain) {
+      const {eye,target}=railCamera(tx,tz);
+      camera.position.set(eye[0],eye[1],eye[2]);
+      camera.lookAt(target[0],target[1],target[2]);
       cameraInitialized=false;
       return;
     }
@@ -282,6 +289,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
       smoothCamPos.set(tx+dx*fraction,Math.min(ty+4.5,eyeY+(smoothCamPos.y-eyeY)*fraction),tz+dz*fraction);
     }
     camera.position.copy(smoothCamPos);
+    indoorCamera(tx,tz,camera.position);
 
     // Subtle high-frequency micro camera shake (applied strictly after copy so smoothCamPos never drifts)
     if (shakeTimeLeft > 0 && shakeIntensity > 0.001) {

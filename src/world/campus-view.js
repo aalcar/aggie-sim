@@ -2,19 +2,23 @@ import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {loadCampus,bounds} from './campus.js';
 import {createChunkManager} from './chunks.js';
+import {createTerrain} from './terrain.js';
 import {createLandmarks} from './landmarks.js';
-import {GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
+import {rideFrame,railCamera} from './rail.js';
+import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
 
 const $=s=>document.querySelector(s);
 document.title=$('strong').textContent=GAME_TITLE;
 const scene=new T.Scene(), models=new T.Group(), catalog=new T.Group();
+const streetScene=new T.Group();
+scene.add(streetScene);
+streetScene.visible=false;
+let streetLoad;
 scene.background=new T.Color(0xb2d4ee);
 const sun=new T.DirectionalLight(0xfff4df,2.1);
 sun.position.set(5,8,5);
-const grass=new T.Mesh(new T.PlaneGeometry(24000,10000),new T.MeshStandardMaterial({color:0x779656}));
-grass.rotation.x=-Math.PI/2;
-grass.position.y=-.04;
-scene.add(catalog,models,sun,grass,new T.HemisphereLight(0xffffff,0xf4d6b6,1.6));
+const terrain=createTerrain(scene);
+scene.add(catalog,models,sun,new T.HemisphereLight(0xffffff,0xf4d6b6,1.6));
 const camera=new T.PerspectiveCamera(53,1,.06,2000);
 const renderer=new T.WebGLRenderer({antialias:true});
 document.body.append(renderer.domElement);
@@ -30,7 +34,16 @@ function resize(){
 }
 orbit.addEventListener('change',render);
 addEventListener('resize',resize);
+let animation=0;
 function show(label,target,eye,detail=true) {
+  cancelAnimationFrame(animation);
+  if(animation) {
+    animation=0;
+    DavisBus.emit('rail:motion',{active:true,...rideFrame(0,0)});
+    DavisBus.emit('rail:motion',{active:false});
+    orbit.enabled=true;
+  }
+  streetScene.visible=false;
   models.visible=detail;
   catalog.visible=!detail;
   $('output').textContent=label;
@@ -44,18 +57,66 @@ function show(label,target,eye,detail=true) {
   render();
 }
 try {
-  createLandmarks(models,null,null);
+  createLandmarks(models,terrain,null);
   const station=CAMPUS_LANDMARKS.AMTRAK_DEPOT;
   const {x,z}=latLonToWorld(station.lat,station.lon);
+  async function downtown(label,target,eye) {
+    show(label,target,eye);
+    streetScene.visible=true;
+    if(!streetLoad) {
+      const city=createChunkManager(streetScene,terrain,null);
+      streetLoad=city.load('../../data/davis_chunks.json').then(()=>city.update(900,-289));
+    }
+    await streetLoad;
+    render();
+  }
+  $('#plaza').onclick=()=>downtown('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]);
+  $('#pizza').onclick=()=>downtown("Woodchuck’s Pizza",[915,2,-278],[904,2.4,-274]);
+  $('#dining').onclick=()=>downtown('Woodchuck’s · Dining room',[916,1.6,-282],[913.6,2.1,-277.5]);
   $('#depot').onclick=()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]);
+  $('#rail').onclick=()=>{
+    const start=performance.now();
+    const departure=rideFrame(0,0);
+    const first=railCamera(departure.x,departure.z);
+    show('Capitol Corridor · Davis to Sacramento',first.target,first.eye);
+    orbit.enabled=false;
+    function tick(now) {
+      const frame=rideFrame(0,(now-start)/1000);
+      const {eye,target}=railCamera(frame.x,frame.z);
+      DavisBus.emit('rail:motion',{active:true,...frame});
+      camera.position.set(...eye);
+      orbit.target.set(...target);
+      camera.lookAt(orbit.target);
+      render();
+      if(!frame.done) animation=requestAnimationFrame(tick);
+      else {
+        orbit.enabled=true;
+        orbit.update();
+        $('output').textContent='Sacramento Valley Station';
+        $('#street').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=38.58452,-121.50094';
+      }
+    }
+    animation=requestAnimationFrame(tick);
+  };
   $('#mu').onclick=()=>show('Memorial Union',[0,4,-24],[2,6,3]);
   $('#lounge').onclick=()=>show('Memorial Union · Lounge',[6,1.7,-24],[.2,2.1,-17]);
   $('#coffee').onclick=()=>show('ASUCD Coffee House',[-11,1.8,-28],[-6,2.15,-17]);
+  const library=CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
+  const sh=latLonToWorld(library.lat,library.lon);
+  $('#library').onclick=()=>show('Shields Library',[sh.x,6,sh.z+9],[sh.x-10,5,sh.z-23]);
+  $('#reading').onclick=()=>show('Shields Library · Reading room',[sh.x+11,2,sh.z+16],[sh.x,2,sh.z+10]);
   resize();
   $('#depot').click();
   const records=await loadCampus();
-  const manager=createChunkManager(catalog,null,null);
+  const manager=createChunkManager(catalog,terrain,null);
   await manager.load(null,records);
+  function garden(label,target,eye) {
+    manager.update(target[0],target[2]);
+    show(label,target,eye,false);
+  }
+  $('#spafford').addEventListener('click',()=>garden('Lake Spafford',[134,0,507],[167,103,660]));
+  $('#grove').addEventListener('click',()=>garden('T. Elliot Weier Redwood Grove',[246,14,314],[206,18,370]));
+  $('#boathouse').addEventListener('click',()=>garden('Boathouse Lake · approximate shoreline',[-971,0,1273],[-919,115,1446]));
   const options=new Map();
   for(const b of records) {
     const name=b.name || 'Structure';

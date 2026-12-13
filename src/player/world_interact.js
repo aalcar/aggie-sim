@@ -67,14 +67,14 @@ function getZonePos(z) {
 }
 
 /**
- * @param {{ bus?: any, player?: any, landmarks?: any, ambient?: any, billboards?: any }} [options]
+ * @param {{ bus?: any, player?: any, landmarks?: any, ambient?: any, billboards?: any, transit?: any }} [options]
  */
 export function createWorldInteract({
   bus = DavisBus,
   player,
   landmarks,
   ambient,
-  billboards,
+  billboards, transit,
 } = {}) {
   const discoveryZones = buildDiscoveryZones();
   const discovered = new Set();
@@ -82,7 +82,7 @@ export function createWorldInteract({
   let crimePromptActive = false;
   let modalOpen = false;
   let adShowing = false;
-  /** @typedef {{ action: 'SLOTS'|'BILLBOARD'|'TRAIN', from?: number, targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
+  /** @typedef {{ action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS', stop?:any, from?: number, targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
   /** @type {WorldTarget | null} */
   let activeWorldTarget = null;
   /** @type {string | null} */
@@ -130,6 +130,10 @@ export function createWorldInteract({
       }
     };
 
+    const stop=transit?.nearest(px,pz);
+    if(stop) consider({action:'BUS',stop,targetId:'WORLD:BUS:'+stop.id,
+      label:'E · Unitrans · '+stop.departures.map(d=>d.route.line).join(' / ')},
+      Math.hypot(px-stop.x,pz-stop.z));
     STOPS.forEach((stop,from)=>{
       const distance=Math.hypot(px-stop.x,pz-stop.z);
       if(distance<=5) consider({action:'TRAIN',from,targetId:'WORLD:TRAIN:'+from,
@@ -226,6 +230,9 @@ export function createWorldInteract({
     if (crimePromptActive || modalOpen || adShowing || !activeWorldTarget) return;
 
     switch (activeWorldTarget.action) {
+      case 'BUS':
+        bus.emit('unitrans:open',activeWorldTarget.stop);
+        break;
       case 'TRAIN':
         bus.emit('rail:board',{from:activeWorldTarget.from});
         break;
@@ -252,7 +259,7 @@ export function createWorldInteract({
 
   function update(_dt) {
     const { x: px, z: pz } = getPlayerPos();
-    if (player?.getState?.().ridingTrain) {
+    if (player?.getState?.().ridingTrain || player?.getState?.().ridingBus) {
       clearOwnPrompt();
       return;
     }
@@ -290,6 +297,10 @@ export function createWorldInteract({
   // ---- Keyboard E listener ----
   const onKeyDown = (e) => {
     if (e.repeat || isTypingTarget(e.target) || modalOpen || adShowing) return;
+    if (e.code === 'KeyU' && transit && !player?.getState?.().ridingBus && !player?.getState?.().ridingTrain) {
+      const {x,z}=getPlayerPos();
+      bus.emit('unitrans:open',transit.nearest(x,z)??null);
+    }
     if (e.code === 'KeyE') {
       triggerActiveTarget();
     }

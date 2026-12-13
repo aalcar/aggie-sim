@@ -464,12 +464,13 @@ export function createPlayerController({
   let isDrifting = false;
   let isInWater = false;
   let isBusted = false;
-  /** @type {{from:number,elapsed:number}|null} */
+  /** @type {{from:number,elapsed:number,trip?:any}|null} */
   let ride=null;
   function endRide() {
+    if(ride?.trip) bus.emit('unitrans:motion',null);
+    else bus.emit('rail:motion',{active:false});
     ride=null;
     visuals.root.visible=true;
-    bus.emit('rail:motion',{active:false});
   }
   let modalOpen = false;
   let adShowing = false;
@@ -800,6 +801,19 @@ export function createPlayerController({
       if (Number.isFinite(d?.multiplier) && d.multiplier > 0) {
         crimeSpeedMult = d.multiplier;
       }
+    }),
+    bus.on('unitrans:board', trip=>{
+      if(ride || isBusted || adShowing || modalOpen || ragdollTimer>0 ||
+        Math.hypot(trip.origin.x-x,trip.origin.z-z)>10) return;
+      if(heatStars>0) {
+        bus.emit('toast',{text:'Lose your heat before boarding Unitrans.',tone:'bad'});
+        return;
+      }
+      ride={from:0,elapsed:0,trip};
+      vx=vy=vz=0;
+      resetDriftState(true);
+      resetAirStunt();
+      visuals.root.visible=false;
     }),
     bus.on('rail:board', ({from})=>{
       const stop=STOPS[from];
@@ -1274,6 +1288,21 @@ export function createPlayerController({
   function update(rawDt) {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0.016, 0, 0.1);
 
+    if (ride?.trip) {
+      const trip=ride.trip;
+      const frame=trip.frame(ride.elapsed+=dt);
+      if(!frame.done) {
+        x=frame.x; z=frame.z; yaw=frame.yaw; y=sampleGround(x,z);
+        bus.emit('unitrans:motion',{...frame,line:trip.route.line});
+        bus.emit('player:move',{x,y,z,yaw,isBiking:false,carryingRegisterId,heatStars});
+        return;
+      }
+      x=trip.destination.x; z=trip.destination.z;
+      y=groundY=sampleGround(x,z);
+      isGrounded=true;
+      endRide();
+      bus.emit('toast',{text:'Unitrans '+trip.route.line+' · '+trip.destination.name,tone:'good'});
+    }
     if (ride) {
       ride.elapsed+=dt;
       const frame=rideFrame(ride.from,ride.elapsed);
@@ -1754,7 +1783,8 @@ export function createPlayerController({
       nitroSecondsLeft,
       carryingRegisterId,
       heatStars,
-      ridingTrain: Boolean(ride),
+      ridingTrain: Boolean(ride && !ride.trip),
+      ridingBus: Boolean(ride?.trip),
       isRagdolling: ragdollTimer > 0,
       isDrifting,
       isInWater,

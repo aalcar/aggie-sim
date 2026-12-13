@@ -1,3 +1,4 @@
+import {createUnitrans} from '../world/unitrans.js';
 /**
  * Aggie Simulator — 3D World Bootstrapper (Astra 6.3 lane).
  * Pure world/engine/player orchestration with ZERO cross-lane UI or Net imports.
@@ -54,7 +55,13 @@ export async function createWorld({
   engine.setTerrain(terrain);
 
   const chunks = createChunkManager(engine.scene, terrain, lighting);
-  await chunks.load('./data/davis_chunks.json');
+  const [,transit]=await Promise.all([
+    chunks.load('./data/davis_chunks.json'),
+    createUnitrans(engine.scene,terrain,bus).catch(error=>{
+      console.warn('Unitrans unavailable',error);
+      return null;
+    }),
+  ]);
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
   const billboards = createBillboards(engine.scene, { bus });
@@ -95,7 +102,7 @@ export async function createWorld({
     player,
     landmarks,
     ambient,
-    billboards,
+    billboards, transit,
   });
 
   // Prime initial chunk streaming around spawn before first frame
@@ -148,6 +155,7 @@ export async function createWorld({
     ambient.update(dt, p, p.speed);
     entities.update(dt);
     toys?.update?.(dt, p, lightState);
+    transit?.update(dt,p);
     worldInteract.update(dt);
 
     engine.updateCamera(dt, p, p.yaw, p.isBiking);
@@ -168,7 +176,7 @@ export async function createWorld({
     entities,
     toys,
     player,
-    worldInteract,
+    worldInteract, transit,
     setCrimeClockGetter(fn) {
       currentCrimeGetter = fn;
     },
@@ -179,6 +187,7 @@ export async function createWorld({
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
       worldInteract.dispose();
+      transit?.dispose();
       player.dispose();
       toys?.dispose?.();
       entities.dispose();
