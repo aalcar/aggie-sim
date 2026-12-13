@@ -26,6 +26,9 @@ export function createAudio({ bus = DavisBus } = {}) {
   let lastMethaneActive = false;
   let hasGoldenCowbell = false;
   let lastRankUpAt = 0;
+  let isNight = false;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let cricketTimer = null;
   const lastPlayedAt = new Map();
   const pendingTimers = new Set();
 
@@ -575,14 +578,57 @@ export function createAudio({ bus = DavisBus } = {}) {
       tone({ type: 'triangle', freq: 760, endFreq: 340, start: 0.13, duration: 0.09, gain: 0.12, attack: 0.002 });
     },
 
-    busHorn() {
-      // Deep 2-note Unitrans double-decker bus air horn
-      tone({ type: 'sawtooth', freq: 146.83, endFreq: 145, start: 0, duration: 0.26, gain: 0.14, attack: 0.015 });
-      tone({ type: 'sawtooth', freq: 185.0, endFreq: 183, start: 0, duration: 0.26, gain: 0.12, attack: 0.015 });
-      tone({ type: 'triangle', freq: 293.66, start: 0, duration: 0.26, gain: 0.1, attack: 0.015 });
-      tone({ type: 'sawtooth', freq: 130.81, endFreq: 128, start: 0.31, duration: 0.44, gain: 0.16, attack: 0.018 });
-      tone({ type: 'sawtooth', freq: 164.81, endFreq: 162, start: 0.31, duration: 0.44, gain: 0.13, attack: 0.018 });
-      tone({ type: 'triangle', freq: 261.63, start: 0.31, duration: 0.44, gain: 0.1, attack: 0.018 });
+    /** @param {{ gainScale?: number, line?: string }} [opts] */
+    busHorn(opts = {}) {
+      // Deep 2-note Unitrans double-decker bus air horn with subtle line nuance
+      const g = Math.max(0.08, Math.min(1.1, Number(opts?.gainScale ?? 1)));
+      const code = String(opts?.line || '').charCodeAt(0) || 65;
+      const pitch = 0.94 + (code % 7) * 0.02;
+      tone({ type: 'sawtooth', freq: 146.83 * pitch, endFreq: 145 * pitch, start: 0, duration: 0.26, gain: 0.14 * g, attack: 0.015 });
+      tone({ type: 'sawtooth', freq: 185.0 * pitch, endFreq: 183 * pitch, start: 0, duration: 0.26, gain: 0.12 * g, attack: 0.015 });
+      tone({ type: 'triangle', freq: 293.66 * pitch, start: 0, duration: 0.26, gain: 0.1 * g, attack: 0.015 });
+      tone({ type: 'sawtooth', freq: 130.81 * pitch, endFreq: 128 * pitch, start: 0.31, duration: 0.44, gain: 0.16 * g, attack: 0.018 });
+      tone({ type: 'sawtooth', freq: 164.81 * pitch, endFreq: 162 * pitch, start: 0.31, duration: 0.44, gain: 0.13 * g, attack: 0.018 });
+      tone({ type: 'triangle', freq: 261.63 * pitch, start: 0.31, duration: 0.44, gain: 0.1 * g, attack: 0.018 });
+    },
+
+    /** @param {{ gainScale?: number }} [opts] */
+    busAirbrake(opts = {}) {
+      // Pneumatic air-brake hiss + kneeling sigh + gentle 2-note boarding chime
+      const g = Math.max(0.08, Math.min(1, Number(opts?.gainScale ?? 1)));
+      noise({ start: 0, duration: 0.34, gain: 0.16 * g, filterType: 'bandpass', freq: 2800, endFreq: 650, q: 1.4 });
+      tone({ type: 'triangle', freq: 118, endFreq: 68, start: 0.06, duration: 0.28, gain: 0.09 * g, attack: 0.02 });
+      tone({ type: 'sine', freq: 659.25, start: 0.18, duration: 0.14, gain: 0.08 * g, attack: 0.008 });
+      tone({ type: 'sine', freq: 880, start: 0.29, duration: 0.22, gain: 0.09 * g, attack: 0.008 });
+    },
+
+    /** @param {{ gainScale?: number }} [opts] */
+    busDepart(opts = {}) {
+      // Suspension lift click + diesel spool-up + soft turbo whine
+      const g = Math.max(0.08, Math.min(1, Number(opts?.gainScale ?? 1)));
+      noise({ start: 0, duration: 0.08, gain: 0.09 * g, filterType: 'highpass', freq: 1800, q: 1.2 });
+      tone({ type: 'sawtooth', freq: 58, endFreq: 108, start: 0.03, duration: 0.55, gain: 0.1 * g, attack: 0.04 });
+      tone({ type: 'triangle', freq: 116, endFreq: 216, start: 0.03, duration: 0.52, gain: 0.07 * g, attack: 0.04 });
+      tone({ type: 'sine', freq: 920, endFreq: 1680, start: 0.08, duration: 0.42, gain: 0.025 * g, attack: 0.05 });
+    },
+
+    /** @param {{ gainScale?: number, speed?: number }} [opts] */
+    busPassby(opts = {}) {
+      // Doppler-shifted low diesel rumble + tire whoosh as a double-decker passes by
+      const g = Math.max(0.08, Math.min(1, Number(opts?.gainScale ?? 1)));
+      const spd = Math.max(6, Math.min(28, Number(opts?.speed ?? 16)));
+      const dur = Math.max(0.45, Math.min(0.95, 11 / spd));
+      tone({ type: 'sawtooth', freq: 92, endFreq: 64, start: 0, duration: dur, gain: 0.09 * g, attack: 0.12 });
+      tone({ type: 'triangle', freq: 184, endFreq: 128, start: 0, duration: dur, gain: 0.06 * g, attack: 0.12 });
+      noise({ start: 0, duration: dur, gain: 0.14 * g, filterType: 'bandpass', freq: 1450, endFreq: 420, q: 0.9 });
+    },
+
+    nightCricket() {
+      // Subtle Yolo Valley dusk/2 AM cricket pulse
+      const p = 0.96 + Math.random() * 0.08;
+      for (let c = 0; c < 3; c++) {
+        tone({ type: 'sine', freq: 4180 * p, endFreq: 4320 * p, start: c * 0.065, duration: 0.032, gain: 0.026, attack: 0.004 });
+      }
     },
 
     loreUnlock() {
@@ -832,8 +878,22 @@ export function createAudio({ bus = DavisBus } = {}) {
     bus.on('turkey:splat', () => {
       playDebounced('turkeySplat', 160);
     }),
-    bus.on('unitrans:honk', () => {
-      playDebounced('busHorn', 500);
+    bus.on('unitrans:honk', (d) => {
+      playDebounced('busHorn', 500, d);
+    }),
+    bus.on('unitrans:airbrake', (d) => {
+      playDebounced('busAirbrake', 650, d);
+    }),
+    bus.on('unitrans:depart', (d) => {
+      playDebounced('busDepart', 650, d);
+    }),
+    bus.on('unitrans:passby', (d) => {
+      playDebounced('busPassby', 750, d);
+    }),
+    bus.on('time:tick', (d) => {
+      const h = Number(d?.hourFloat);
+      const phase = String(d?.lightingPhase || '');
+      isNight = (Number.isFinite(h) && (h >= 19.5 || h < 5.5)) || phase === 'ROBBERY_2AM' || phase === 'DUSK';
     }),
     bus.on('lore:discovered', () => {
       playDebounced('loreUnlock', 300);
@@ -843,6 +903,14 @@ export function createAudio({ bus = DavisBus } = {}) {
     }),
   ];
 
+  if (typeof setInterval === 'function' && typeof window !== 'undefined') {
+    cricketTimer = setInterval(() => {
+      if (isNight && !disposed && !muted && !adShowing && ctx && ctx.state === 'running') {
+        play('nightCricket');
+      }
+    }, 6500);
+  }
+
   return {
     play,
     unlock,
@@ -850,6 +918,10 @@ export function createAudio({ bus = DavisBus } = {}) {
     isMuted,
     dispose() {
       disposed = true;
+      if (cricketTimer !== null) {
+        clearInterval(cricketTimer);
+        cricketTimer = null;
+      }
       pendingTimers.forEach((tid) => clearTimeout(tid));
       pendingTimers.clear();
       offs.forEach((off) => off());
