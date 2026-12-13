@@ -109,6 +109,37 @@ function createPoleBulbEmissiveMap() {
   return tex;
 }
 
+/** Soft radial warm glow sprite texture for streetlamp bulb halos */
+function createRadialGlowTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0.0, 'rgba(255, 240, 200, 1.0)');
+  grad.addColorStop(0.32, 'rgba(255, 198, 108, 0.55)');
+  grad.addColorStop(0.7, 'rgba(255, 168, 68, 0.14)');
+  grad.addColorStop(1.0, 'rgba(255, 150, 40, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Squared distance from 2D point (px, pz) to segment (ax, az)-(bx, bz) */
+function distSqToSegment2D(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  const u = l2 > 1e-8 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+  const qx = ax + dx * u;
+  const qz = az + dz * u;
+  return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
+}
+
 /** Create an empty geometry accumulator */
 function createBuilder(withUv = false) {
   return {
@@ -182,6 +213,75 @@ function appendWallQuad(b, x0, z0, x1, z1, y0, y1, nx, nz, color) {
   }
   // Winding (0, 2, 1) and (0, 3, 2) faces outward along (dz, 0, -dx)
   b.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+}
+
+/** Append a box oriented along horizontal unit vector (dirX, dirZ) */
+function appendOrientedBox(b, cx, cy, cz, dirX, dirZ, lenAlong, sy, widthAcross, color, uvU = 0.25) {
+  const hl = lenAlong * 0.5;
+  const hy = sy * 0.5;
+  const hw = widthAcross * 0.5;
+  const rx = -dirZ;
+  const rz = dirX;
+  const pt = (u, y, v) => [cx + u * dirX + v * rx, cy + y, cz + u * dirZ + v * rz];
+  const faces = [
+    { n: [0, 1, 0], v: [pt(-hl, hy, -hw), pt(-hl, hy, hw), pt(hl, hy, hw), pt(hl, hy, -hw)] },
+    { n: [0, -1, 0], v: [pt(-hl, -hy, hw), pt(-hl, -hy, -hw), pt(hl, -hy, -hw), pt(hl, -hy, hw)] },
+    { n: [dirX, 0, dirZ], v: [pt(hl, -hy, hw), pt(hl, -hy, -hw), pt(hl, hy, -hw), pt(hl, hy, hw)] },
+    { n: [-dirX, 0, -dirZ], v: [pt(-hl, -hy, -hw), pt(-hl, -hy, hw), pt(-hl, hy, hw), pt(-hl, hy, -hw)] },
+    { n: [rx, 0, rz], v: [pt(-hl, -hy, hw), pt(hl, -hy, hw), pt(hl, hy, hw), pt(-hl, hy, hw)] },
+    { n: [-rx, 0, -rz], v: [pt(hl, -hy, -hw), pt(-hl, -hy, -hw), pt(-hl, hy, -hw), pt(hl, hy, -hw)] },
+  ];
+  let base = b.pos.length / 3;
+  for (let f = 0; f < 6; f++) {
+    const face = faces[f];
+    for (let k = 0; k < 4; k++) {
+      const p = face.v[k];
+      b.pos.push(p[0], p[1], p[2]);
+      b.norm.push(face.n[0], face.n[1], face.n[2]);
+      b.col.push(color.r, color.g, color.b);
+      if (b.uv) b.uv.push(uvU, 0.5);
+    }
+    b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    base += 4;
+  }
+}
+
+/** Append two crossed vertical halo quads centered on a streetlamp bulb */
+function appendHaloQuads(b, bulbX, bulbY, bulbZ, haloSize, color) {
+  const hh = haloSize * 0.5;
+  const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const pushQuad = (verts, nx, ny, nz) => {
+    const base = b.pos.length / 3;
+    for (let k = 0; k < 4; k++) {
+      b.pos.push(verts[k][0], verts[k][1], verts[k][2]);
+      b.norm.push(nx, ny, nz);
+      b.col.push(color.r, color.g, color.b);
+      if (b.uv) b.uv.push(uvs[k][0], uvs[k][1]);
+    }
+    b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  pushQuad(
+    [
+      [bulbX - hh, bulbY - hh, bulbZ],
+      [bulbX + hh, bulbY - hh, bulbZ],
+      [bulbX + hh, bulbY + hh, bulbZ],
+      [bulbX - hh, bulbY + hh, bulbZ],
+    ],
+    0,
+    0,
+    1,
+  );
+  pushQuad(
+    [
+      [bulbX, bulbY - hh, bulbZ - hh],
+      [bulbX, bulbY - hh, bulbZ + hh],
+      [bulbX, bulbY + hh, bulbZ + hh],
+      [bulbX, bulbY + hh, bulbZ - hh],
+    ],
+    1,
+    0,
+    0,
+  );
 }
 
 /** Append a low-poly cone/pyramid tier for tree canopies */
@@ -834,6 +934,17 @@ export function createChunkManager(scene, terrain, lighting) {
     metalness: 0.4,
   });
   lighting?.registerWindowMaterial?.(streetlampMat, {kind:'streetlamp',scale:3.2});
+  const lampHaloTex = createRadialGlowTexture();
+  const lampHaloMat = new THREE.MeshBasicMaterial({
+    map: lampHaloTex,
+    color: 0xffbd63,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  lighting?.registerWindowMaterial?.(lampHaloMat, { kind: 'glow', scale: 0.72 });
   // Shared soft pavement glow for distant fixtures. Only nearby bulbs cast
   // dynamic light on the player, vehicles, signs and surrounding walls.
   const spill=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,
@@ -919,7 +1030,8 @@ export function createChunkManager(scene, terrain, lighting) {
     const cRailSteel = new THREE.Color(0x9ca3ad);
 
     const autoLampsByChunk = new Map();
-    const addAutoLamp = (x, z) => {
+    const candidateLamps = [];
+    const addAutoLamp = (x, z, dirX = 1, dirZ = 0) => {
       const cx = Math.floor(x / chunkSize);
       const cz = Math.floor(z / chunkSize);
       const key = `${cx},${cz}`;
@@ -928,7 +1040,7 @@ export function createChunkManager(scene, terrain, lighting) {
         arr = [];
         autoLampsByChunk.set(key, arr);
       }
-      arr.push({ x, z });
+      arr.push({ x, z, dirX, dirZ });
     };
 
     if(roads.length) {
@@ -1028,18 +1140,43 @@ export function createChunkManager(scene, terrain, lighting) {
           if (segLen < 1) continue;
           const nx = -(z1 - z0) / segLen;
           const nz = (x1 - x0) / segLen;
-          const sideOffset = width * 0.5 + 1.1;
+          const sideOffset = rawType === 'road' ? width * 0.5 + 1.35 : width * 0.5 + 1.15;
           while (accum <= segLen) {
             const f = accum / segLen;
             const side = (k + Math.floor(accum)) % 2 === 0 ? 1 : -1;
-            addAutoLamp(
-              x0 + (x1 - x0) * f + nx * sideOffset * side,
-              z0 + (z1 - z0) * f + nz * sideOffset * side,
-            );
+            candidateLamps.push({
+              x: x0 + (x1 - x0) * f + nx * sideOffset * side,
+              z: z0 + (z1 - z0) * f + nz * sideOffset * side,
+              dirX: -nx * side,
+              dirZ: -nz * side,
+            });
             accum += 32;
           }
           accum -= segLen;
         }
+      }
+    }
+
+    const isOnAnyRoadAsphalt = (lx, lz) => {
+      for (let s = 0; s < normalizedRoads.length; s++) {
+        const seg = normalizedRoads[s];
+        if (seg.type !== 'road' && seg.type !== 'rail') continue;
+        const rThresh = seg.width * 0.5 + 0.55;
+        const rThreshSq = rThresh * rThresh;
+        const spts = seg.points;
+        for (let k = 0; k < spts.length - 1; k++) {
+          if (distSqToSegment2D(lx, lz, spts[k][0], spts[k][1], spts[k + 1][0], spts[k + 1][1]) < rThreshSq) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (let i = 0; i < candidateLamps.length; i++) {
+      const c = candidateLamps[i];
+      if (!isOnAnyRoadAsphalt(c.x, c.z)) {
+        addAutoLamp(c.x, c.z, c.dirX, c.dirZ);
       }
     }
 
@@ -1101,6 +1238,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const silBuilder = createBuilder();
     const treeBuilder = createBuilder();
     const lampBuilder = createBuilder(true);
+    const lampHaloBuilder = createBuilder(true);
     /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
     const pools=createBuilder();
 
@@ -1174,14 +1312,15 @@ export function createChunkManager(scene, terrain, lighting) {
     }
 
     // 3. Streetlamps (merged dark metal pole + glowing amber bulb via 2x1 emissiveMap = 1 draw call!)
-    const rawLamps = Array.isArray(chunkData?.streetlamps)
+    const rawLamps = Array.isArray(chunkData?.streetlamps) && chunkData.streetlamps.length > 0
       ? chunkData.streetlamps
-      : Array.isArray(chunkData?.lamps)
+      : Array.isArray(chunkData?.lamps) && chunkData.lamps.length > 0
         ? chunkData.lamps
         : (autoLamps || []);
 
     const cPole = new THREE.Color(0x2a2f36);
     const cBulb = new THREE.Color(0xffe0a8);
+    const cHaloWhite = new THREE.Color(0xffffff);
     // Cap streetlamps per chunk to keep vertex count super crisp
     const lampLimit = Math.min(rawLamps.length, 36);
     for (let i = 0; i < lampLimit; i++) {
@@ -1212,22 +1351,32 @@ export function createChunkManager(scene, terrain, lighting) {
       }
       const baseY = getGround(lx, lz);
       const lh = Number(l.height ?? 5.6);
+      const rawDirX = Number(l.dirX ?? 1);
+      const rawDirZ = Number(l.dirZ ?? 0);
+      const dirLen = Math.hypot(rawDirX, rawDirZ) || 1;
+      const dirX = rawDirX / dirLen;
+      const dirZ = rawDirZ / dirLen;
+      const bulbX = lx + dirX * 0.85;
+      const bulbY = baseY + lh - 0.24;
+      const bulbZ = lz + dirZ * 0.85;
 
-      fixtures.push({x:lx+.85,y:baseY+lh-.45,z:lz});
+      fixtures.push({x:bulbX,y:baseY+lh-.45,z:bulbZ});
       const start=pools.pos.length/3;
       for(let j=0;j<=16;j++) {
         const angle=j*Math.PI/8;
-        const x=lx+.85+(j?11*Math.cos(angle):0),z=lz+(j?11*Math.sin(angle):0);
+        const x=bulbX+(j?11*Math.cos(angle):0),z=bulbZ+(j?11*Math.sin(angle):0);
         pools.pos.push(x,getGround(x,z)+.095,z);
         pools.norm.push(0,1,0);
         pools.col.push(j?0:1,j?0:.68,j?0:.32);
         if(j) pools.idx.push(start,start+1+j%16,start+j);
       }
-      // Pole shaft & arm (uvU = 0.25 -> non-emissive)
+      // Pole shaft & street-facing arm (uvU = 0.25 -> non-emissive)
       appendBox(lampBuilder, lx, baseY + lh * 0.5, lz, 0.18, lh, 0.18, cPole, 0.25);
-      appendBox(lampBuilder, lx + 0.45, baseY + lh - 0.08, lz, 0.95, 0.14, 0.16, cPole, 0.25);
-      // Glowing bulb housing (uvU = 0.75 -> emissive!)
-      appendBox(lampBuilder, lx + 0.85, baseY + lh - 0.24, lz, 0.38, 0.24, 0.32, cBulb, 0.75);
+      appendOrientedBox(lampBuilder, lx + dirX * 0.45, baseY + lh - 0.08, lz + dirZ * 0.45, dirX, dirZ, 0.95, 0.14, 0.16, cPole, 0.25);
+      // Glowing bulb housing oriented toward street (uvU = 0.75 -> emissive!)
+      appendOrientedBox(lampBuilder, bulbX, bulbY, bulbZ, dirX, dirZ, 0.38, 0.24, 0.32, cBulb, 0.75);
+      // Night-only crossed bulb halo sprites (hidden automatically in daytime via lampHaloMat.visible)
+      appendHaloQuads(lampHaloBuilder, bulbX, bulbY, bulbZ, 1.5, cHaloWhite);
     }
 
     let drawCalls = 0;
@@ -1265,6 +1414,12 @@ export function createChunkManager(scene, terrain, lighting) {
     const lampGeo = buildBufferGeometry(lampBuilder);
     if (lampGeo) {
       const m = new THREE.Mesh(lampGeo, streetlampMat);
+      fullGroup.add(m);
+      drawCalls++;
+    }
+    const lampHaloGeo = buildBufferGeometry(lampHaloBuilder);
+    if (lampHaloGeo) {
+      const m = new THREE.Mesh(lampHaloGeo, lampHaloMat);
       fullGroup.add(m);
       drawCalls++;
     }
@@ -1503,11 +1658,24 @@ export function createChunkManager(scene, terrain, lighting) {
     };
   }
 
+  function dispose() {
+    clearChunks();
+    while (roadsGroup.children.length > 0) {
+      const ch = roadsGroup.children.pop();
+      ch?.geometry?.dispose?.();
+    }
+    poleBulbEmissiveMap.dispose();
+    spill.dispose();
+    lampHaloTex?.dispose?.();
+    lampHaloMat.dispose();
+  }
+
   return {
     load,
     update,
     getCollidersNear,
     getRoadSegments,
     getStats,
+    dispose,
   };
 }

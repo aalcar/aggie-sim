@@ -1,6 +1,157 @@
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import * as THREE from 'three';
-import {service,journey,terminalIslands} from './transit.js';
+import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
+import { service, journey, terminalIslands } from './transit.js';
+
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Linear headlight cone gradient texture (v=0 bright near lamp, v=1 fades out forward) */
+function createHeadlightBeamTexture(disposables) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const img = ctx.createImageData(64, 128);
+  for (let py = 0; py < 128; py++) {
+    const v = 1 - py / 127;
+    const alongFade = Math.pow(Math.max(0, 1 - v), 1.55);
+    for (let px = 0; px < 64; px++) {
+      const u = (px / 63) * 2 - 1;
+      const sideFade = Math.max(0, 1 - u * u);
+      const a = Math.round(alongFade * sideFade * 245);
+      const idx = (py * 64 + px) * 4;
+      img.data[idx] = 255;
+      img.data[idx + 1] = 244;
+      img.data[idx + 2] = 204;
+      img.data[idx + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  disposables.textures.push(tex);
+  return tex;
+}
+
+/** Soft radial glow texture for rear brake-light flares */
+function createSoftHaloTexture(disposables) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0.0, 'rgba(255, 210, 210, 1.0)');
+  grad.addColorStop(0.38, 'rgba(255, 48, 48, 0.72)');
+  grad.addColorStop(1.0, 'rgba(255, 0, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  disposables.textures.push(tex);
+  return tex;
+}
+
+/** Merge twin left+right volumetric headlight cone quads (flat road splash + vertical cross-fin) */
+function createHeadlightBeamsGeometry(disposables) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const pushQuad = (a, b, c, d) => {
+    const base = positions.length / 3;
+    positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  for (const sx of [-0.95, 0.95]) {
+    pushQuad(
+      [sx - 0.28, 0.92, -5.24],
+      [sx + 0.28, 0.92, -5.24],
+      [sx + 1.65, 0.14, -18.5],
+      [sx - 1.65, 0.14, -18.5],
+    );
+    pushQuad(
+      [sx, 0.76, -5.24],
+      [sx, 1.12, -5.24],
+      [sx, 0.95, -18.5],
+      [sx, 0.05, -18.5],
+    );
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  disposables.geometries.push(geo);
+  return geo;
+}
+
+/** Merge left+right rear brake-halo planes behind the tail-lights */
+function createBrakeHaloGeometry(disposables) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const hw = 0.58;
+  const hh = 0.44;
+  for (const sx of [-1.02, 1.02]) {
+    const base = positions.length / 3;
+    positions.push(
+      sx - hw, 1.05 - hh, 5.29,
+      sx + hw, 1.05 - hh, 5.29,
+      sx + hw, 1.05 + hh, 5.29,
+      sx - hw, 1.05 + hh, 5.29,
+    );
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  disposables.geometries.push(geo);
+  return geo;
+}
+
+/** Merge front + rear turn-signal lens boxes for one side (-1 = left, +1 = right) */
+function createTurnSignalGeometry(sideSign, disposables) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  const addLens = (cx, cy, cz, sx, sy, sz) => {
+    const hx = sx * 0.5;
+    const hy = sy * 0.5;
+    const hz = sz * 0.5;
+    let base = positions.length / 3;
+    const faces = [
+      { n: [0, 1, 0], v: [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]] },
+      { n: [0, -1, 0], v: [[-hx, -hy, hz], [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz]] },
+      { n: [1, 0, 0], v: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]] },
+      { n: [-1, 0, 0], v: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]] },
+      { n: [0, 0, 1], v: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]] },
+      { n: [0, 0, -1], v: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]] },
+    ];
+    for (let f = 0; f < 6; f++) {
+      const face = faces[f];
+      for (let k = 0; k < 4; k++) {
+        const v = face.v[k];
+        positions.push(cx + v[0], cy + v[1], cz + v[2]);
+        normals.push(face.n[0], face.n[1], face.n[2]);
+      }
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      base += 4;
+    }
+  };
+  addLens(sideSign * 1.24, 0.96, -5.23, 0.22, 0.16, 0.08);
+  addLens(sideSign * 1.24, 1.05, 5.23, 0.22, 0.18, 0.08);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  disposables.geometries.push(geo);
+  return geo;
+}
 const P = STYLE_GUIDE.palette;
 const UNITRANS_RED = 0xc8102e;
 const BUS_ROOF_HEIGHT = 4.35;
@@ -87,7 +238,13 @@ function createLedHeadsignMaterial(line, text, isSide, disposables) {
   disposables.materials.push(mat);
   return mat;
 }
-export async function createUnitrans(scene,terrain,bus) {
+/**
+ * @param {any} scene
+ * @param {any} terrain
+ * @param {any} [bus]
+ * @param {any} [lighting]
+ */
+export async function createUnitrans(scene,terrain,bus=DavisBus,lighting=null) {
   const res=await fetch(new URL('../../data/unitrans.json',import.meta.url));
   if(!res.ok) throw Error('Unitrans feed '+res.status);
   const network=service(await res.json());
@@ -195,6 +352,28 @@ export async function createUnitrans(scene,terrain,bus) {
     emissiveIntensity: 2.1,
     roughness: 0.15,
   }));
+  lighting?.registerWindowMaterial?.(matBusWindow, { kind: 'neon', scale: 0.88 });
+  lighting?.registerWindowMaterial?.(matHeadlight, { kind: 'headlight', scale: 1.0 });
+
+  const beamTex = createHeadlightBeamTexture(disposables);
+  const matHeadlightBeam = trackMat(new THREE.MeshBasicMaterial({
+    map: beamTex,
+    color: 0xfff2c2,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  lighting?.registerWindowMaterial?.(matHeadlightBeam, { kind: 'glow', scale: 0.42 });
+
+  const brakeHaloTex = createSoftHaloTexture(disposables);
+  const beamGeo = createHeadlightBeamsGeometry(disposables);
+  const brakeHaloGeo = createBrakeHaloGeometry(disposables);
+  const leftSigGeo = createTurnSignalGeometry(-1, disposables);
+  const rightSigGeo = createTurnSignalGeometry(1, disposables);
+  const doorLeafGeo = trackGeo(new THREE.BoxGeometry(0.08, 1.68, 0.58));
+  const doorRecessGeo = trackGeo(new THREE.BoxGeometry(0.06, 1.68, 1.24));
 
   // Geometries for double-decker bus (total roof top = 4.35m)
   const lowerBodyGeo = trackGeo(new THREE.BoxGeometry(2.65, 1.85, 10.4));
@@ -213,7 +392,6 @@ export async function createUnitrans(scene,terrain,bus) {
   const grilleGeo = trackGeo(new THREE.BoxGeometry(1.18, 0.44, 0.1));
   const frontSignGeo = trackGeo(new THREE.BoxGeometry(2.22, 0.46, 0.12));
   const sideSignGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.42, 2.9));
-  const doorGeo = trackGeo(new THREE.BoxGeometry(0.08, 1.72, 1.15));
   const wheelTireGeo = trackGeo(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 12));
   wheelTireGeo.rotateZ(Math.PI * 0.5);
   const wheelHubGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.37, 8));
@@ -229,11 +407,32 @@ export async function createUnitrans(scene,terrain,bus) {
     const group = new THREE.Group();
     group.name = `UnitransBus_${def.line}`;
 
-    // Per-bus tail-light material so brake lights flare bright red while stopped
+    // Per-bus tail-light + brake halo + turn-signal materials
     const tailMat = trackMat(new THREE.MeshStandardMaterial({
       color: 0xff2424,
       emissive: 0xff1212,
       emissiveIntensity: 1.4,
+      roughness: 0.25,
+    }));
+    const brakeHaloMat = trackMat(new THREE.MeshBasicMaterial({
+      map: brakeHaloTex,
+      color: 0xff2828,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }));
+    const leftSigMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffa800,
+      emissive: 0xff8c00,
+      emissiveIntensity: 0.15,
+      roughness: 0.25,
+    }));
+    const rightSigMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffa800,
+      emissive: 0xff8c00,
+      emissiveIntensity: 0.15,
       roughness: 0.25,
     }));
 
@@ -309,24 +508,35 @@ export async function createUnitrans(scene,terrain,bus) {
     grille.position.set(0, 0.98, -5.22);
     body.add(frontBumper, rearBumper, grille);
 
-    // Glowing headlights (front -Z)
+    // Glowing headlights + volumetric night beams (front -Z)
     const hlL = new THREE.Mesh(headlightGeo, matHeadlight);
     hlL.position.set(-0.95, 0.96, -5.22);
     const hlR = new THREE.Mesh(headlightGeo, matHeadlight);
     hlR.position.set(0.95, 0.96, -5.22);
-    body.add(hlL, hlR);
+    const beams = new THREE.Mesh(beamGeo, matHeadlightBeam);
+    body.add(hlL, hlR, beams);
 
-    // Glowing red tail-lights (rear +Z)
+    // Glowing red tail-lights + rear brake halo (rear +Z)
     const tlL = new THREE.Mesh(taillightGeo, tailMat);
     tlL.position.set(-1.02, 1.05, 5.22);
     const tlR = new THREE.Mesh(taillightGeo, tailMat);
     tlR.position.set(1.02, 1.05, 5.22);
-    body.add(tlL, tlR);
+    const brakeHalo = new THREE.Mesh(brakeHaloGeo, brakeHaloMat);
+    body.add(tlL, tlR, brakeHalo);
 
-    // Curbside boarding door on +X side near front
-    const door = new THREE.Mesh(doorGeo, matBumper);
-    door.position.set(1.33, 1.44, -3.55);
-    body.add(door);
+    // Amber turn signals (front + rear per side)
+    const leftSignals = new THREE.Mesh(leftSigGeo, leftSigMat);
+    const rightSignals = new THREE.Mesh(rightSigGeo, rightSigMat);
+    body.add(leftSignals, rightSignals);
+
+    // Warm lit doorway interior + twin animated sliding doors on +X curb side
+    const doorRecess = new THREE.Mesh(doorRecessGeo, matBusWindow);
+    doorRecess.position.set(1.305, 1.44, -3.55);
+    const doorFront = new THREE.Mesh(doorLeafGeo, matBumper);
+    doorFront.position.set(1.345, 1.44, -3.85);
+    const doorRear = new THREE.Mesh(doorLeafGeo, matBumper);
+    doorRear.position.set(1.345, 1.44, -3.25);
+    body.add(doorRecess, doorFront, doorRear);
 
     // Side mirrors
     for (const side of [-1, 1]) {
@@ -365,6 +575,7 @@ export async function createUnitrans(scene,terrain,bus) {
     for (let i = 0; i < wheelCoords.length; i++) {
       const wg = new THREE.Group();
       wg.position.set(wheelCoords[i][0], 0.52, wheelCoords[i][1]);
+      if (i < 2) wg.rotation.order = 'YXZ';
       const tire = new THREE.Mesh(wheelTireGeo, matTire);
       const hub = new THREE.Mesh(wheelHubGeo, matHubcap);
       wg.add(tire, hub);
@@ -372,7 +583,7 @@ export async function createUnitrans(scene,terrain,bus) {
       wheels.push(wg);
     }
 
-    return { group, wheels, tailMat, body };
+    return { group, body, wheels, tailMat, brakeHaloMat, leftSigMat, rightSigMat, doorFront, doorRear };
   }
 
   // Keep one double-decker per line. The occupied bus follows the passenger
@@ -383,49 +594,133 @@ export async function createUnitrans(scene,terrain,bus) {
     const model=buildDoubleDeckerBus({line,headsign});
     root.add(model.group);
     return {...model,id:'unitrans-'+line,line,headsign,runs,index:0,time:-(i%6)*3+i%3,
-      x:0,y:0,z:0,vx:0,vz:0,yaw:0,speed:0,stopped:true,honkCooldown:0,wheelSpin:0};
+      x:0,y:0,z:0,vx:0,vz:0,yaw:0,speed:0,prevSpeed:0,prevYaw:0,stopped:true,wasStopped:true,
+      hadMoved:false,honkCooldown:0,passbyCooldown:0,prevDist:Infinity,wheelSpin:0,
+      kneelT:0,doorOpen:0,roll:0,pitch:0,steerAngle:0};
   });
   /** @type {typeof fleet} */
   const buses=[];
-  let passenger=/** @type {any} */ (null), next='', emitAccum=0;
+  let passenger=/** @type {any} */ (null), next='', emitAccum=0, clock=0;
   const planner=createPlanner(network,bus);
   const off=bus.on('unitrans:motion',f=>{
     passenger=f;
     if(f && next!==f.next.id) bus.emit('toast',{text:f.line+' · Next stop · '+f.next.name,tone:'info'});
     next=f?.next.id??'';
   });
-  function update(dt,p) {
+  function update(dt,p={x:0,z:0}) {
+    const safeDt=Math.min(Math.max(dt||0,0),0.1);
+    clock+=safeDt;
+    const px=Number(p?.x??0), pz=Number(p?.z??0);
     for(const s of signs) {
-      s.visible=Math.hypot(p.x-s.position.x,p.z-s.position.z)<100;
-      if(s.visible) s.rotation.y=Math.atan2(p.x-s.position.x,p.z-s.position.z);
+      s.visible=Math.hypot(px-s.position.x,pz-s.position.z)<100;
+      if(s.visible) s.rotation.y=Math.atan2(px-s.position.x,pz-s.position.z);
     }
     buses.length=0;
     for(const b of fleet) {
-      b.time+=dt;
+      b.time+=safeDt;
       if(b.time>b.runs[b.index].duration+5) {
         b.index=(b.index+1)%b.runs.length;
         b.time=-5;
       }
       const ridden=passenger?.line===b.line;
       const f=ridden?passenger:b.runs[b.index].frame(Math.max(0,b.time));
-      const distance=Math.hypot(f.x-p.x,f.z-p.z);
+      const distance=Math.hypot(f.x-px,f.z-pz);
       const clear=(!passenger || Math.hypot(f.x-passenger.x,f.z-passenger.z)>15) &&
         !buses.some(a=>Math.hypot(f.x-a.x,f.z-a.z)<12);
       b.group.visible=ridden || (clear && distance<250);
-      if(!ridden && !clear) continue;
+      if(!ridden && !clear) {
+        b.wasStopped=true;
+        b.hadMoved=false;
+        b.prevDist=Infinity;
+        continue;
+      }
       // Ignore jumps between disconnected sections and on boarding.
-      const moving=dt>0 && Math.hypot(f.x-b.x,f.z-b.z)<60*dt;
-      b.vx=moving?(f.x-b.x)/dt:0;
-      b.vz=moving?(f.z-b.z)/dt:0;
+      const moving=safeDt>0 && Math.hypot(f.x-b.x,f.z-b.z)<60*safeDt;
+      b.prevSpeed=b.speed;
+      b.prevYaw=b.yaw;
+      b.vx=moving?(f.x-b.x)/safeDt:0;
+      b.vz=moving?(f.z-b.z)/safeDt:0;
       b.speed=Math.hypot(b.vx,b.vz);
-      b.stopped=b.speed<.1;
-      b.honkCooldown=Math.max(0,b.honkCooldown-dt);
+      b.stopped=b.speed<0.1;
+      if(!moving) b.hadMoved=false;
+      else if(!b.stopped) b.hadMoved=true;
+
+      b.honkCooldown=Math.max(0,b.honkCooldown-safeDt);
+      b.passbyCooldown=Math.max(0,b.passbyCooldown-safeDt);
       b.x=f.x; b.z=f.z; b.y=terrain.getGroundHeight(b.x,b.z); b.yaw=f.yaw;
+
+      const braking=moving && (b.stopped || b.speed<b.prevSpeed-1.5*safeDt);
+      const accelerating=moving && !b.stopped && b.speed>b.prevSpeed+1.5*safeDt;
+      const yawRate=moving && safeDt>1e-4 ? wrapAngle(b.yaw-b.prevYaw)/safeDt : 0;
+      let turnDelta=yawRate*0.6;
+      if(!ridden && b.time>=0) {
+        const aheadFrame=b.runs[b.index].frame(Math.max(0,b.time+0.75));
+        turnDelta=wrapAngle(aheadFrame.yaw-b.yaw);
+      }
+
+      // Brake halo + amber turn/hazard blinkers
+      const blinkOn=Math.sin(clock*Math.PI*4.4)>0;
+      const leftOn=(b.stopped || turnDelta>0.16) && blinkOn;
+      const rightOn=(b.stopped || turnDelta<-0.16) && blinkOn;
+      b.leftSigMat.emissiveIntensity=leftOn?2.6:0.15;
+      b.rightSigMat.emissiveIntensity=rightOn?2.6:0.15;
+
+      b.tailMat.emissiveIntensity=braking?2.6:1.4;
+      const nightGlow=lighting?.getState?lighting.getState().streetlampIntensity:0.3;
+      const targetHalo=braking?0.78:Math.min(0.24,nightGlow*0.2);
+      b.brakeHaloMat.opacity=targetHalo;
+      b.brakeHaloMat.visible=targetHalo>0.02;
+
+      // Pneumatic kneeling, sliding twin boarding doors, corner body roll & braking dive
+      const targetKneel=b.stopped?1:0;
+      b.kneelT+=(targetKneel-b.kneelT)*Math.min(1,safeDt*4.5);
+      b.doorOpen+=(targetKneel-b.doorOpen)*Math.min(1,safeDt*5.2);
+      b.doorFront.position.z=-3.85-0.52*b.doorOpen;
+      b.doorRear.position.z=-3.25+0.52*b.doorOpen;
+
+      const targetRoll=THREE.MathUtils.clamp(-yawRate*0.085,-0.045,0.045)-0.028*b.kneelT;
+      const targetPitch=braking&&!b.stopped?-0.024:accelerating?0.016:0;
+      b.roll+=(targetRoll-b.roll)*Math.min(1,safeDt*7.5);
+      b.pitch+=(targetPitch-b.pitch)*Math.min(1,safeDt*7.5);
+      b.body.rotation.z=b.roll;
+      b.body.rotation.x=b.pitch;
+
+      const bounceY=b.stopped
+        ? Math.sin(clock*8.5+b.line.charCodeAt(0))*0.012
+        : Math.sin(clock*14+b.line.charCodeAt(0)*2)*0.028;
+      b.body.position.y=bounceY*0.5-0.16*b.kneelT;
+
+      const targetSteer=THREE.MathUtils.clamp(turnDelta*0.55,-0.42,0.42);
+      b.steerAngle+=(targetSteer-b.steerAngle)*Math.min(1,safeDt*10.0);
+
       b.group.position.set(b.x,b.y,b.z);
       b.group.rotation.y=b.yaw;
-      b.tailMat.emissiveIntensity=b.stopped?2.6:1.4;
-      b.wheelSpin-=b.speed*dt/.52;
-      for(const wheel of b.wheels) wheel.rotation.x=b.wheelSpin;
+      b.wheelSpin-=b.speed*safeDt/.52;
+      for(let w=0;w<b.wheels.length;w++) {
+        b.wheels[w].rotation.x=b.wheelSpin;
+        if(w<2) b.wheels[w].rotation.y=b.steerAngle;
+      }
+
+      // Spatial audio cues for stops, departures, and fast close pass-bys
+      if(moving && (ridden || distance<=70)) {
+        const gainScale=ridden?0.85:Math.max(0.12,Math.min(1,1-distance/70));
+        if(!b.wasStopped && b.stopped && b.hadMoved) {
+          bus?.emit?.('unitrans:airbrake',{line:b.line,stopId:f.next?.id??'',dist:distance,gainScale});
+        } else if(b.wasStopped && !b.stopped && b.hadMoved) {
+          bus?.emit?.('unitrans:depart',{line:b.line,dist:distance,gainScale});
+        }
+      }
+      if(!ridden && moving && b.speed>7.5 && b.passbyCooldown<=0 && b.prevDist<=18 && distance>b.prevDist) {
+        b.passbyCooldown=4.0;
+        bus?.emit?.('unitrans:passby',{
+          line:b.line,
+          speed:b.speed,
+          dist:b.prevDist,
+          gainScale:Math.max(0.15,Math.min(1,1-b.prevDist/24)),
+        });
+      }
+      b.wasStopped=b.stopped;
+      b.prevDist=distance;
       buses.push(b);
     }
     emitAccum+=dt;
@@ -500,7 +795,7 @@ export async function createUnitrans(scene,terrain,bus) {
 
         if (b.honkCooldown <= 0) {
           b.honkCooldown = 1.1;
-          bus?.emit?.('unitrans:honk', { line: b.line, x: b.x, z: b.z });
+          bus?.emit?.('unitrans:honk', { line: b.line, x: b.x, z: b.z, gainScale: 1 });
         }
 
         return {

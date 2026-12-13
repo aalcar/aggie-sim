@@ -56,6 +56,7 @@ function createSkyDome() {
       uSunColor: { value: new THREE.Color(0xff9e44) },
       uNightFactor: { value: 0.0 },
       uGoldenFactor: { value: 0.5 },
+      uTime: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -72,6 +73,7 @@ function createSkyDome() {
       uniform vec3 uSunColor;
       uniform float uNightFactor;
       uniform float uGoldenFactor;
+      uniform float uTime;
       varying vec3 vDir;
 
       float hash31(vec3 p) {
@@ -94,20 +96,29 @@ function createSkyDome() {
           col = mix(uHorizonColor, uGroundColor, downT);
         }
 
-        // Sun / moon glow & crisp disc
+        // Subtle warm Davis campus & downtown horizon light-pollution glow at night
+        if (uNightFactor > 0.01) {
+          float cityBand = smoothstep(0.28, -0.02, h) * smoothstep(-0.22, 0.0, h);
+          col += vec3(0.55, 0.34, 0.16) * cityBand * uNightFactor * 0.28;
+        }
+
+        // Sun / cool silver-blue moon halo & crisp disc
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-        float halo = pow(sunDot, 10.0) * (0.28 + 0.35 * uGoldenFactor) * (1.0 - 0.5 * uNightFactor);
+        float halo = pow(sunDot, 10.0) * (0.28 + 0.35 * uGoldenFactor) * (1.0 - 0.55 * uNightFactor);
+        float moonHalo = pow(sunDot, 16.0) * 0.24 * max(0.0, (uNightFactor - 0.2) / 0.8);
         float core = smoothstep(0.9975, 0.9992, sunDot);
+        vec3 haloColor = mix(uSunColor, vec3(0.72, 0.84, 1.0), uNightFactor * 0.65);
         vec3 discColor = mix(uSunColor * 1.45, vec3(0.86, 0.92, 1.0), uNightFactor * 0.85);
-        col += uSunColor * halo;
+        col += haloColor * (halo + moonHalo);
         col = mix(col, discColor, core * 0.92);
 
-        // Subtle crisp starfield fading in at dusk/night in the upper hemisphere
+        // Subtle animated starfield twinkling at dusk/night in the upper hemisphere
         if (uNightFactor > 0.02 && h > 0.04) {
           vec3 grid = floor(d * 180.0);
           float r = hash31(grid);
           if (r > 0.9945) {
-            float twinkle = 0.65 + 0.35 * hash31(grid + 7.13);
+            float phase = hash31(grid + 7.13);
+            float twinkle = 0.55 + 0.45 * sin(uTime * (1.8 + 2.4 * phase) + r * 62.8);
             float horizonFade = smoothstep(0.04, 0.25, h);
             float brightness = smoothstep(0.9945, 0.9998, r) * twinkle * horizonFade * uNightFactor;
             col += vec3(0.88, 0.93, 1.0) * brightness * 0.95;
@@ -132,6 +143,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
 
   let timeOffsetSec = 0;
   let emitAccum = 0;
+  let skyTime = 0;
   const lastPlayerPos = { x: 0, y: 0, z: 0 };
 
   function computeSyncedHour() {
@@ -151,6 +163,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   const dayHemiGround = new THREE.Color(0x4f5c3a);
   const nightHemiGround = new THREE.Color(0x283854);
   const nightHemiSky = new THREE.Color(0x3a5480);
+  const moonSunColor = new THREE.Color(0x9ec4ff);
   const sunDir = new THREE.Vector3();
 
   // Scene fog & background
@@ -180,7 +193,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   scene.add(sunLight.target);
 
   // Warm nocturnal streetlamp / bike headlight fill following player at dusk & 2 AM
-  const nightFillLight = new THREE.PointLight(0xffcb78, 0, 44, 1.35);
+  const nightFillLight = new THREE.PointLight(0xffbe68, 0, 44, 1.35);
   nightFillLight.position.set(0, 6, 0);
   scene.add(nightFillLight);
 
@@ -188,8 +201,8 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   const skyDome = createSkyDome();
   scene.add(skyDome);
 
-  // Tracked emissive materials (building windows, streetlamps, neon)
-  /** @type {Map<any, { kind: 'window'|'streetlamp'|'neon', scale: number }>} */ // any: three is shimmed (types/shims.d.ts)
+  // Tracked emissive materials (building windows, streetlamps, neon, glow, headlight)
+  /** @type {Map<any, { kind: 'window'|'streetlamp'|'neon'|'glow'|'headlight', scale: number }>} */ // any: three is shimmed (types/shims.d.ts)
   const trackedMaterials = new Map();
 
   // Current interpolated state
@@ -295,13 +308,22 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
 
   function applyMaterialEmissives() {
     for (const [mat, cfg] of trackedMaterials) {
-      if (!mat || typeof mat.emissiveIntensity !== 'number') continue;
+      if (!mat) continue;
+      if (cfg.kind === 'glow') {
+        const op = THREE.MathUtils.clamp(state.streetlampIntensity * cfg.scale, 0, 1);
+        mat.opacity = op;
+        mat.visible = op > 0.015;
+        continue;
+      }
+      if (typeof mat.emissiveIntensity !== 'number') continue;
       if (cfg.kind === 'streetlamp') {
         mat.emissiveIntensity = state.streetlampIntensity * cfg.scale;
       } else if (cfg.kind === 'neon') {
         // Neon stays hot at dusk & 2 AM robbery hours, subtle during bright noon
         const neonFactor = Math.max(0.25, Math.min(1.5, state.streetlampIntensity * 1.05 + 0.15));
         mat.emissiveIntensity = neonFactor * cfg.scale;
+      } else if (cfg.kind === 'headlight') {
+        mat.emissiveIntensity = Math.max(0.55, state.streetlampIntensity * 2.2) * cfg.scale;
       } else {
         mat.emissiveIntensity = state.windowEmissive * cfg.scale;
       }
@@ -332,7 +354,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     hemiLight.groundColor.copy(tmpHemiGround);
     hemiLight.intensity = Math.max(evald.hemiIntensity, 0.48 * nightFactor);
 
-    sunLight.color.copy(tmpSun);
+    sunLight.color.copy(tmpSun).lerp(moonSunColor, nightFactor * 0.45);
     sunLight.intensity = Math.max(evald.sunIntensity, 0.34 * nightFactor);
 
     computeCelestialDir(hourFloat, sunDir);
@@ -369,6 +391,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     u.uSunColor.value.copy(tmpSun);
     u.uNightFactor.value = nightFactor;
     u.uGoldenFactor.value = goldenFactor;
+    u.uTime.value = skyTime;
 
     applyMaterialEmissives();
   }
@@ -431,6 +454,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
 
   function update(dt, playerPos) {
     const safeDt = Math.max(0, Math.min(0.25, dt || 0));
+    skyTime += safeDt;
     hourFloat = computeSyncedHour();
 
     applyLighting(playerPos);
@@ -454,7 +478,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     } else if (mat.userData?.lightingRole) {
       kind = mat.userData.lightingRole;
     }
-    trackedMaterials.set(mat, { kind: /** @type {'window'|'streetlamp'|'neon'} */ (kind), scale });
+    trackedMaterials.set(mat, { kind: /** @type {'window'|'streetlamp'|'neon'|'glow'|'headlight'} */ (kind), scale });
     applyMaterialEmissives();
     return mat;
   }

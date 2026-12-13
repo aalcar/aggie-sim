@@ -66,6 +66,9 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `cows:update` | world (ambient) | `{ cows: [{ id, x, z, tipped }] }` at 5 Hz — crime tips these live cows; minimap draws them |
 | `cow:guardian` | crime | `{ x, z }` — every 20th tipped cow; world spawns the giant Herd Enforcer near the player |
 | `player:knockback` | world | `{ dirX, dirZ, force, message? }` — controller ragdolls the player and launches them |
+| `unitrans:airbrake` | world (unitrans) | `{ line, stopId, dist, gainScale }` — bus arriving and kneeling at a shelter within 70m |
+| `unitrans:depart` | world (unitrans) | `{ line, dist, gainScale }` — bus spooling up to leave a shelter within 70m |
+| `unitrans:passby` | world (unitrans) | `{ line, speed, dist, gainScale }` — moving double-decker passing within 18m |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 
