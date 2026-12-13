@@ -7,7 +7,7 @@ import { PARODY_TARGETS, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts
 
 const at = (o) => latLonToWorld(o.lat, o.lon);
 
-/** kind: REGISTER | BATHROOM | BIKE_RACK | FENCE | CHOP */
+/** kind: REGISTER | BATHROOM | COUNTERFEIT | COW | COFFEE | BIKE_RACK | FENCE | CHOP */
 export const SPOTS = [];
 
 for (const s of Object.values(PARODY_TARGETS)) {
@@ -16,6 +16,20 @@ for (const s of Object.values(PARODY_TARGETS)) {
   // Bathroom sits out back on the alley side so it doesn't fight the register prompt.
   SPOTS.push({ id: `${s.id}:BATHROOM`, kind: 'BATHROOM', storeId: s.id, x: x + 7, z, radius: 3.5, name: `${s.displayName} restroom` });
 }
+
+// Walk-up counter out front: pass counterfeit bills during open hours.
+for (const s of Object.values(PARODY_TARGETS)) {
+  const { x, z } = at(s);
+  SPOTS.push({ id: `${s.id}:COUNTER`, kind: 'COUNTERFEIT', storeId: s.id, x: x - 6, z, radius: 3, name: `${s.displayName} counter` });
+}
+
+const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
+[[-16, -8], [-6, 10], [4, -12], [14, 6], [22, -4]].forEach(([dx, dz], i) => SPOTS.push({
+  id: `TERCERO_COW_${i}`, kind: 'COW', x: cows.x + dx, z: cows.z + dz, radius: 3, name: 'Tercero cow',
+}));
+
+const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
+SPOTS.push({ id: 'COHO_COFFEE', kind: 'COFFEE', x: mu.x + 10, z: mu.z + 4, radius: 4, name: 'CoHo' });
 
 const shields = at(CAMPUS_LANDMARKS.SHIELDS_LIBRARY);
 [-12, 0, 12].forEach((dx, i) => SPOTS.push({

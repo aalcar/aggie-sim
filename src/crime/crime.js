@@ -1,12 +1,15 @@
 /**
  * Crime system: register smash-and-grab, bathroom raids, bike-rack cutting, fence cracking,
- * bike chopping, busts + bail, tool shop, speed multipliers, nitro buff.
+ * bike chopping, petty crimes (counterfeit bills, cow tipping), CoHo caffeine, busts + bail, tool shop,
+ * speed multipliers, nitro buff, double-haul ad offer. Every finished crime emits 'crime:done' (missions/rank listen).
  * Input: hold E (keyboard or 'input:interact'), Q = ghost-pepper spray (or 'input:spray').
  */
 import { DavisBus, PARODY_TARGETS, HEIST_TOOLS, AD_PLACEMENTS, CLOCK_CONFIG } from '../../contracts/WORLD_CONTRACT.js';
 import { SPOTS, CAMERAS, inCameraCone, RESPAWN } from './spots.js';
 import { createHeat } from './heat.js';
 import { sharedWallet } from './wallet.js';
+import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
+import { createMissions } from './missions.js';
 
 export const CRIME_TUNING = {
   ripHoldMs: 9000,          // E-hold needed to yank the register (inside the 30s silent alarm)
@@ -17,6 +20,10 @@ export const CRIME_TUNING = {
   crackHoldMs: 3000, chopHoldMs: 1500,
   bustDecisionS: 30, citationPerStar: 65,
   nitroMultiplier: 1.35,
+  counterfeitHoldMs: 2000, counterfeitCooldownS: 90, counterfeitValue: [40, 90], counterfeitCatchChance: 0.35, storeOpenHour: 7,
+  cowHoldMs: 1500, cowCooldownS: 60, cowPayout: 10, cowWitnessChance: 0.25,
+  coffeeCost: 5, coffeeHoldMs: 800, caffeineSeconds: 60, caffeineMultiplier: 1.25,
+  doubleHaulWindowS: 30,
 };
 
 const hourInWindow = (h) => h >= CLOCK_CONFIG.robberyStartHour && h < CLOCK_CONFIG.robberyEndHour;
@@ -31,6 +38,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   let carried = [];      // { kind: 'REGISTER'|'BIKE', value, storeId? }
   let bust = null;       // { stars, timeLeft, adPlaying }
   let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
+  let caffeine = 0, lastCaffeineEmit = -1, peakStars = 0, lootBonus = 1;
+  let doubleHaul = null; // { amount, timeLeft } after a crack, until the ad offer expires
   const cooldowns = new Map();
   const camsTripped = new Set();
   const achieved = new Set();
@@ -40,6 +49,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   const carryingRegister = () => carried.find((c) => c.kind === 'REGISTER');
   const bikes = () => carried.filter((c) => c.kind === 'BIKE');
   const syncLoot = () => wallet.setUnbanked(carried.reduce((s, c) => s + c.value, 0));
+  const done = (kind, extra = {}) => bus.emit('crime:done', { kind, night: isNight(), ...extra });
   const achieve = (id, name) => { if (!achieved.has(id)) { achieved.add(id); bus.emit('achievement:unlock', { id, name }); } };
   const emitHeist = () => heist && bus.emit('heist:state', {
     storeId: heist.storeId, phase: heist.phase, secondsLeft: Math.ceil(heist.secondsLeft ?? 0), lootValue: carryingRegister()?.value ?? 0,
@@ -51,12 +61,14 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bust = { stars, timeLeft: tuning.bustDecisionS, adPlaying: false };
     eDown = false;
     bus.emit('heist:state', { storeId: heist?.storeId ?? carryingRegister()?.storeId ?? null, phase: 'BUSTED', secondsLeft: bust.timeLeft, lootValue: wallet.unbankedLoot });
+    done('BUSTED', { stars });
     toast(`BUSTED by ${stars >= 4 ? 'Davis PD' : stars === 3 ? 'Davis PD Bike Patrol' : stars === 2 ? 'an Aggie Host' : 'TAPS'}!`, 'bad');
   }
 
   function resolveBust(bailed) {
     const stars = bust.stars;
     bust = null;
+    peakStars = 0; // a bust is not an escape
     heat.clear();
     if (bailed) {
       toast('Bail posted. Loot intact, heat wiped.', 'good');
@@ -89,6 +101,14 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
           holdMs: HEIST_TOOLS.BRICK.doorBreachMs, act: () => breach(spot, store),
         };
       }
+      case 'COUNTERFEIT':
+        if (hour < tuning.storeOpenHour) return { label: `${store.displayName} counter: closed until 7 AM`, holdMs: 0, act: null };
+        return { label: 'Hold E: Pay with counterfeit bills', holdMs: tuning.counterfeitHoldMs, act: () => passBills(spot) };
+      case 'COW':
+        return { label: 'Hold E: Tip the cow', holdMs: tuning.cowHoldMs, act: () => tipCow(spot) };
+      case 'COFFEE':
+        if (caffeine > 0) return { label: `Already wired (${Math.ceil(caffeine)}s)`, holdMs: 0, act: null };
+        return { label: `Hold E: CoHo cold brew ($${tuning.coffeeCost}, speed boost)`, holdMs: tuning.coffeeHoldMs, act: buyCoffee };
       case 'BATHROOM':
         return { label: 'Hold E: Raid paper towels & soap', holdMs: tuning.bathroomHoldMs, act: () => raidBathroom(spot, store) };
       case 'BIKE_RACK': {
@@ -114,12 +134,13 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
 
   function completeRip() {
     const store = PARODY_TARGETS[heist.storeId];
-    const value = randInt(rng, store.lootMin, store.lootMax);
+    const value = Math.round(randInt(rng, store.lootMin, store.lootMax) * lootBonus);
     carried.push({ kind: 'REGISTER', value, storeId: store.id });
     cooldowns.set(`${store.id}:REGISTER`, tuning.storeCooldownS);
     heist.phase = 'CARRYING';
     syncLoot();
     emitHeist();
+    done('RIP', { storeId: store.id, value });
     toast(`Register ripped! ~$${value} inside. Crack it at the Arboretum Fence.`, 'good');
   }
 
@@ -127,6 +148,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     cooldowns.set(spot.id, tuning.bathroomCooldownS);
     wallet.add(store.bathroomRaidPayout);
     toast(`+$${store.bathroomRaidPayout}: bulk paper towels & a soap dispenser.`, 'good');
+    done('BATHROOM', { storeId: store.id, value: store.bathroomRaidPayout });
     if (isNight()) achieve('2AM_HAIRCUT', 'The 2 AM Mystery Bathroom Haircut');
     else if (rng() < tuning.bathroomDayWitnessChance) { heat.atLeast(1); toast('A line cook saw you. 1★', 'bad'); }
   }
@@ -137,6 +159,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     carried.push({ kind: 'BIKE', value });
     syncLoot();
     toast(`Bike liberated (~$${value}). Chop it at the Train Depot.`, 'good');
+    done('BIKE_CUT', { value });
     if (rng() < (isNight() ? tuning.cutWitnessChance.night : tuning.cutWitnessChance.day)) { heat.atLeast(1); toast('Someone yelled "THAT\'S MY BIKE". 1★', 'bad'); }
   }
 
@@ -147,6 +170,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.emit('heist:state', { storeId: reg.storeId, phase: 'CRACKED', secondsLeft: 0, lootValue: reg.value });
     heist = null; camsTripped.clear();
     toast(`Cracked! +$${reg.value} AggieBucks.`, 'good');
+    done('CRACK', { storeId: reg.storeId, value: reg.value });
+    doubleHaul = { amount: reg.value, timeLeft: tuning.doubleHaulWindowS };
+    bus.emit('ads:offer', { placementId: EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId, amount: reg.value, expiresInSeconds: tuning.doubleHaulWindowS });
     achieve('FIRST_CRACK', 'Culvert Capitalist');
     if (reg.value >= 1100) achieve('BIG_REGISTER', 'The $1,100 Register');
   }
@@ -156,6 +182,37 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     carried = carried.filter((c) => c.kind !== 'BIKE');
     wallet.add(total); syncLoot();
     toast(`Chopped. +$${total} AggieBucks.`, 'good');
+    done('CHOP', { value: total });
+  }
+
+  function passBills(spot) {
+    cooldowns.set(spot.id, tuning.counterfeitCooldownS);
+    if (rng() < tuning.counterfeitCatchChance) {
+      heat.atLeast(2);
+      toast('Cashier held your $20 up to the light. 2★', 'bad');
+      done('COUNTERFEIT_CAUGHT', { storeId: spot.storeId });
+      return;
+    }
+    const value = randInt(rng, ...tuning.counterfeitValue);
+    wallet.add(value);
+    toast(`Fake bills accepted. +$${value} in real change.`, 'good');
+    done('COUNTERFEIT', { storeId: spot.storeId, value });
+  }
+
+  function tipCow(spot) {
+    cooldowns.set(spot.id, tuning.cowCooldownS);
+    wallet.add(tuning.cowPayout);
+    bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z });
+    toast(`Cow tipped. +$${tuning.cowPayout} (a dairy student paid you to stop).`, 'good');
+    done('COW_TIP', { value: tuning.cowPayout });
+    if (rng() < tuning.cowWitnessChance) { heat.atLeast(1); toast('An Aggie Host saw that. 1★', 'bad'); }
+  }
+
+  function buyCoffee() {
+    if (!wallet.spend(tuning.coffeeCost)) return toast(`Cold brew is $${tuning.coffeeCost}. You're broke.`, 'bad');
+    caffeine = tuning.caffeineSeconds;
+    toast('Caffeinated: +25% speed for 60s.', 'good');
+    done('COFFEE');
   }
 
   function buy({ toolId } = {}) {
@@ -180,6 +237,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     let multiplier = 1, reason = 'normal';
     if (nitro > 0) { multiplier = tuning.nitroMultiplier; reason = 'nitro'; }
     else if (reg && !wallet.has('CARGO_EBIKE')) { multiplier = PARODY_TARGETS[reg.storeId].carrySpeedMultiplier; reason = 'register'; }
+    if (caffeine > 0) { multiplier = Math.round(multiplier * tuning.caffeineMultiplier * 1000) / 1000; reason += '+caffeine'; }
     if (multiplier !== lastMult) { lastMult = multiplier; bus.emit('player:speedMultiplier', { multiplier, reason }); }
   }
 
@@ -202,6 +260,12 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       const s = Math.ceil(nitro);
       if (s !== lastNitroEmit) { lastNitroEmit = s; bus.emit('buff:nitro', { active: nitro > 0, secondsLeft: s }); }
     }
+    if (caffeine > 0) {
+      caffeine = Math.max(0, caffeine - dt);
+      const s = Math.ceil(caffeine);
+      if (s !== lastCaffeineEmit) { lastCaffeineEmit = s; bus.emit('buff:caffeine', { active: caffeine > 0, secondsLeft: s }); }
+    }
+    if (doubleHaul && (doubleHaul.timeLeft -= dt) <= 0) doubleHaul = null;
     refreshSpeed();
 
     if (bust) {
@@ -261,6 +325,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     }
 
     heat.update(dt);
+    if (heat.stars > peakStars) peakStars = heat.stars;
+    if (!heat.stars && peakStars && !bust) { done('ESCAPE', { stars: peakStars }); peakStars = 0; }
   }
 
   const offs = [
@@ -272,7 +338,13 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.on('bust:accept', () => bust && resolveBust(false)),
     bus.on('ads:watch', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = true; }),
     bus.on('ads:failed', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = false; }),
+    bus.on('rank:update', (d) => { if (Number.isFinite(d?.lootMultiplier)) lootBonus = d.lootMultiplier; }),
     bus.on('ads:rewarded', (d) => {
+      if (d?.placementId === EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId && doubleHaul) {
+        wallet.add(doubleHaul.amount);
+        toast(`Haul doubled! +$${doubleHaul.amount}`, 'good');
+        doubleHaul = null;
+      }
       if (d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId && bust) resolveBust(true);
       if (d?.placementId === AD_PLACEMENTS.REWARDED_NITRO_BIKE.placementId) {
         nitro = AD_PLACEMENTS.REWARDED_NITRO_BIKE.buffSeconds;
@@ -296,6 +368,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     get carried() { return carried; },
     get bust() { return bust; },
     get nitro() { return nitro; },
+    get caffeine() { return caffeine; },
+    get doubleHaul() { return doubleHaul; },
     dispose() { offs.forEach((f) => f()); },
   };
 }
@@ -303,6 +377,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
 /** Browser boot: keyboard E/Q + rAF loop. Returns the crime instance. */
 export function startCrime() {
   const crime = createCrime();
+  crime.missions = createMissions(); // after crime so its first 'rank:update' sets the loot bonus
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
   addEventListener('keydown', (e) => {
     if (typing(e) || e.repeat) return;

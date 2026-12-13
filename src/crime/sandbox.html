@@ -24,6 +24,9 @@
   #toasts div { background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
   #toasts .good { border-color: #2e8b57; } #toasts .bad { border-color: var(--red); }
   #help { top: 12px; right: 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  #missions { top: 150px; left: 12px; min-width: 230px; font-size: 12px; }
+  #missions .done { color: var(--muted); text-decoration: line-through; }
+  #offer { bottom: 140px; left: 50%; transform: translateX(-50%); display: none; }
   #phone { right: 12px; bottom: 12px; width: 300px; display: none; }
   #phone h3 { margin: 4px 0 6px; font-weight: 500; font-size: 13px; color: var(--gold); }
   button { font: inherit; color: var(--text); background: rgba(255,255,255,.08); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 2px; cursor: pointer; }
@@ -41,14 +44,17 @@
   <div><b id="bucks">$0</b> AggieBucks · <span id="spins">0</span> free spins</div>
   <div>Unbanked: <b id="loot">$0</b></div>
   <div id="stars"></div>
+  <div><span id="rank">Freshman</span> · <span id="xp" style="color:var(--muted)">0 XP</span></div>
   <div style="color:var(--muted)"><span id="clock"></span> · <span id="mode">on foot</span> · speed ×<span id="mult">1</span></div>
 </div>
+<div id="missions" class="glass"><b style="color:var(--gold)">Today's jobs</b><div id="mlist"></div></div>
+<div id="offer" class="glass"><button class="cta" id="offerBtn"></button></div>
 <div id="heist" class="glass"></div>
 <div id="prompt" class="glass"><span id="promptText"></span><div id="ring"></div></div>
 <div id="help" class="glass">
   WASD move · B bike · E hold to interact · Q spray<br>
   N AggiePhone (slots/shop/ads) · M full map · wheel zoom<br>
-  T jump to 1:55 AM · 2D dev sandbox: the real world is 3D
+  T jump to 1:55 AM · cows west, CoHo at spawn, fake bills at store counters by day<br>2D dev sandbox: the real world is 3D
 </div>
 <div id="phone" class="glass">
   <h3>Slots</h3>
@@ -99,7 +105,11 @@ addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.code);
   if (e.code === 'KeyB') player.bike = !player.bike;
-  if (e.code === 'KeyN') $('phone').style.display = $('phone').style.display === 'block' ? 'none' : 'block';
+  if (e.code === 'KeyN') {
+    const open = $('phone').style.display !== 'block';
+    $('phone').style.display = open ? 'block' : 'none';
+    if (open) bus.emit('slots:open', { cabinetId: $('cab').value });
+  }
   if (e.code === 'KeyM') fullMap = !fullMap;
   if (e.code === 'KeyT') hour = 1.92;
 });
@@ -156,7 +166,27 @@ bus.on('slots:bonus', (b) => { $('smash').style.display = 'inline-block'; $('sma
 bus.on('slots:bonusSmashResult', (r) => { $('smash').textContent = `SMASH! (${r.smashesLeft}) +$${r.award}`; });
 bus.on('slots:bonusEnd', (b) => { $('smash').style.display = 'none'; toast({ text: `Register Smash bonus: +$${b.total}`, tone: 'good' }); });
 bus.on('jackpot:update', (j) => { $('pot').textContent = j.pot.toLocaleString(); });
-bus.on('ads:offer', () => { $('reload').style.display = 'inline-block'; });
+// Ad offers: reload lives in the phone; double-haul and timed spins pop a CTA.
+let offerTimer;
+bus.on('ads:offer', (o) => {
+  if (o.placementId === 'reward_5_free_spins') { $('reload').style.display = 'inline-block'; return; }
+  const labels = { reward_double_haul: `Watch 15s Ad → Double this haul (+$${o.amount})`, reward_timed_spins: 'Watch 15s Ad → 3 Free Spins' };
+  if (!labels[o.placementId]) return;
+  $('offerBtn').textContent = labels[o.placementId];
+  $('offerBtn').onclick = () => { $('offer').style.display = 'none'; bus.emit('ads:watch', { placementId: o.placementId }); };
+  $('offer').style.display = 'block';
+  clearTimeout(offerTimer); offerTimer = setTimeout(() => { $('offer').style.display = 'none'; }, (o.expiresInSeconds ?? 20) * 1000);
+});
+bus.on('missions:update', (m) => {
+  $('mlist').innerHTML = '';
+  for (const x of m.missions) {
+    const d = document.createElement('div'); d.className = x.done ? 'done' : '';
+    d.textContent = `${x.done ? '✓' : '•'} ${x.label} (${x.progress.toLocaleString()}/${x.goal.toLocaleString()}) $${x.reward}`;
+    $('mlist').append(d);
+  }
+});
+bus.on('rank:update', (r) => { $('rank').textContent = r.name; $('xp').textContent = `${r.xp.toLocaleString()}${r.nextXp ? ` / ${r.nextXp.toLocaleString()}` : ''} XP · loot ×${r.lootMultiplier.toFixed(2)}`; });
+bus.on('buff:caffeine', (b) => { $('mode').textContent = b.active ? `☕ ${b.secondsLeft}s` : (player.bike ? 'bike' : 'on foot'); });
 for (const t of Object.values(HEIST_TOOLS)) {
   if (!t.cost) continue;
   const b = document.createElement('button'); b.textContent = `${t.name} $${t.cost}`;
@@ -176,7 +206,7 @@ const fit = () => { cv.width = innerWidth * devicePixelRatio; cv.height = innerH
 fit(); addEventListener('resize', fit);
 const landmarks = [...Object.values(CAMPUS_LANDMARKS).map((l) => ({ ...l, ...latLonToWorld(l.lat, l.lon), color: hex(P.yoloStucco) })),
   ...Object.values(PARODY_TARGETS).map((l) => ({ ...l, name: l.displayName, ...latLonToWorld(l.lat, l.lon), color: hex(P.downtownBrick) }))];
-const spotColor = { REGISTER: P.crazyHotRed, BATHROOM: 0x7fb3ff, BIKE_RACK: P.bikeLaneGreen, FENCE: P.aggieGold, CHOP: P.aggieGold };
+const spotColor = { COUNTERFEIT: 0x9be27a, COW: P.cowWhite, COFFEE: 0x8b5a2b, REGISTER: P.crazyHotRed, BATHROOM: 0x7fb3ff, BIKE_RACK: P.bikeLaneGreen, FENCE: P.aggieGold, CHOP: P.aggieGold };
 const copColor = { TAPS: P.tapsNeonVest, AGGIE_HOST: 0xffffff, DAVIS_PD_BIKE: 0x3b82f6, PD_CRUISER: 0x1e3a8a, CHOPPER: 0xff453a };
 const darkness = (h) => { const d = Math.min(Math.abs(h - 2), 24 - Math.abs(h - 2)); return Math.max(0, Math.min(0.65, (8 - d) / 8 * 0.65)); };
 
@@ -238,7 +268,7 @@ function frame(now) {
   bus.emit('time:tick', { hourFloat: hour, isRobberyWindow, lightingPhase: isRobberyWindow ? 'ROBBERY_2AM' : 'SANDBOX' });
   const hh = Math.floor(hour), mm = Math.floor((hour % 1) * 60);
   $('clock').textContent = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}${isRobberyWindow ? ' 🌙 HEIST WINDOW' : ''}`;
-  $('mode').textContent = player.bike ? 'bike' : 'on foot';
+  if (!crime.caffeine) $('mode').textContent = player.bike ? 'bike' : 'on foot';
 
   if (!bustOpen) {
     let mx = 0, mz = 0;

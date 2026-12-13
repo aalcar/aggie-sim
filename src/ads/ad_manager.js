@@ -13,8 +13,17 @@ export const ADBREAK_TEST = 'on';
 /** No callback from adBreak within this long = script blocked/dead: use the house ad. */
 const ADBREAK_SILENCE_MS = 2500;
 
+/** Placements beyond the locked contract (contract is read-only, so they live here). */
+export const EXTRA_PLACEMENTS = Object.freeze({
+  REWARDED_DOUBLE_HAUL: { placementId: 'reward_double_haul', durationSeconds: 15, ctaLabel: 'Watch 15s Ad -> Double This Haul' },
+  REWARDED_TIMED_SPINS: { placementId: 'reward_timed_spins', durationSeconds: 15, rewardSpins: 3, cooldownHours: 4, ctaLabel: 'Watch 15s Ad -> 3 Free Spins (every 4h)' },
+});
+
+/** Interstitial ('next' break) after a bust respawn: never in the first 2 min, at most every 3 min. No house fallback. */
+export const INTERSTITIAL = Object.freeze({ name: 'bust_respawn', graceSeconds: 120, minGapSeconds: 180 });
+
 const PLACEMENTS = Object.fromEntries(
-  Object.values(AD_PLACEMENTS).filter((p) => p.placementId).map((p) => [p.placementId, p]),
+  [...Object.values(AD_PLACEMENTS), ...Object.values(EXTRA_PLACEMENTS)].filter((p) => p.placementId).map((p) => [p.placementId, p]),
 );
 
 export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, now = Date.now } = {}) {
@@ -64,11 +73,30 @@ export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globa
     }
   }
 
+  const startedAt = now();
+  let lastInterstitial = -Infinity;
+  function interstitial() {
+    const t = now();
+    if (!adBreak || busy || t - startedAt < INTERSTITIAL.graceSeconds * 1000 || t - lastInterstitial < INTERSTITIAL.minGapSeconds * 1000) return false;
+    lastInterstitial = t;
+    try {
+      adBreak({
+        type: 'next',
+        name: INTERSTITIAL.name,
+        beforeAd: () => bus.emit('ads:showing', { showing: true }),
+        afterAd: () => bus.emit('ads:showing', { showing: false }),
+        adBreakDone: () => {},
+      });
+    } catch { /* ad script broken: skip silently, never block play */ }
+    return true;
+  }
+
   const offs = [
     bus.on('ads:watch', watch),
     bus.on('ads:cancel', () => finish(false, 'cancelled')),
+    bus.on('player:respawn', interstitial),
   ];
-  return { watch, get busy() { return busy?.placementId ?? null; }, dispose() { offs.forEach((f) => f()); } };
+  return { watch, interstitial, get busy() { return busy?.placementId ?? null; }, dispose() { offs.forEach((f) => f()); } };
 }
 
 /** Browser boot: loads the H5 Games Ads script when a client id is set. */
