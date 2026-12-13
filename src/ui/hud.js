@@ -47,6 +47,42 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/** @param {string} raw */
+function parseTimeCommand(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed
+    .replace(/^\/?time\b/i, '')
+    .replace(/^\//, '')
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return null;
+
+  if (cleaned === 'sync' || cleaned === 'reset' || cleaned === 'global') {
+    return { syncGlobal: true };
+  }
+  if (cleaned === 'day' || cleaned === 'noon') return { hourFloat: 12.0 };
+  if (cleaned === 'golden' || cleaned === 'sunset') return { hourFloat: 17.5 };
+  if (cleaned === 'dusk') return { hourFloat: 20.0 };
+  if (cleaned === 'night' || cleaned === '2am' || cleaned === 'heist') return { hourFloat: 1.92 };
+
+  const match = cleaned.match(/^(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/i);
+  if (!match) return null;
+  let h = Number(match[1]);
+  const m = match[2] !== undefined ? Number(match[2]) : 0;
+  const meridiem = match[3] ? match[3].toLowerCase() : null;
+  if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m > 59) return null;
+
+  if (meridiem) {
+    if (h < 1 || h > 12) return null;
+    if (meridiem === 'am') h = h === 12 ? 0 : h;
+    else h = h === 12 ? 12 : h + 12;
+  } else if (h < 0 || h > 24) {
+    return null;
+  }
+  return { hourFloat: (h + m / 60) % 24 };
+}
+
 /**
  * @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> | null, onJumpTo2AM?: (() => void) | null, onTogglePhone?: (() => void) | null, onToggleMap?: (() => void) | null, onToggleBike?: (() => void) | null }} [opts]
  */
@@ -85,6 +121,11 @@ export function createHud({
     playerPos: { x: 0, z: 0 },
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
+    lightsOn: false,
+    hp: 3,
+    maxHp: 3,
+    oppAggro: { active: false, count: 0 },
+    cmdBarOpen: false,
   };
 
   // ---------- Build Splash Screen ----------
@@ -152,6 +193,15 @@ export function createHud({
           <span class="dot"></span>
           <span id="hud-mode-label">On Foot</span>
         </div>
+        <div class="hud-chip hud-chip--hp" id="hud-hp" title="Bike Integrity (HP)">
+          <span class="hud-hp-icon">🛡️</span>
+          <span class="hud-hp-pips" id="hud-hp-pips">
+            <span class="hud-hp-pip is-full"></span>
+            <span class="hud-hp-pip is-full"></span>
+            <span class="hud-hp-pip is-full"></span>
+          </span>
+          <span class="hud-hp-text" id="hud-hp-text">3/3</span>
+        </div>
         <div class="hud-chip hud-chip--nitro hidden" id="hud-nitro">
           <span>⚡ Nitro</span>
           <span id="hud-nitro-time">0:00</span>
@@ -169,17 +219,43 @@ export function createHud({
 
     <div class="hud-top-center">
       <div class="hud-clock-bar">
-        <span class="hud-clock-time" id="hud-clock-time">${formatClock(CLOCK_CONFIG.startingHour)}</span>
+        <span class="hud-clock-time" id="hud-clock-time" role="button" tabindex="0" title="Click or press / for /time command bar">${formatClock(CLOCK_CONFIG.startingHour)}</span>
         <span class="hud-robbery-badge hidden" id="hud-robbery-badge">2:00 AM HEIST WINDOW</span>
         <button type="button" class="hud-2am-btn" id="hud-2am-btn" title="Jump straight to 2:00 AM G Street heist window">
           2 AM (T)
         </button>
       </div>
 
+      <div class="hud-cmdbar hidden" id="hud-cmdbar" role="dialog" aria-label="Time command bar">
+        <form class="hud-cmdbar-form" id="hud-cmdbar-form" autocomplete="off">
+          <span class="hud-cmdbar-prefix">&gt;_</span>
+          <input
+            type="text"
+            id="hud-cmdbar-input"
+            class="hud-cmdbar-input"
+            placeholder="Type /time day, /time golden, /time dusk, /time 2am, /time 14:30, or /time sync"
+            spellcheck="false"
+          />
+          <button type="submit" class="hud-cmdbar-go" title="Execute /time command">Go</button>
+          <button type="button" class="hud-cmdbar-close" id="hud-cmdbar-close" aria-label="Close command bar">✕</button>
+        </form>
+        <div class="hud-cmdbar-presets" id="hud-cmdbar-presets">
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="12">☀️ Day (12 PM)</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="17.5">🌇 Golden (5:30 PM)</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="20">🌆 Dusk (8 PM)</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="1.92">🌙 2 AM Heist</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--sync" data-cmd-sync="1">🌐 Global Sync</button>
+        </div>
+      </div>
+
       <div class="hud-objective hidden" id="hud-objective">
         <span class="hud-objective-icon" id="hud-objective-icon">🎯</span>
         <span class="hud-objective-text" id="hud-objective-text"></span>
         <button type="button" class="hud-objective-clear hidden" id="hud-objective-clear" title="Clear GPS Pin" aria-label="Clear GPS Pin">✕</button>
+      </div>
+
+      <div class="hud-opp-alert hidden" id="hud-opp-alert" role="status">
+        <span class="hud-opp-alert-text" id="hud-opp-alert-text">⚡ E-SCOOTER OPP INCOMING! Boost &gt;41 m/s or Q Spray!</span>
       </div>
 
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
@@ -275,6 +351,9 @@ export function createHud({
     </div>
 
     <div class="hud-action-bar" id="hud-action-bar">
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-lights" title="Toggle Bike Headlights (L)">
+        💡 Lights <span class="key-hint">(L)</span>
+      </button>
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-radio" title="Toggle KDVS 90.3 FM Radio (R)">
         📻 Radio
       </button>
@@ -313,6 +392,9 @@ export function createHud({
   const rankBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-rank-bar'));
   const modeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode'));
   const modeLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode-label'));
+  const hpEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp'));
+  const hpPipsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp-pips'));
+  const hpTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp-text'));
   const nitroEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro'));
   const nitroTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro-time'));
   const caffeineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine'));
@@ -322,6 +404,13 @@ export function createHud({
   const clockTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-clock-time'));
   const robberyBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-robbery-badge'));
   const jump2amBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-2am-btn'));
+  const cmdBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar'));
+  const cmdFormEl = /** @type {HTMLFormElement} */ (hudEl.querySelector('#hud-cmdbar-form'));
+  const cmdInputEl = /** @type {HTMLInputElement} */ (hudEl.querySelector('#hud-cmdbar-input'));
+  const cmdCloseBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-close'));
+  const cmdPresetsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-presets'));
+  const oppAlertEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-opp-alert'));
+  const oppAlertTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-opp-alert-text'));
 
   const heistRingEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-ring'));
   const heistProgressEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-progress'));
@@ -350,6 +439,7 @@ export function createHud({
   const btnMute = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-mute'));
   const btnRadio = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-radio'));
   const btnBell = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bell'));
+  const btnLights = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-lights'));
 
   const speedlinesEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedlines'));
   const objectiveEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective'));
@@ -370,6 +460,8 @@ export function createHud({
   let moneyPopTimer = null;
   let tokenPopTimer = null;
   let bellRingTimer = null;
+  /** @type {number | null} */
+  let hpDamageTimer = null;
   let lastRenderedMph = -1;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
@@ -457,6 +549,77 @@ export function createHud({
     btnRadio.title = on
       ? `KDVS 90.3 FM — ${track} (Click to stop)`
       : 'Toggle KDVS 90.3 FM Radio (R)';
+  }
+
+  function renderLightsBtn() {
+    const on = Boolean(state.lightsOn);
+    btnLights.classList.toggle('is-lights-on', on);
+    btnLights.title = on ? 'Bike Headlights ON (L)' : 'Toggle Bike Headlights (L)';
+  }
+
+  function renderHp({ flashDamage = false } = {}) {
+    const maxHp = Math.max(1, Math.min(6, Math.round(Number(state.maxHp) || 3)));
+    const hp = Math.max(0, Math.min(maxHp, Math.round(Number(state.hp) || 0)));
+    hpTextEl.textContent = `${hp}/${maxHp}`;
+    hpEl.classList.toggle('is-low', hp <= 1);
+    const pips = [];
+    for (let i = 0; i < maxHp; i++) {
+      pips.push(`<span class="hud-hp-pip${i < hp ? ' is-full' : ''}"></span>`);
+    }
+    hpPipsEl.innerHTML = pips.join('');
+    if (flashDamage) {
+      hpEl.classList.add('is-damaged');
+      if (hpDamageTimer) window.clearTimeout(hpDamageTimer);
+      hpDamageTimer = trackTimer(window.setTimeout(() => {
+        activeTimers.delete(hpDamageTimer);
+        hpDamageTimer = null;
+        hpEl.classList.remove('is-damaged');
+      }, 450));
+    }
+  }
+
+  function renderOppAlert() {
+    const active = Boolean(state.oppAggro.active);
+    const count = Math.max(1, Number(state.oppAggro.count) || 1);
+    oppAlertEl.classList.toggle('hidden', !active);
+    if (active) {
+      oppAlertTextEl.textContent = count > 1
+        ? `⚡ ${count} E-SCOOTER OPPS INCOMING! Boost >41 m/s or Q Spray!`
+        : '⚡ E-SCOOTER OPP INCOMING! Boost >41 m/s or Q Spray!';
+    }
+  }
+
+  function openCmdBar(initialValue = '') {
+    if (state.cmdBarOpen) {
+      cmdInputEl.focus();
+      return;
+    }
+    state.cmdBarOpen = true;
+    cmdBarEl.classList.remove('hidden');
+    cmdBarEl.setAttribute('data-aggie-modal', 'open');
+    cmdInputEl.value = initialValue;
+    bus.emit('ui:modalOpen', { open: true });
+    cmdInputEl.focus();
+    const end = cmdInputEl.value.length;
+    try { cmdInputEl.setSelectionRange(end, end); } catch { /* ignore */ }
+  }
+
+  function closeCmdBar() {
+    if (!state.cmdBarOpen) return;
+    state.cmdBarOpen = false;
+    cmdBarEl.classList.add('hidden');
+    cmdBarEl.removeAttribute('data-aggie-modal');
+    cmdInputEl.blur();
+    const anyOpen = typeof document !== 'undefined' && document.querySelectorAll('[data-aggie-modal="open"]').length > 0;
+    bus.emit('ui:modalOpen', { open: anyOpen });
+  }
+
+  /** @param {{ hourFloat?: number, syncGlobal?: boolean }} cmd */
+  function executeTimeCommand(cmd) {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    bus.emit('time:command', cmd);
+    closeCmdBar();
   }
 
   function resolveDriftTier(rawTier, charge) {
@@ -781,6 +944,84 @@ export function createHud({
     }, 220));
   };
 
+  const onLightsClick = () => {
+    audio?.unlock?.();
+    bus.emit('input:lights', {});
+  };
+
+  const onClockClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    if (state.cmdBarOpen) closeCmdBar();
+    else openCmdBar('');
+  };
+
+  const onClockKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClockClick();
+    }
+  };
+
+  const onCmdSubmit = (e) => {
+    e.preventDefault();
+    const parsed = parseTimeCommand(cmdInputEl.value);
+    if (!parsed) {
+      pushToast('Try /time day, /time golden, /time dusk, /time 2am, /time 14:30, or /time sync', 'bad');
+      cmdInputEl.select();
+      return;
+    }
+    executeTimeCommand(parsed);
+  };
+
+  const onCmdPresetClick = (e) => {
+    const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('.hud-cmd-pill'));
+    if (!btn) return;
+    if (btn.dataset.cmdSync) {
+      executeTimeCommand({ syncGlobal: true });
+      return;
+    }
+    const hour = Number(btn.dataset.cmdHour);
+    if (Number.isFinite(hour)) {
+      executeTimeCommand({ hourFloat: hour });
+    }
+  };
+
+  const onCmdInputKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCmdBar();
+    }
+  };
+
+  const onGlobalKeyDown = (e) => {
+    if (state.cmdBarOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCmdBar();
+      }
+      return;
+    }
+    const target = /** @type {HTMLElement | null} */ (e.target);
+    const tag = target?.tagName || '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || target?.isContentEditable || e.repeat) return;
+    if (document.querySelector('[data-aggie-modal="open"]')) return;
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      audio?.unlock?.();
+      audio?.play?.('click');
+      openCmdBar('/');
+    }
+  };
+
+  const onGlobalPointerDown = (e) => {
+    if (!state.cmdBarOpen) return;
+    const target = /** @type {Node | null} */ (e.target);
+    if (target && (cmdBarEl.contains(target) || clockTimeEl.contains(target))) return;
+    closeCmdBar();
+  };
+
   const onObjectiveClearClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
@@ -798,6 +1039,15 @@ export function createHud({
   btnMute.addEventListener('click', onMuteClick);
   btnRadio.addEventListener('click', onRadioClick);
   btnBell.addEventListener('click', onBellClick);
+  btnLights.addEventListener('click', onLightsClick);
+  clockTimeEl.addEventListener('click', onClockClick);
+  clockTimeEl.addEventListener('keydown', onClockKeyDown);
+  cmdFormEl.addEventListener('submit', onCmdSubmit);
+  cmdCloseBtn.addEventListener('click', closeCmdBar);
+  cmdPresetsEl.addEventListener('click', onCmdPresetClick);
+  cmdInputEl.addEventListener('keydown', onCmdInputKeyDown);
+  window.addEventListener('keydown', onGlobalKeyDown);
+  window.addEventListener('pointerdown', onGlobalPointerDown);
   objectiveClearBtn.addEventListener('click', onObjectiveClearClick);
   offerCtaEl.addEventListener('click', onOfferClick);
 
@@ -1088,13 +1338,39 @@ export function createHud({
       state.radioTrack = d.trackName || d.track || d.title || 'KDVS 90.3 FM';
       renderRadioBtn();
     }),
+
+    bus.on('player:lights', (d) => {
+      state.lightsOn = Boolean(d?.on);
+      renderLightsBtn();
+    }),
+
+    bus.on('player:hp', (d) => {
+      if (!d) return;
+      const nextMax = Number.isFinite(Number(d.maxHp)) ? Number(d.maxHp) : state.maxHp;
+      const nextHp = Number.isFinite(Number(d.hp)) ? Number(d.hp) : state.hp;
+      const damaged = nextHp < state.hp;
+      state.maxHp = nextMax;
+      state.hp = nextHp;
+      renderHp({ flashDamage: damaged });
+    }),
+
+    bus.on('scooter:aggro', (d) => {
+      state.oppAggro = {
+        active: Boolean(d?.active),
+        count: Math.max(0, Math.round(Number(d?.count) || 0)),
+      };
+      renderOppAlert();
+    }),
   ];
 
   renderWallet();
   renderRank();
   renderMode();
+  renderHp();
   renderMuteBtn();
   renderRadioBtn();
+  renderLightsBtn();
+  renderOppAlert();
   renderSpeedo();
   renderObjective();
 
@@ -1163,6 +1439,16 @@ export function createHud({
       btnMute.removeEventListener('click', onMuteClick);
       btnRadio.removeEventListener('click', onRadioClick);
       btnBell.removeEventListener('click', onBellClick);
+      btnLights.removeEventListener('click', onLightsClick);
+      clockTimeEl.removeEventListener('click', onClockClick);
+      clockTimeEl.removeEventListener('keydown', onClockKeyDown);
+      cmdFormEl.removeEventListener('submit', onCmdSubmit);
+      cmdCloseBtn.removeEventListener('click', closeCmdBar);
+      cmdPresetsEl.removeEventListener('click', onCmdPresetClick);
+      cmdInputEl.removeEventListener('keydown', onCmdInputKeyDown);
+      window.removeEventListener('keydown', onGlobalKeyDown);
+      window.removeEventListener('pointerdown', onGlobalPointerDown);
+      closeCmdBar();
       objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
       hudEl.remove();

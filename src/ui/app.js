@@ -48,6 +48,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   function jumpTo2AM(hourFloat = 1.92) {
     const target = Number.isFinite(hourFloat) ? hourFloat : 1.92;
     world.lighting.setHour(target);
+    DavisBus.emit('time:command', { hourFloat: target });
     audio.play('click');
     DavisBus.emit('toast', {
       text: 'Jumped to 1:55 AM — Downtown G St. 2:00 AM Heist Window starts in ~2s!',

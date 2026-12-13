@@ -87,6 +87,10 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let sendJackpotWon = null;
   /** @type {SendAction} */
   let sendEmoteAction = null;
+  /** @type {SendAction} */
+  let sendTimeSyncAction = null;
+  /** @type {number | null} */
+  let latestTimeOffset = null;
   let disposed = false;
 
   // Cached local state fallback from player:move events
@@ -170,6 +174,20 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       if (!sendJackpotWon || connectedPeerIds.size === 0) return;
       try { sendJackpotWon({ amount, winner: localName }); } catch { /* ignore */ }
     }),
+    bus.on('time:broadcast', (d) => {
+      const offsetSeconds = Number(d?.offsetSeconds);
+      if (!Number.isFinite(offsetSeconds)) return;
+      latestTimeOffset = offsetSeconds;
+      if (!sendTimeSyncAction || connectedPeerIds.size === 0) return;
+      const hourFloat = Number(d?.hourFloat);
+      try {
+        sendTimeSyncAction({
+          offsetSeconds,
+          ...(Number.isFinite(hourFloat) ? { hourFloat } : {}),
+          setBy: localName,
+        });
+      } catch { /* ignore */ }
+    }),
   ];
 
   // Broadcast player state at ~10 Hz only when at least 1 peer is connected
@@ -211,11 +229,13 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       const [sendJpC, getJpC] = room.makeAction('jpContrib');
       const [sendJpW, getJpW] = room.makeAction('jpWon');
       const [sendEm, getEm] = room.makeAction('emote');
+      const [sendTimeSync, getTimeSync] = room.makeAction('tSync');
 
       sendStateAction = sendState;
       sendJackpotContrib = sendJpC;
       sendJackpotWon = sendJpW;
       sendEmoteAction = sendEm;
+      sendTimeSyncAction = sendTimeSync;
 
       room.onPeerJoin((peerId) => {
         if (disposed) return;
@@ -238,6 +258,9 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
           });
         }
         try { sendState(buildLocalPacket(), peerId); } catch { /* ignore */ }
+        if (latestTimeOffset !== null) {
+          try { sendTimeSync({ offsetSeconds: latestTimeOffset, silent: true }, peerId); } catch { /* ignore */ }
+        }
         emitPeers(true);
       });
 
@@ -299,6 +322,21 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         emitPeers(true);
       });
 
+      getTimeSync((data) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const offsetSeconds = Number(data.offsetSeconds);
+        if (!Number.isFinite(offsetSeconds)) return;
+        latestTimeOffset = offsetSeconds;
+        const setBy = typeof data.setBy === 'string' ? data.setBy.slice(0, 28) : undefined;
+        bus.emit('time:remoteSync', { offsetSeconds, setBy });
+        if (!data.silent) {
+          bus.emit('toast', {
+            text: `⏰ ${setBy || 'A peer'} synced Davis time!`,
+            tone: 'info',
+          });
+        }
+      });
+
       emitPeers(true);
     } catch {
       status = 'solo';
@@ -345,6 +383,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       offs.forEach((f) => f());
       try { room?.leave?.(); } catch { /* ignore */ }
       room = null;
+      sendTimeSyncAction = null;
       peers.clear();
       connectedPeerIds.clear();
     },

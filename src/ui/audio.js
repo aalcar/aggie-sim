@@ -471,6 +471,59 @@ export function createAudio({ bus = DavisBus } = {}) {
         tone({ type: 'triangle', freq: f * 0.5, start: 0.06 + i * 0.055, duration: 0.2, gain: 0.07, attack: 0.004 });
       });
     },
+
+    turkeySplat() {
+      // Wild gobble + bowling-strike feather crash!
+      SFX.turkeyGobble();
+      tone({ type: 'sine', freq: 175, endFreq: 48, start: 0, duration: 0.16, gain: 0.3, attack: 0.002 });
+      noise({ start: 0.01, duration: 0.24, gain: 0.26, filterType: 'bandpass', freq: 1800, endFreq: 550, q: 1.4 });
+      tone({ type: 'triangle', freq: 940, endFreq: 420, start: 0.03, duration: 0.08, gain: 0.16, attack: 0.002 });
+      tone({ type: 'triangle', freq: 1260, endFreq: 560, start: 0.08, duration: 0.09, gain: 0.14, attack: 0.002 });
+      tone({ type: 'triangle', freq: 760, endFreq: 340, start: 0.13, duration: 0.09, gain: 0.12, attack: 0.002 });
+    },
+
+    scooterAggro() {
+      // Zippy electric e-scooter hub-motor whine + double alert chirp
+      tone({ type: 'sawtooth', freq: 320, endFreq: 1180, start: 0, duration: 0.34, gain: 0.12, attack: 0.015 });
+      tone({ type: 'triangle', freq: 640, endFreq: 2360, start: 0.02, duration: 0.32, gain: 0.09, attack: 0.015 });
+      tone({ type: 'square', freq: 1320, start: 0.24, duration: 0.06, gain: 0.09, attack: 0.003 });
+      tone({ type: 'square', freq: 1760, start: 0.32, duration: 0.08, gain: 0.1, attack: 0.003 });
+    },
+
+    scooterKO() {
+      // Crunchy electric zap + bright coin chime
+      noise({ start: 0, duration: 0.18, gain: 0.28, filterType: 'bandpass', freq: 3200, endFreq: 680, q: 2.0 });
+      tone({ type: 'sawtooth', freq: 880, endFreq: 110, start: 0, duration: 0.2, gain: 0.18, attack: 0.002 });
+      tone({ type: 'square', freq: 1440, endFreq: 240, start: 0.03, duration: 0.14, gain: 0.12, attack: 0.002 });
+      tone({ type: 'sine', freq: 987.77, start: 0.14, duration: 0.11, gain: 0.2, attack: 0.003 });
+      tone({ type: 'sine', freq: 1318.51, start: 0.21, duration: 0.26, gain: 0.22, attack: 0.003 });
+      tone({ type: 'triangle', freq: 2637.02, start: 0.21, duration: 0.18, gain: 0.08, attack: 0.003 });
+    },
+
+    busHorn() {
+      // Deep 2-note Unitrans double-decker bus air horn
+      tone({ type: 'sawtooth', freq: 146.83, endFreq: 145, start: 0, duration: 0.26, gain: 0.14, attack: 0.015 });
+      tone({ type: 'sawtooth', freq: 185.0, endFreq: 183, start: 0, duration: 0.26, gain: 0.12, attack: 0.015 });
+      tone({ type: 'triangle', freq: 293.66, start: 0, duration: 0.26, gain: 0.1, attack: 0.015 });
+      tone({ type: 'sawtooth', freq: 130.81, endFreq: 128, start: 0.31, duration: 0.44, gain: 0.16, attack: 0.018 });
+      tone({ type: 'sawtooth', freq: 164.81, endFreq: 162, start: 0.31, duration: 0.44, gain: 0.13, attack: 0.018 });
+      tone({ type: 'triangle', freq: 261.63, start: 0.31, duration: 0.44, gain: 0.1, attack: 0.018 });
+    },
+
+    loreUnlock() {
+      // Warm resonant UC Davis Lore Codex discovery chord
+      const notes = [293.66, 369.99, 440.0, 554.37, 659.25];
+      notes.forEach((f, i) => {
+        tone({ type: 'sine', freq: f, start: i * 0.065, duration: 0.72, gain: 0.15, attack: 0.018 });
+        tone({ type: 'triangle', freq: f * 2, start: i * 0.065 + 0.015, duration: 0.48, gain: 0.055, attack: 0.02 });
+      });
+    },
+
+    lightClick() {
+      // Crisp tactile bike headlight switch click
+      tone({ type: 'triangle', freq: 1650, endFreq: 720, start: 0, duration: 0.024, gain: 0.18, attack: 0.001 });
+      noise({ start: 0, duration: 0.018, gain: 0.12, filterType: 'highpass', freq: 3400, q: 1.8 });
+    },
   };
 
   function play(name, opts) {
@@ -643,6 +696,24 @@ export function createAudio({ bus = DavisBus } = {}) {
     }),
     bus.on('cow:tipped', () => {
       playDebounced('cowTip', 250);
+    }),
+    bus.on('turkey:splat', () => {
+      playDebounced('turkeySplat', 160);
+    }),
+    bus.on('scooter:aggro', (d) => {
+      if (d?.active) playDebounced('scooterAggro', 4000);
+    }),
+    bus.on('scooter:ko', () => {
+      playDebounced('scooterKO', 180);
+    }),
+    bus.on('unitrans:honk', () => {
+      playDebounced('busHorn', 500);
+    }),
+    bus.on('lore:discovered', () => {
+      playDebounced('loreUnlock', 300);
+    }),
+    bus.on('player:lights', () => {
+      playDebounced('lightClick', 100);
     }),
   ];
 
