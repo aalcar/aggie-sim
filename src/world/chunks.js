@@ -592,15 +592,32 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
   const id=bldg.campusId;
   const mondavi=id===1125, museum=id===1321, social=id>=1079 && id<=1082;
+  const sproul=id===446, mrak=id===474, scc=id===1256, tlc=id===1407;
+  const hickey=id===232 || id===231, northSouth=id===208 || id===209;
+  const hart=id===182, wellman=id===627, walker=id===179, kemper=id===1063, arc=id===1175;
   const downtown=!id && bldg.cx>410 && bldg.cx<1000 && bldg.cz>-615 && bldg.cz<-85;
   const shop=storefronts[Math.floor(hashVal(bldg.cz,bldg.cx)*storefronts.length)];
   let pal=mondavi ? {wall:0xd9b588,roof:0x86827c,trim:0xf1efe9} : getStylePalette(bldg.style);
+  if(sproul || mrak) pal={wall:0xc9c4b8,roof:0x7e7b74,trim:0xeae5da};
+  else if(scc) pal={wall:0xd2c4aa,roof:0x6d6860,trim:0xb85838};
+  else if(tlc) pal={wall:0x839398,roof:0x596268,trim:0xc49560};
+  else if(northSouth || walker) pal={wall:0xd9ceb8,roof:0x736355,trim:0xf4efe4};
+  else if(hart) pal={wall:0xe4d4b6,roof:0x96513a,trim:0xf3ead8};
+  else if(wellman) pal={wall:0xb55d42,roof:0x665e59,trim:0xd8d2c6};
+  else if(hickey) pal={wall:0xd2c8b6,roof:0x6d6962,trim:0xf0eadc};
+  else if(kemper) pal={wall:0x8c98a1,roof:0x4b535c,trim:0x022851};
+  else if(arc) pal={wall:0xc8cfd4,roof:0x435160,trim:0xd99b26};
   if(downtown) {
     pal=shop;
     if(bldg.name==='Pence Gallery') pal={...shop,wall:0x9ca4a4};
     if(bldg.name==='Old City Hall') pal=storefronts[1];
   }
   if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
+  if(sproul) {
+    const phW=Math.min(10, (bldg.aabb.maxX-bldg.aabb.minX)*0.42);
+    const phD=Math.min(8, (bldg.aabb.maxZ-bldg.aabb.minZ)*0.42);
+    appendBox(mainBuilder, bldg.cx, yTop+1.1, bldg.cz, phW, 2.2, phD, new THREE.Color(0x9a968e));
+  }
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
   const roofCol = new THREE.Color(bldg.pitched ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
@@ -647,8 +664,36 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     const story=(h-trimH)/floors;
     if(id && len>=5) {
       const beam=(w,height,d,y,out,col)=>facadeBeam(mainBuilder,mx,mz,nx,nz,w,height,d,baseY+y,out,col);
-      if(social || mondavi || (i===front && floors>1)) {
-        for(let f=1;f<floors;f++) beam(len,.25,social?1.35:.48,f*story,.12,trimCol);
+      if(social || mondavi || sproul || mrak || scc || tlc || (i===front && floors>1)) {
+        for(let f=1;f<floors;f++) {
+          const dOut=social ? 1.35 : (sproul || mrak) ? 0.34 : scc ? 0.32 : 0.48;
+          beam(len, scc ? 0.22 : 0.25, dOut, f*story, scc ? 0.14 : 0.12, trimCol);
+        }
+      }
+      if((sproul || mrak || wellman || kemper) && len>=7) {
+        const pitch=sproul ? 3.2 : mrak ? 3.6 : 4.2;
+        const finCount=Math.min(12, Math.max(2, Math.floor((len-1.6)/pitch)));
+        const finCol=kemper ? new THREE.Color(0x3a434c) : trimCol;
+        for(let k=0;k<=finCount;k++) {
+          const s=(k/finCount-0.5)*(len-1.2);
+          facadeBeam(mainBuilder, mx-nz*s, mz+nx*s, nx, nz, mrak ? 0.32 : 0.22, h-trimH-0.4, 0.28, baseY+(h-trimH)*0.5, 0.14, finCol);
+        }
+        if(mrak) beam(len+0.2, 0.48, 0.34, h-0.22, 0.17, trimCol);
+      }
+      if((northSouth || walker || hart) && len>=6) {
+        const bayCount=Math.min(8, Math.max(2, Math.floor(len/4.8)));
+        for(let k=0;k<=bayCount;k++) {
+          const s=(k/bayCount-0.5)*(len-0.8);
+          facadeBeam(mainBuilder, mx-nz*s, mz+nx*s, nx, nz, 0.28, h-0.25, 0.2, baseY+h*0.5, 0.1, trimCol);
+        }
+      }
+      if((hickey || arc) && len>=6) {
+        for(let f=1;f<=floors;f++) {
+          beam(len, 0.16, 0.24, Math.min(h-0.2, f*story), 0.11, trimCol);
+        }
+      }
+      if(tlc && len>=6) {
+        beam(len, 0.28, 0.28, h-trimH-0.14, 0.14, trimCol);
       }
       if(i===front) {
         const frame=new THREE.Color(0x334448);
