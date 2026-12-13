@@ -1,3 +1,4 @@
 {
+  "git": { "deploymentEnabled": { "main": true, "**": false } },
   "rewrites": [{ "source": "/", "destination": "/src/crime/sandbox.html" }]
 }
