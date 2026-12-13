@@ -21,6 +21,7 @@ export function createAudio({ bus = DavisBus } = {}) {
   let lastNitroActive = false;
   let lastRankUpAt = 0;
   const lastPlayedAt = new Map();
+  const pendingTimers = new Set();
 
   const AudioCtx = (typeof window !== 'undefined')
     ? (window.AudioContext || window.webkitAudioContext)
@@ -74,8 +75,13 @@ export function createAudio({ bus = DavisBus } = {}) {
   }
 
   function setMuted(flag) {
-    muted = !!flag;
+    const next = !!flag;
+    const changed = next !== muted;
+    muted = next;
     syncOutputState();
+    if (changed && !disposed) {
+      bus.emit('audio:mute', { muted });
+    }
   }
 
   function isMuted() {
@@ -143,23 +149,23 @@ export function createAudio({ bus = DavisBus } = {}) {
     src.stop(t0 + duration + 0.02);
   }
 
-  function playCowMoo(offset = 0.35) {
+  function playCowMoo(offset = 0.35, { duration = 0.95, pitchScale = 1 } = {}) {
     const ac = ctx;
     const t0 = ac.currentTime + offset;
-    const dur = 0.95;
+    const dur = duration;
 
     const osc = ac.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(148, t0);
-    osc.frequency.linearRampToValueAtTime(182, t0 + 0.22);
-    osc.frequency.linearRampToValueAtTime(160, t0 + 0.55);
-    osc.frequency.exponentialRampToValueAtTime(112, t0 + dur);
+    osc.frequency.setValueAtTime(148 * pitchScale, t0);
+    osc.frequency.linearRampToValueAtTime(182 * pitchScale, t0 + dur * 0.23);
+    osc.frequency.linearRampToValueAtTime(160 * pitchScale, t0 + dur * 0.58);
+    osc.frequency.exponentialRampToValueAtTime(112 * pitchScale, t0 + dur);
 
     // Subtle vocal vibrato
     const lfo = ac.createOscillator();
     const lfoGain = ac.createGain();
     lfo.frequency.value = 5.6;
-    lfoGain.gain.value = 5.5;
+    lfoGain.gain.value = 5.5 * pitchScale;
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
 
@@ -167,21 +173,21 @@ export function createAudio({ bus = DavisBus } = {}) {
     const f1 = ac.createBiquadFilter();
     f1.type = 'bandpass';
     f1.frequency.setValueAtTime(290, t0);
-    f1.frequency.linearRampToValueAtTime(360, t0 + 0.3);
+    f1.frequency.linearRampToValueAtTime(360, t0 + dur * 0.32);
     f1.frequency.linearRampToValueAtTime(250, t0 + dur);
     f1.Q.value = 4.2;
 
     const f2 = ac.createBiquadFilter();
     f2.type = 'bandpass';
     f2.frequency.setValueAtTime(720, t0);
-    f2.frequency.linearRampToValueAtTime(860, t0 + 0.3);
+    f2.frequency.linearRampToValueAtTime(860, t0 + dur * 0.32);
     f2.frequency.linearRampToValueAtTime(610, t0 + dur);
     f2.Q.value = 5.0;
 
     const env = ac.createGain();
     env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(0.42, t0 + 0.12);
-    env.gain.setValueAtTime(0.38, t0 + 0.62);
+    env.gain.linearRampToValueAtTime(0.42, t0 + dur * 0.13);
+    env.gain.setValueAtTime(0.38, t0 + dur * 0.65);
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
     osc.connect(f1);
@@ -195,6 +201,9 @@ export function createAudio({ bus = DavisBus } = {}) {
     osc.stop(t0 + dur + 0.03);
     lfo.stop(t0 + dur + 0.03);
   }
+
+  // Major pentatonic semitone offsets for streak 1..12
+  const PENTATONIC_SEMITONES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26];
 
   // ---------- Named Sound Effects ----------
 
@@ -307,9 +316,158 @@ export function createAudio({ bus = DavisBus } = {}) {
       tone({ type: 'square', freq: 170, endFreq: 55, start: 0, duration: 0.12, gain: 0.2, attack: 0.002 });
       tone({ type: 'sine', freq: 1568, start: 0.04, duration: 0.18, gain: 0.14, attack: 0.002 });
     },
+
+    token(opts = {}) {
+      const rawStreak = Number(opts?.streak);
+      const streak = Number.isFinite(rawStreak)
+        ? Math.max(1, Math.min(12, Math.round(rawStreak)))
+        : 1;
+      const semitones = PENTATONIC_SEMITONES[streak - 1];
+      const base = 523.25 * Math.pow(2, semitones / 12); // C5 upward pentatonic
+      const boostGain = Math.min(0.26, 0.19 + (streak - 1) * 0.006);
+
+      tone({ type: 'sine', freq: base, start: 0, duration: 0.11, gain: boostGain, attack: 0.002 });
+      tone({ type: 'triangle', freq: base * 1.5, start: 0.038, duration: 0.18, gain: boostGain * 0.82, attack: 0.002 });
+      tone({ type: 'sine', freq: base * 2, start: 0.055, duration: 0.22, gain: 0.09, attack: 0.003 });
+    },
+
+    rampLaunch() {
+      // Spring boing bounce
+      const ac = ctx;
+      const t0 = ac.currentTime;
+      const boing = ac.createOscillator();
+      const bg = ac.createGain();
+      boing.type = 'triangle';
+      boing.frequency.setValueAtTime(165, t0);
+      boing.frequency.exponentialRampToValueAtTime(520, t0 + 0.09);
+      boing.frequency.exponentialRampToValueAtTime(340, t0 + 0.16);
+      boing.frequency.exponentialRampToValueAtTime(860, t0 + 0.34);
+      bg.gain.setValueAtTime(0.0001, t0);
+      bg.gain.linearRampToValueAtTime(0.24, t0 + 0.012);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
+      boing.connect(bg);
+      bg.connect(master);
+      boing.start(t0);
+      boing.stop(t0 + 0.4);
+
+      // Exhilarating upward synth sweep + airy launch rush
+      tone({ type: 'sawtooth', freq: 240, endFreq: 1480, start: 0.03, duration: 0.36, gain: 0.12, attack: 0.015 });
+      tone({ type: 'sine', freq: 480, endFreq: 1960, start: 0.05, duration: 0.34, gain: 0.11, attack: 0.012 });
+      noise({ start: 0.02, duration: 0.32, gain: 0.14, filterType: 'bandpass', freq: 650, endFreq: 3800, q: 1.4 });
+    },
+
+    trickLand() {
+      // Triumphant arcade major-9 chord arpeggio + sub landing punch
+      tone({ type: 'sine', freq: 145, endFreq: 58, start: 0, duration: 0.14, gain: 0.26, attack: 0.003 });
+      const arp = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+      arp.forEach((f, i) => {
+        const s = 0.02 + i * 0.045;
+        tone({ type: 'triangle', freq: f, start: s, duration: 0.28, gain: 0.16, attack: 0.003 });
+        tone({ type: 'sine', freq: f * 2, start: s, duration: 0.2, gain: 0.06, attack: 0.003 });
+      });
+    },
+
+    turboWhoosh() {
+      // Sub-bass jet thump + wide sweeping filtered white-noise whoosh
+      tone({ type: 'sine', freq: 135, endFreq: 42, start: 0, duration: 0.26, gain: 0.34, attack: 0.005 });
+      tone({ type: 'sawtooth', freq: 220, endFreq: 940, start: 0.01, duration: 0.34, gain: 0.1, attack: 0.02 });
+      noise({ start: 0, duration: 0.48, gain: 0.28, filterType: 'bandpass', freq: 340, endFreq: 3600, q: 1.1 });
+      noise({ start: 0.14, duration: 0.36, gain: 0.16, filterType: 'highpass', freq: 2400, endFreq: 800, q: 0.9 });
+    },
+
+    driftSpark() {
+      // Subtle crisp metallic sizzle tick
+      const jitter = 0.88 + Math.random() * 0.28;
+      noise({ start: 0, duration: 0.055, gain: 0.09, filterType: 'highpass', freq: 4400 * jitter, endFreq: 7800, q: 1.4 });
+      tone({ type: 'triangle', freq: 3300 * jitter, endFreq: 1950 * jitter, start: 0, duration: 0.032, gain: 0.055, attack: 0.002 });
+    },
+
+    pileup() {
+      // Metallic bicycle clatter crash
+      noise({ start: 0, duration: 0.22, gain: 0.26, filterType: 'bandpass', freq: 1450, endFreq: 420, q: 1.3 });
+      tone({ type: 'square', freq: 210, endFreq: 68, start: 0, duration: 0.15, gain: 0.18, attack: 0.002 });
+      tone({ type: 'triangle', freq: 780, endFreq: 310, start: 0.05, duration: 0.12, gain: 0.14, attack: 0.002 });
+      tone({ type: 'triangle', freq: 1120, endFreq: 480, start: 0.11, duration: 0.14, gain: 0.12, attack: 0.002 });
+      // Comical wobbly bike bell ring after crash
+      [0.14, 0.27].forEach((offset, idx) => {
+        const drop = idx === 1 ? 0.92 : 1.0;
+        tone({ type: 'sine', freq: 2280 * drop, endFreq: 2140 * drop, start: offset, duration: 0.22, gain: 0.16, attack: 0.002 });
+        tone({ type: 'sine', freq: 4580 * drop, start: offset, duration: 0.15, gain: 0.08, attack: 0.002 });
+      });
+    },
+
+    turkeyGobble() {
+      // Hilarious warbling pitched FM wild UC Davis turkey gobble ("gub-gub-gub-gub!")
+      const ac = ctx;
+      const baseT = ac.currentTime;
+      const pulses = [
+        { offset: 0.0, freq: 455, dur: 0.082 },
+        { offset: 0.085, freq: 425, dur: 0.082 },
+        { offset: 0.17, freq: 395, dur: 0.085 },
+        { offset: 0.258, freq: 335, dur: 0.13 },
+      ];
+
+      pulses.forEach(({ offset, freq, dur }) => {
+        const t0 = baseT + offset;
+        const carrier = ac.createOscillator();
+        const mod = ac.createOscillator();
+        const modGain = ac.createGain();
+        const formant = ac.createBiquadFilter();
+        const env = ac.createGain();
+
+        carrier.type = 'sawtooth';
+        carrier.frequency.setValueAtTime(freq, t0);
+        carrier.frequency.exponentialRampToValueAtTime(freq * 0.78, t0 + dur);
+
+        mod.type = 'sine';
+        mod.frequency.setValueAtTime(26, t0);
+        modGain.gain.setValueAtTime(115, t0);
+
+        formant.type = 'bandpass';
+        formant.frequency.setValueAtTime(1180, t0);
+        formant.frequency.exponentialRampToValueAtTime(780, t0 + dur);
+        formant.Q.value = 3.4;
+
+        env.gain.setValueAtTime(0.0001, t0);
+        env.gain.linearRampToValueAtTime(0.32, t0 + 0.012);
+        env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        mod.connect(modGain);
+        modGain.connect(carrier.frequency);
+        carrier.connect(formant);
+        formant.connect(env);
+        env.connect(master);
+
+        carrier.start(t0);
+        mod.start(t0);
+        carrier.stop(t0 + dur + 0.02);
+        mod.stop(t0 + dur + 0.02);
+      });
+    },
+
+    airhorn() {
+      // Punchy 2-tone UC Davis bike bell "ring-ring!" with bright brassy shimmer
+      [0, 0.135].forEach((offset, idx) => {
+        const pitch = idx === 0 ? 1.0 : 1.06;
+        tone({ type: 'sine', freq: 2180 * pitch, start: offset, duration: 0.24, gain: 0.22, attack: 0.002 });
+        tone({ type: 'sine', freq: 2860 * pitch, start: offset, duration: 0.2, gain: 0.15, attack: 0.002 });
+        tone({ type: 'triangle', freq: 4360 * pitch, start: offset, duration: 0.14, gain: 0.09, attack: 0.002 });
+        tone({ type: 'sawtooth', freq: 659.25 * pitch, start: offset, duration: 0.09, gain: 0.06, attack: 0.002 });
+      });
+    },
+
+    cowTip() {
+      // Playful cow moo + sparkling boost chime
+      playCowMoo(0.02, { duration: 0.72, pitchScale: 1.08 });
+      const chime = [587.33, 880, 1174.66, 1760];
+      chime.forEach((f, i) => {
+        tone({ type: 'sine', freq: f, start: 0.06 + i * 0.055, duration: 0.24, gain: 0.16, attack: 0.003 });
+        tone({ type: 'triangle', freq: f * 0.5, start: 0.06 + i * 0.055, duration: 0.2, gain: 0.07, attack: 0.004 });
+      });
+    },
   };
 
-  function play(name) {
+  function play(name, opts) {
     if (disposed || muted || adShowing) return;
     const fn = SFX[name];
     if (!fn) return;
@@ -320,16 +478,16 @@ export function createAudio({ bus = DavisBus } = {}) {
     }
     try {
       lastPlayedAt.set(name, performance.now());
-      fn();
+      fn(opts);
     } catch {
       /* ignore transient WebAudio scheduling errors */
     }
   }
 
-  function playDebounced(name, minGapMs = 150) {
+  function playDebounced(name, minGapMs = 150, opts) {
     const prev = lastPlayedAt.get(name) || 0;
     if (performance.now() - prev < minGapMs) return;
-    play(name);
+    play(name, opts);
   }
 
   // ---------- Auto-Unlock on First Gesture ----------
@@ -355,6 +513,14 @@ export function createAudio({ bus = DavisBus } = {}) {
     bus.on('ads:showing', (d) => {
       adShowing = !!d?.showing;
       syncOutputState();
+    }),
+
+    bus.on('audio:mute', (d) => {
+      const next = !!d?.muted;
+      if (next !== muted) {
+        muted = next;
+        syncOutputState();
+      }
     }),
 
     bus.on('wallet:update', (d) => {
@@ -445,6 +611,33 @@ export function createAudio({ bus = DavisBus } = {}) {
       if (active && !lastNitroActive) play('boost');
       lastNitroActive = active;
     }),
+
+    // Arcade & Campus Sandbox SFX auto-wiring
+    bus.on('toy:token', (d) => {
+      play('token', { streak: d?.streak });
+    }),
+    bus.on('toy:boost', () => {
+      playDebounced('turboWhoosh', 140);
+    }),
+    bus.on('stunt:trick', () => {
+      playDebounced('trickLand', 180);
+    }),
+    bus.on('toy:pileup', () => {
+      playDebounced('pileup', 220);
+    }),
+    bus.on('player:bell', (d) => {
+      play('airhorn');
+      if ((Number(d?.turkeysScattered) || 0) > 0) {
+        const tid = setTimeout(() => {
+          pendingTimers.delete(tid);
+          play('turkeyGobble');
+        }, 120);
+        pendingTimers.add(tid);
+      }
+    }),
+    bus.on('cow:tipped', () => {
+      playDebounced('cowTip', 250);
+    }),
   ];
 
   return {
@@ -454,6 +647,8 @@ export function createAudio({ bus = DavisBus } = {}) {
     isMuted,
     dispose() {
       disposed = true;
+      pendingTimers.forEach((tid) => clearTimeout(tid));
+      pendingTimers.clear();
       offs.forEach((off) => off());
       if (typeof window !== 'undefined') {
         window.removeEventListener('pointerdown', onGesture);

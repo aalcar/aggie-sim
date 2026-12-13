@@ -6,6 +6,7 @@
 import { DavisBus, GAME_TITLE } from '../../contracts/WORLD_CONTRACT.js';
 import { createWorld } from '../core/world.js';
 import { createAudio } from './audio.js';
+import { createRadio } from './radio.js';
 import { createHud } from './hud.js';
 import { createMinimap } from './minimap.js';
 import { createTouchControls } from './touch.js';
@@ -21,6 +22,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   document.title = GAME_TITLE;
 
   const audio = createAudio({ bus: DavisBus });
+  const radio = createRadio({ bus: DavisBus, audio });
 
   const world = await createWorld({
     container: document.getElementById('game-root') || document.body,
@@ -104,6 +106,8 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
       jumpTo2AM(1.92);
     } else if (e.code === 'KeyB') {
       audio.play('bikeBell');
+    } else if (e.code === 'KeyR') {
+      DavisBus.emit('radio:toggle', {});
     }
   }
   window.addEventListener('keydown', onKeyDown);
@@ -120,6 +124,10 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
       hasCargoEbike: st.hasCargoEbike || st.nitroActive,
       boostSeconds,
       caffeineSeconds: st.caffeineSecondsLeft || 0,
+      speed: st.speed,
+      driftCharge: st.driftCharge,
+      driftTier: st.driftTier,
+      tokensCollected: st.tokensCollected,
     });
     minimap.update();
   });
@@ -135,6 +143,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     phone.dispose();
     minimap.dispose();
     hud.dispose();
+    radio.dispose();
     audio.dispose();
     world.dispose();
   }
@@ -142,6 +151,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   window.__AGGIE_SIM__ = {
     ...world,
     audio,
+    radio,
     hud,
     minimap,
     phone,
