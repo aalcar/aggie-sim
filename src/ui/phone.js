@@ -57,6 +57,14 @@ function fmtClock(sec) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+function statPct(val, max) {
+  return Math.max(0, Math.min(100, Math.round((Number(val) / max) * 100)));
+}
+
+function isTypingEvent(e) {
+  return /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || Boolean(e.target?.isContentEditable);
+}
+
 function bearingArrow(px, pz, pyaw, tx, tz) {
   const dx = tx - px;
   const dz = tz - pz;
@@ -168,6 +176,11 @@ function injectStyles() {
       background: rgba(52, 199, 89, 0.2);
       border-color: rgba(52, 199, 89, 0.45);
       color: #6ee7b7;
+    }
+    .ap-pill--methane {
+      background: linear-gradient(135deg, rgba(48, 209, 88, 0.24), rgba(255, 191, 0, 0.2));
+      border-color: rgba(110, 231, 183, 0.55);
+      color: #a7f3d0;
     }
     .ap-tabs {
       display: grid;
@@ -402,19 +415,19 @@ function injectStyles() {
     }
     .ap-stats-strip {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
     }
     .ap-stat-cell {
-      padding: 8px 10px;
+      padding: 8px 8px;
       border-radius: 12px;
       background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(255, 255, 255, 0.1);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      font-size: 11.5px;
+      gap: 4px;
+      font-size: 11px;
     }
     .ap-stat-val {
       font-weight: 700;
@@ -626,6 +639,43 @@ function injectStyles() {
       border: 1.5px solid rgba(255, 255, 255, 0.55);
       flex-shrink: 0;
     }
+    .ap-swatch-dot--cow {
+      background-color: #f7f4ec !important;
+      background-image:
+        radial-gradient(circle at 30% 32%, #1d2128 0 3.2px, transparent 3.5px),
+        radial-gradient(circle at 74% 68%, #1d2128 0 2.9px, transparent 3.2px) !important;
+      border-color: rgba(255, 191, 0, 0.8);
+    }
+    .ap-cow-card {
+      border-color: rgba(244, 241, 234, 0.35);
+      background:
+        radial-gradient(circle at 92% 18%, rgba(255, 255, 255, 0.09) 0 18px, transparent 19px),
+        linear-gradient(135deg, rgba(48, 209, 88, 0.12), rgba(255, 191, 0, 0.1));
+    }
+    .ap-emote-bar {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .ap-emote-btn {
+      padding: 6px 0;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+    }
+    .ap-emote-btn:hover {
+      background: rgba(255, 191, 0, 0.22);
+      border-color: rgba(255, 191, 0, 0.55);
+      transform: translateY(-1px);
+    }
+    .ap-emote-btn:active {
+      transform: scale(0.92);
+    }
     .ap-swatch-cost {
       font-size: 9.5px;
       color: ${t.accentGoldCss};
@@ -690,15 +740,16 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     tools: new Set(['BRICK']),
     jackpotPot: 25000,
     nitro: { active: false, secondsLeft: 0 },
+    methane: { active: false, secondsLeft: 0 },
     rank: { rank: 0, name: 'Freshman', xp: 0, nextXp: 500, lootMultiplier: 1 },
     missions: { day: '', list: [] },
     player: { x: 0, z: 0, yaw: 0 },
     net: { peers: [], peerCount: 0, roomId: 'aggie-sim-davis-lobby-1', localName: 'Aggie', status: 'solo' },
-    muted: Boolean(audio?.isMuted?.() ?? audio?.muted ?? false),
+    muted: Boolean(audio?.isMuted?.() ?? false),
     heatStars: 0,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
-    radio: { playing: false, trackName: 'KDVS 90.3 FM' },
-    stuntStats: { tokens: 0, points: 0 },
+    radio: { playing: false, mode: 'AUTO', trackName: 'KDVS 90.3 FM' },
+    stuntStats: { tokens: 0, cows: 0, points: 0 },
     garage: {
       ownedBikes: /** @type {Set<string>} */ (new Set(['RUSTY_SINGLE'])),
       equippedBike: 'RUSTY_SINGLE',
@@ -764,6 +815,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }
     if (state.nitro.active && state.nitro.secondsLeft > 0) {
       pills.push(`<span class="ap-pill ap-pill--nitro">⚡ Nitro ${fmtClock(state.nitro.secondsLeft)}</span>`);
+    }
+    if (state.methane.active && state.methane.secondsLeft > 0) {
+      pills.push(`<span class="ap-pill ap-pill--methane">🐄🔥 Methane ${fmtClock(state.methane.secondsLeft)}</span>`);
     }
     walletEl.innerHTML = pills.join('');
   }
@@ -837,15 +891,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   function renderGarageTab() {
     const g = state.garage;
     const bikes = Object.values(BIKE_CATALOG);
-    const pct = (val, max) => Math.max(0, Math.min(100, Math.round((Number(val) / max) * 100)));
 
     const bikeCards = bikes.map((bike) => {
       const owned = g.ownedBikes.has(bike.id);
       const equipped = g.equippedBike === bike.id;
-      const speedPct = pct(bike.speed, 56);
-      const accelPct = pct(bike.accel, 54);
-      const driftPct = pct(bike.drift, 1.45);
-      const stuntPct = pct(bike.stuntPop, 1.45);
+      const speedPct = statPct(bike.speed, 56);
+      const accelPct = statPct(bike.accel, 54);
+      const driftPct = statPct(bike.drift, 1.45);
+      const stuntPct = statPct(bike.stuntPop, 1.45);
 
       let actionHtml = '';
       if (equipped) {
@@ -890,6 +943,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     const bikeSwatches = CUSTOM_COLORS.bike.map((c) => {
       const owned = g.ownedCosmetics.bike.has(c.id);
       const active = g.bikeColor === c.id;
+      const isCow = c.id === 'cow';
       return `
         <button
           type="button"
@@ -897,8 +951,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           data-ap-bike-color="${escHtml(c.id)}"
           title="${escHtml(c.name)}${owned ? ' (Owned)' : ` (${fmtMoney(c.cost)})`}"
         >
-          <span class="ap-swatch-dot" style="background:${escHtml(c.css)}"></span>
-          <span>${escHtml(c.name)}</span>
+          <span class="ap-swatch-dot${isCow ? ' ap-swatch-dot--cow' : ''}" style="background:${escHtml(c.css)}"></span>
+          <span>${isCow ? '🐄 ' : ''}${escHtml(c.name)}</span>
           ${!owned && c.cost > 0 ? `<span class="ap-swatch-cost">${fmtMoney(c.cost)}</span>` : ''}
         </button>
       `;
@@ -1065,9 +1119,11 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         dist: Math.hypot(lm.x - px, lm.z - pz),
         arrow: bearingArrow(px, pz, pyaw, lm.x, lm.z),
       }))
-      .sort((a, b) => a.dist - b.dist);
+      .toSorted((a, b) => a.dist - b.dist);
 
+    const cowLm = sortedLandmarks.find((lm) => lm.id === 'TERCERO_COWS');
     const isHot = state.heatStars > 0;
+    const cowPinned = Boolean(cowLm && state.gpsPin && state.gpsPin.id === cowLm.id);
     const landmarkRows = sortedLandmarks.map((lm) => {
       const isPinned = state.gpsPin && state.gpsPin.id === lm.id;
       return `
@@ -1142,15 +1198,41 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           ${state.radio.playing ? '📻 KDVS: On' : '📻 KDVS 90.3 FM'}
         </button>
       </div>
+      ${state.radio.playing ? `
+        <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="width:100%;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
+          🔀 Station: ${escHtml(state.radio.mode || 'AUTO')} · ${escHtml(state.radio.trackName)}
+        </button>
+      ` : ''}
 
-      <div class="ap-section-label">Session Stunts &amp; Golden Tokens</div>
+      ${cowLm ? `
+        <div class="ap-card ap-cow-card" style="gap:7px;">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🐄 Tercero Dairy Cows</span>
+            <span class="ap-pill ap-pill--gold">${cowLm.arrow} ${Math.round(cowLm.dist)}m</span>
+          </div>
+          <div class="ap-card-sub">Hold <strong>E</strong> by any cow for cash + Methane Flame Boost, or ring <strong>H</strong> to make the herd moo!</div>
+          <div class="ap-lm-right" style="justify-content:space-between;">
+            <button type="button" class="ap-lm-btn" data-ap-emote="🐄" title="Send Cow Moo Emote (G)">🔊 Moo (G)</button>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="ap-lm-btn ap-lm-btn--pin${cowPinned ? ' is-pinned' : ''}" data-ap-pin="TERCERO_COWS">📍 Pin</button>
+              <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-warp="TERCERO_COWS">${isHot ? 'Heat!' : '⚡ Warp'}</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="ap-section-label">Session Stunts, Cows &amp; Tokens</div>
       <div class="ap-stats-strip">
         <div class="ap-stat-cell">
           <span>🪙 Tokens</span>
           <span class="ap-stat-val">${state.stuntStats.tokens}</span>
         </div>
         <div class="ap-stat-cell">
-          <span>🏆 Stunt Pts</span>
+          <span>🐄 Cows</span>
+          <span class="ap-stat-val">${state.stuntStats.cows}</span>
+        </div>
+        <div class="ap-stat-cell">
+          <span>🏆 Pts</span>
           <span class="ap-stat-val">${Math.round(state.stuntStats.points).toLocaleString()}</span>
         </div>
       </div>
@@ -1180,11 +1262,19 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         ${landmarkRows}
       </div>
 
-      <div class="ap-section-label">Active Lobby Peers</div>
-      <div class="ap-card" style="gap:6px;">
+      <div class="ap-section-label">Active Lobby Peers &amp; Emotes</div>
+      <div class="ap-card" style="gap:8px;">
         <div class="ap-card-head">
           <span style="font-size:12px;font-weight:700;"><span class="${dotClass}"></span>${escHtml(statusLabel)}</span>
-          <span class="ap-card-sub">${escHtml(state.net.roomId)}</span>
+          <button type="button" class="ap-lm-btn" data-ap-copy-room title="Copy shareable multiplayer lobby link">🔗 Invite</button>
+        </div>
+        <div class="ap-emote-bar" aria-label="Send lobby emote">
+          <button type="button" class="ap-emote-btn" data-ap-emote="🐄" title="Moo! (G)">🐄</button>
+          <button type="button" class="ap-emote-btn" data-ap-emote="🚲" title="Bike Gang">🚲</button>
+          <button type="button" class="ap-emote-btn" data-ap-emote="🔥" title="Heist Hype">🔥</button>
+          <button type="button" class="ap-emote-btn" data-ap-emote="🎰" title="Silo Slots">🎰</button>
+          <button type="button" class="ap-emote-btn" data-ap-emote="🚓" title="Davis PD!">🚓</button>
+          <button type="button" class="ap-emote-btn" data-ap-emote="🦃" title="Wild Turkey">🦃</button>
         </div>
         ${peerRows}
       </div>
@@ -1362,6 +1452,36 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       return;
     }
 
+    if (/** @type {Element} */ (e.target).closest('[data-ap-radio-cycle]')) {
+      playClick();
+      bus.emit('radio:cycle', {});
+      return;
+    }
+
+    const emoteBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-emote]'));
+    if (emoteBtn && emoteBtn.dataset.apEmote) {
+      playClick();
+      bus.emit('emote:send', { emoji: emoteBtn.dataset.apEmote });
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-copy-room]')) {
+      playClick();
+      const base = `${globalThis.location?.origin || ''}${globalThis.location?.pathname || '/'}`;
+      const url = `${base}?room=${encodeURIComponent(state.net.roomId)}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          bus.emit('toast', { text: `🔗 Copied P2P invite link (?room=${state.net.roomId})!`, tone: 'good' });
+          return true;
+        }).catch(() => {
+          bus.emit('toast', { text: `Share ?room=${state.net.roomId} to invite friends!`, tone: 'info' });
+        });
+      } else {
+        bus.emit('toast', { text: `Share ?room=${state.net.roomId} to invite friends!`, tone: 'info' });
+      }
+      return;
+    }
+
     const pinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-pin]'));
     if (pinBtn) {
       const lm = LANDMARK_LIST.find((item) => item.id === pinBtn.dataset.apPin);
@@ -1390,10 +1510,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }
   });
 
-  const isTyping = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
-
   const onKeyDown = (e) => {
-    if (isTyping(e) || e.repeat) return;
+    if (isTypingEvent(e) || e.repeat) return;
     if (e.code === 'KeyN') {
       e.preventDefault();
       toggle();
@@ -1433,6 +1551,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         renderWalletStrip();
         if (state.tab === 'boosts') render();
       }
+    }),
+    bus.on('buff:methane', (d) => {
+      state.methane = { active: Boolean(d?.active), secondsLeft: Number(d?.secondsLeft) || 0 };
+      if (state.open) renderWalletStrip();
+    }),
+    bus.on('cow:tipped', () => {
+      state.stuntStats.cows += 1;
+      if (state.open && state.tab === 'davis') renderDavisTab();
     }),
     bus.on('player:move', (d) => {
       if (!d) return;
@@ -1531,6 +1657,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (!d) return;
       state.radio = {
         playing: Boolean(d.enabled ?? d.playing ?? d.active ?? d.isPlaying),
+        mode: d.mode || 'AUTO',
         trackName: d.trackName || d.track || d.title || 'KDVS 90.3 FM',
       };
       if (state.open && state.tab === 'davis') renderDavisTab();

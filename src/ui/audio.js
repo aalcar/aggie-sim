@@ -23,6 +23,8 @@ export function createAudio({ bus = DavisBus } = {}) {
   let lastHeistPhase = 'IDLE';
   let lastRipSeconds = -1;
   let lastNitroActive = false;
+  let lastMethaneActive = false;
+  let hasGoldenCowbell = false;
   let lastRankUpAt = 0;
   const lastPlayedAt = new Map();
   const pendingTimers = new Set();
@@ -79,7 +81,7 @@ export function createAudio({ bus = DavisBus } = {}) {
   }
 
   function setMuted(flag) {
-    const next = !!flag;
+    const next = Boolean(flag);
     const changed = next !== muted;
     muted = next;
     syncOutputState();
@@ -155,57 +157,103 @@ export function createAudio({ bus = DavisBus } = {}) {
     src.stop(t0 + duration + 0.02);
   }
 
-  function playCowMoo(offset = 0.35, { duration = 0.95, pitchScale = 1 } = {}) {
+  function playCowMoo(offset = 0.35, { duration = 0.95, pitchScale = 1, gainScale = 1 } = {}) {
     const ac = /** @type {AudioContext} */ (ctx); // callers run after ensureContext()
     const t0 = ac.currentTime + offset;
     const dur = duration;
+    const peakGain = Math.max(0.05, Math.min(0.6, 0.44 * gainScale));
 
     const osc = ac.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(148 * pitchScale, t0);
-    osc.frequency.linearRampToValueAtTime(182 * pitchScale, t0 + dur * 0.23);
-    osc.frequency.linearRampToValueAtTime(160 * pitchScale, t0 + dur * 0.58);
-    osc.frequency.exponentialRampToValueAtTime(112 * pitchScale, t0 + dur);
+    osc.frequency.setValueAtTime(144 * pitchScale, t0);
+    osc.frequency.linearRampToValueAtTime(184 * pitchScale, t0 + dur * 0.22);
+    osc.frequency.linearRampToValueAtTime(158 * pitchScale, t0 + dur * 0.58);
+    osc.frequency.exponentialRampToValueAtTime(108 * pitchScale, t0 + dur);
+
+    // Warm chest sub-harmonic for authentic dairy-barn resonance
+    const subOsc = ac.createOscillator();
+    subOsc.type = 'triangle';
+    subOsc.frequency.setValueAtTime(72 * pitchScale, t0);
+    subOsc.frequency.linearRampToValueAtTime(92 * pitchScale, t0 + dur * 0.24);
+    subOsc.frequency.exponentialRampToValueAtTime(54 * pitchScale, t0 + dur);
 
     // Subtle vocal vibrato
     const lfo = ac.createOscillator();
     const lfoGain = ac.createGain();
-    lfo.frequency.value = 5.6;
-    lfoGain.gain.value = 5.5 * pitchScale;
+    lfo.frequency.value = 5.4;
+    lfoGain.gain.value = 5.8 * pitchScale;
     lfo.connect(lfoGain);
     lfoGain.connect(osc.frequency);
 
     // Dual vowel formants ("Mooo")
     const f1 = ac.createBiquadFilter();
     f1.type = 'bandpass';
-    f1.frequency.setValueAtTime(290, t0);
-    f1.frequency.linearRampToValueAtTime(360, t0 + dur * 0.32);
-    f1.frequency.linearRampToValueAtTime(250, t0 + dur);
-    f1.Q.value = 4.2;
+    f1.frequency.setValueAtTime(285, t0);
+    f1.frequency.linearRampToValueAtTime(365, t0 + dur * 0.32);
+    f1.frequency.linearRampToValueAtTime(245, t0 + dur);
+    f1.Q.value = 4.0;
 
     const f2 = ac.createBiquadFilter();
     f2.type = 'bandpass';
-    f2.frequency.setValueAtTime(720, t0);
-    f2.frequency.linearRampToValueAtTime(860, t0 + dur * 0.32);
-    f2.frequency.linearRampToValueAtTime(610, t0 + dur);
-    f2.Q.value = 5.0;
+    f2.frequency.setValueAtTime(710, t0);
+    f2.frequency.linearRampToValueAtTime(870, t0 + dur * 0.32);
+    f2.frequency.linearRampToValueAtTime(600, t0 + dur);
+    f2.Q.value = 4.8;
 
     const env = ac.createGain();
     env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(0.42, t0 + dur * 0.13);
-    env.gain.setValueAtTime(0.38, t0 + dur * 0.65);
+    env.gain.linearRampToValueAtTime(peakGain, t0 + dur * 0.13);
+    env.gain.setValueAtTime(peakGain * 0.9, t0 + dur * 0.65);
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    const subGain = ac.createGain();
+    subGain.gain.value = 0.45;
 
     osc.connect(f1);
     osc.connect(f2);
+    subOsc.connect(subGain);
+    subGain.connect(f1);
     f1.connect(env);
     f2.connect(env);
     env.connect(/** @type {GainNode} */ (master));
 
     osc.start(t0);
+    subOsc.start(t0);
     lfo.start(t0);
     osc.stop(t0 + dur + 0.03);
+    subOsc.stop(t0 + dur + 0.03);
     lfo.stop(t0 + dur + 0.03);
+  }
+
+  function playBrassCowbell(offset = 0, pitchScale = 1, gainScale = 1) {
+    const ac = /** @type {AudioContext} */ (ctx);
+    const t0 = ac.currentTime + offset;
+    const dur = 0.24;
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1120 * pitchScale, t0);
+    bp.Q.value = 2.6;
+
+    const env = ac.createGain();
+    const peak = Math.max(0.04, 0.24 * gainScale);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(peak, t0 + 0.003);
+    env.gain.exponentialRampToValueAtTime(peak * 0.28, t0 + 0.045);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    // Classic 808-style non-harmonic brass cowbell square partials
+    [540, 805].forEach((baseFreq) => {
+      const osc = ac.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(baseFreq * pitchScale, t0);
+      osc.connect(bp);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    });
+
+    bp.connect(env);
+    env.connect(/** @type {GainNode} */ (master));
+    noise({ start: offset, duration: 0.025, gain: 0.09 * gainScale, filterType: 'highpass', freq: 2600, q: 1.4 });
   }
 
   // Major pentatonic semitone offsets for streak 1..12
@@ -463,13 +511,58 @@ export function createAudio({ bus = DavisBus } = {}) {
     },
 
     cowTip() {
-      // Playful cow moo + sparkling boost chime
-      playCowMoo(0.02, { duration: 0.72, pitchScale: 1.08 });
+      // Soft pasture thud + brass Aggie cowbell clank + startled moo + sparkling boost chime
+      tone({ type: 'sine', freq: 138, endFreq: 46, start: 0, duration: 0.22, gain: 0.32, attack: 0.004 });
+      noise({ start: 0, duration: 0.12, gain: 0.14, filterType: 'bandpass', freq: 420, endFreq: 180, q: 1.1 });
+      playBrassCowbell(0.02, 1.0, 0.85);
+      playBrassCowbell(0.16, 1.12, 0.55);
+      playCowMoo(0.05, { duration: 0.78, pitchScale: 1.08 + (Math.random() - 0.5) * 0.14 });
       const chime = [587.33, 880, 1174.66, 1760];
       chime.forEach((f, i) => {
-        tone({ type: 'sine', freq: f, start: 0.06 + i * 0.055, duration: 0.24, gain: 0.16, attack: 0.003 });
-        tone({ type: 'triangle', freq: f * 0.5, start: 0.06 + i * 0.055, duration: 0.2, gain: 0.07, attack: 0.004 });
+        tone({ type: 'sine', freq: f, start: 0.08 + i * 0.055, duration: 0.24, gain: 0.15, attack: 0.003 });
+        tone({ type: 'triangle', freq: f * 0.5, start: 0.08 + i * 0.055, duration: 0.2, gain: 0.07, attack: 0.004 });
       });
+    },
+
+    cowMoo(opts = {}) {
+      const pitch = Number.isFinite(Number(opts?.pitchScale))
+        ? Number(opts.pitchScale)
+        : 0.88 + Math.random() * 0.28;
+      const dur = Number.isFinite(Number(opts?.duration))
+        ? Number(opts.duration)
+        : 0.76 + Math.random() * 0.28;
+      const gainScale = Number.isFinite(Number(opts?.gainScale)) ? Number(opts.gainScale) : 1;
+      playCowMoo(0.01, { duration: dur, pitchScale: pitch, gainScale });
+    },
+
+    cowBell() {
+      playBrassCowbell(0, 1.0, 0.95);
+      playBrassCowbell(0.13, 1.08, 0.78);
+    },
+
+    cowPet() {
+      playCowMoo(0.02, { duration: 0.58, pitchScale: 1.24, gainScale: 0.8 });
+      tone({ type: 'sine', freq: 659.25, start: 0.05, duration: 0.22, gain: 0.15, attack: 0.004 });
+      tone({ type: 'sine', freq: 880.0, start: 0.13, duration: 0.3, gain: 0.17, attack: 0.004 });
+    },
+
+    cowStampede() {
+      // Rolling pasture hoofbeats + chorus of 3 Tercero cows + ringing brass cowbells
+      for (let i = 0; i < 6; i++) {
+        tone({ type: 'sine', freq: 115 - (i % 2) * 18, endFreq: 42, start: i * 0.09, duration: 0.11, gain: 0.22, attack: 0.003 });
+      }
+      playBrassCowbell(0.03, 0.98, 0.9);
+      playBrassCowbell(0.24, 1.08, 0.85);
+      playCowMoo(0.04, { duration: 0.88, pitchScale: 0.9, gainScale: 0.85 });
+      playCowMoo(0.22, { duration: 0.82, pitchScale: 1.12, gainScale: 0.8 });
+      playCowMoo(0.42, { duration: 0.92, pitchScale: 1.0, gainScale: 0.75 });
+    },
+
+    methaneBoost() {
+      // Comical dairy methane ignition pop + sizzling flame rush
+      tone({ type: 'sine', freq: 110, endFreq: 310, start: 0, duration: 0.12, gain: 0.28, attack: 0.004 });
+      tone({ type: 'sawtooth', freq: 165, endFreq: 760, start: 0.05, duration: 0.42, gain: 0.16, attack: 0.015 });
+      noise({ start: 0.03, duration: 0.48, gain: 0.24, filterType: 'bandpass', freq: 420, endFreq: 2900, q: 1.3 });
     },
 
     turkeySplat() {
@@ -552,12 +645,12 @@ export function createAudio({ bus = DavisBus } = {}) {
 
   const offs = [
     bus.on('ads:showing', (d) => {
-      adShowing = !!d?.showing;
+      adShowing = Boolean(d?.showing);
       syncOutputState();
     }),
 
     bus.on('audio:mute', (d) => {
-      const next = !!d?.muted;
+      const next = Boolean(d?.muted);
       if (next !== muted) {
         muted = next;
         syncOutputState();
@@ -614,6 +707,7 @@ export function createAudio({ bus = DavisBus } = {}) {
       switch (d?.kind) {
         case 'CRACK':
         case 'CHOP':
+        case 'CAMPUS_HEIST':
           playDebounced('cashBank', 180);
           break;
         case 'RIP':
@@ -622,8 +716,12 @@ export function createAudio({ bus = DavisBus } = {}) {
           }
           break;
         case 'BIKE_CUT':
-        case 'COW_TIP':
           playDebounced('smash', 140);
+          break;
+        case 'COW_TIP':
+          if (performance.now() - (lastPlayedAt.get('cowTip') || 0) >= 280) {
+            playDebounced('cowTip', 250);
+          }
           break;
         case 'BATHROOM':
         case 'COUNTERFEIT':
@@ -648,9 +746,22 @@ export function createAudio({ bus = DavisBus } = {}) {
     bus.on('input:spray', () => play('spray')),
 
     bus.on('buff:nitro', (d) => {
-      const active = !!d?.active;
+      const active = Boolean(d?.active);
       if (active && !lastNitroActive) play('boost');
       lastNitroActive = active;
+    }),
+
+    bus.on('buff:methane', (d) => {
+      const active = Boolean(d?.active);
+      if (active && !lastMethaneActive) playDebounced('methaneBoost', 240);
+      lastMethaneActive = active;
+    }),
+
+    bus.on('garage:update', (d) => {
+      if (typeof d?.accessory === 'string') {
+        const acc = d.accessory.toLowerCase();
+        hasGoldenCowbell = acc === 'cowbell' || acc === 'bell';
+      }
     }),
 
     // Arcade & Campus Sandbox SFX auto-wiring
@@ -667,7 +778,11 @@ export function createAudio({ bus = DavisBus } = {}) {
       playDebounced('pileup', 220);
     }),
     bus.on('player:bell', (d) => {
-      play('airhorn');
+      if (hasGoldenCowbell) {
+        play('cowBell');
+      } else {
+        play('airhorn');
+      }
       if ((Number(d?.turkeysScattered) || 0) > 0) {
         const tid = setTimeout(() => {
           pendingTimers.delete(tid);
@@ -675,9 +790,44 @@ export function createAudio({ bus = DavisBus } = {}) {
         }, 120);
         pendingTimers.add(tid);
       }
+      const cowsMooed = Number(d?.cowsMooed) || 0;
+      if (cowsMooed > 0) {
+        const tid1 = setTimeout(() => {
+          pendingTimers.delete(tid1);
+          play('cowMoo', { pitchScale: 1.04 });
+        }, 140);
+        pendingTimers.add(tid1);
+        if (cowsMooed >= 2) {
+          const tid2 = setTimeout(() => {
+            pendingTimers.delete(tid2);
+            play('cowMoo', { pitchScale: 0.88, gainScale: 0.78 });
+          }, 340);
+          pendingTimers.add(tid2);
+        }
+      }
     }),
     bus.on('cow:tipped', () => {
       playDebounced('cowTip', 250);
+    }),
+    bus.on('cow:remoteTipped', () => {
+      playDebounced('cowMoo', 450, { gainScale: 0.55, pitchScale: 0.95 });
+    }),
+    bus.on('cow:moo', (d) => {
+      playDebounced('cowMoo', 180, d);
+    }),
+    bus.on('cow:pet', () => {
+      playDebounced('cowPet', 200);
+    }),
+    bus.on('cow:milk', () => {
+      playDebounced('cowPet', 200);
+    }),
+    bus.on('cow:stampede', () => {
+      playDebounced('cowStampede', 600);
+    }),
+    bus.on('net:emote', (d) => {
+      if (d?.emoji === '🐄') {
+        playDebounced('cowMoo', 320, { pitchScale: 1.06, gainScale: 0.85 });
+      }
     }),
     bus.on('turkey:splat', () => {
       playDebounced('turkeySplat', 160);

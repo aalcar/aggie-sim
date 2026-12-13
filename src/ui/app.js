@@ -16,7 +16,7 @@ import { createModals } from './modals.js';
 import { startMultiplayer } from '../net/multiplayer.js';
 
 const isTyping = (el) =>
-  !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+  Boolean(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
 /** @param {{ getCrimeClockT?: (() => number) | null }} [opts] */
 export async function bootApp({ getCrimeClockT = null } = {}) {
@@ -75,6 +75,13 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     getRoadSegments: () => world.chunks.getRoadSegments(),
     landmarks: world.landmarks.colliders,
     getClockT: resolveClockT,
+    getLiveCows: () => {
+      const wAny = /** @type {any} */ (world);
+      if (typeof wAny.cows?.getCows === 'function') return wAny.cows.getCows();
+      if (typeof wAny.ambient?.getCows === 'function') return wAny.ambient.getCows();
+      if (Array.isArray(wAny.ambient?.cows)) return wAny.ambient.cows;
+      return null;
+    },
   });
 
   phone = createPhone({
@@ -114,6 +121,8 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
       audio.play('bikeBell');
     } else if (e.code === 'KeyR') {
       DavisBus.emit('radio:toggle', {});
+    } else if (e.code === 'KeyG') {
+      DavisBus.emit('emote:send', { emoji: '🐄' });
     }
   }
   window.addEventListener('keydown', onKeyDown);
@@ -121,14 +130,13 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   const removeFrameListener = world.addFrameListener((dt, p) => {
     fallbackClockT += dt;
     const st = p || world.player.getState();
-    const boostSeconds = Math.max(
-      st.nitroSecondsLeft || 0,
-      st.methaneSecondsLeft || 0,
-    );
+    const nitroSeconds = st.nitroSecondsLeft || 0;
+    const methaneSeconds = st.methaneSecondsLeft || 0;
     hud.updateMode({
       isBiking: st.isBiking,
       hasCargoEbike: st.hasCargoEbike || st.nitroActive,
-      boostSeconds,
+      nitroSeconds,
+      methaneSeconds,
       caffeineSeconds: st.caffeineSecondsLeft || 0,
       speed: st.speed,
       driftCharge: st.driftCharge,
@@ -154,6 +162,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     world.dispose();
   }
 
+  // oxlint-disable-next-line no-underscore-dangle -- locked debug global hook
   /** @type {Window & { __AGGIE_SIM__?: object }} */ (window).__AGGIE_SIM__ = {
     ...world,
     audio,

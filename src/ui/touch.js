@@ -62,24 +62,41 @@ export function createTouchControls({
   const btnSpray = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-spray'));
   const btnPhone = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-phone'));
 
-  // If onToggleMap was provided, add a compact Map pill tucked cleanly above the Phone button
+  // Compact top row above Phone/Bike buttons: Map + Bell (startles turkeys & makes cows moo!)
   /** @type {HTMLButtonElement | null} */
   let btnMap = null;
+  const btnBell = document.createElement('button');
+  btnBell.type = 'button';
+  btnBell.id = 'touch-btn-bell';
+  btnBell.className = 'touch-btn';
+  btnBell.style.width = '100%';
+  btnBell.style.height = '34px';
+  btnBell.style.borderRadius = '999px';
+  btnBell.style.flexDirection = 'row';
+  btnBell.style.gap = '4px';
+  btnBell.style.fontSize = '11px';
+  btnBell.setAttribute('aria-label', 'Ring Bike Bell');
+  btnBell.innerHTML = '🔔 <span>Bell</span>';
+
+  const actionsEl = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-actions'));
   if (typeof onToggleMap === 'function') {
     btnMap = document.createElement('button');
     btnMap.type = 'button';
     btnMap.id = 'touch-btn-map';
     btnMap.className = 'touch-btn';
-    btnMap.style.gridColumn = '1 / span 2';
     btnMap.style.width = '100%';
     btnMap.style.height = '34px';
     btnMap.style.borderRadius = '999px';
     btnMap.style.flexDirection = 'row';
-    btnMap.style.gap = '6px';
+    btnMap.style.gap = '4px';
     btnMap.style.fontSize = '11px';
     btnMap.setAttribute('aria-label', 'Toggle Map');
     btnMap.innerHTML = 'M <span>Map</span>';
-    /** @type {HTMLElement} */ (rootEl.querySelector('#touch-actions')).prepend(btnMap);
+    actionsEl.prepend(btnBell);
+    actionsEl.prepend(btnMap);
+  } else {
+    btnBell.style.gridColumn = '1 / span 2';
+    actionsEl.prepend(btnBell);
   }
 
   function applyVisibility() {
@@ -196,6 +213,11 @@ export function createTouchControls({
     onToggleMap?.();
   };
 
+  const onBellDown = (e) => {
+    e.preventDefault();
+    bus.emit('input:bell', {});
+  };
+
   btnInteract.addEventListener('pointerdown', pressInteract);
   btnInteract.addEventListener('pointerup', releaseInteract);
   btnInteract.addEventListener('pointercancel', releaseInteract);
@@ -205,6 +227,7 @@ export function createTouchControls({
   btnSpray.addEventListener('pointerdown', onSprayDown);
   btnPhone.addEventListener('pointerdown', onPhoneDown);
   btnMap?.addEventListener('pointerdown', onMapDown);
+  btnBell.addEventListener('pointerdown', onBellDown);
 
   const onWindowBlur = () => {
     resetJoystick();
@@ -215,7 +238,7 @@ export function createTouchControls({
   // Pulse the interact button when a crime/casino interaction prompt is in range
   const offs = [
     bus.on('interact:prompt', (d) => {
-      btnInteract.classList.toggle('has-prompt', !!d?.targetId);
+      btnInteract.classList.toggle('has-prompt', Boolean(d?.targetId));
     }),
   ];
 
@@ -223,7 +246,7 @@ export function createTouchControls({
 
   return {
     setVisible(flag) {
-      visible = !!flag;
+      visible = Boolean(flag);
       applyVisibility();
     },
     dispose() {
@@ -243,6 +266,7 @@ export function createTouchControls({
       btnSpray.removeEventListener('pointerdown', onSprayDown);
       btnPhone.removeEventListener('pointerdown', onPhoneDown);
       btnMap?.removeEventListener('pointerdown', onMapDown);
+      btnBell.removeEventListener('pointerdown', onBellDown);
       window.removeEventListener('blur', onWindowBlur);
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.remove('has-touch-controls');
