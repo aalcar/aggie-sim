@@ -9,6 +9,8 @@ const routes = {
   bike: [3, .105, pavement.path], rail: [3, .12, p.cowSpotBlack],
 };
 
+const corner = ([x, z]) => [x, .102, z];
+
 // Batch opaque triangles by surface so the overview stays inexpensive.
 export function buildDavis(map) {
   const world = new THREE.Group();
@@ -61,7 +63,6 @@ export function buildDavis(map) {
     }
   }
   const stroke=(line,w,offset,ink,layer)=>ribbon(line,w,offset,.11+.008*layer,pavement[ink]);
-  const corner=([x,z])=>[x,.102,z];
   circleApproaches(roads,(a,b,c,d)=>quad(corner(a),corner(b),corner(c),corner(d),pavement.street),stroke);
   for(const road of roads) {
     const [,y,color]=routes[road.kind];

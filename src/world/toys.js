@@ -304,13 +304,13 @@ function createLorePlaqueTexture(unlocked = false) {
   return tex;
 }
 
-const _shieldsWorld = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-const _deathStarWorld = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
-const _siloWorld = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-const _cowsWorld = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
-const _fenceWorld = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
-const _depotWorld = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
-const _crazyWorld = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
+const shieldsWorld = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
+const deathStarWorld = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
+const siloWorld = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
+const cowsWorld = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
+const fenceWorld = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+const depotWorld = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
+const crazyWorld = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
 
 // ===========================================================================
 // STATIC DEFINITIONS: 12 STUNT RAMPS, 10 TURBO BOOST STRIPS & 10 LORE PLAQUES
@@ -345,15 +345,15 @@ export const BOOST_PAD_SPECS = [
 
 export const LORE_PLAQUE_SPECS = [
   { id: 'LORE_GUNROCK', title: 'Gunrock the Mustang', x: -10, z: 10 },
-  { id: 'LORE_EGGHEADS', title: 'Shields Egghead Sculptures', x: _shieldsWorld.x + 18, z: _shieldsWorld.z - 6 },
-  { id: 'LORE_DEATH_STAR', title: 'The Death Star Architect Myth', x: _deathStarWorld.x, z: _deathStarWorld.z },
+  { id: 'LORE_EGGHEADS', title: 'Shields Egghead Sculptures', x: shieldsWorld.x + 18, z: shieldsWorld.z - 6 },
+  { id: 'LORE_DEATH_STAR', title: 'The Death Star Architect Myth', x: deathStarWorld.x, z: deathStarWorld.z },
   { id: 'LORE_CHEETO', title: 'Cheeto the Physics Cat', x: -52, z: 145 },
   { id: 'LORE_BIKE_CIRCLE', title: 'Silo Bike Circle Survival Rules', x: -245, z: 315 },
-  { id: 'LORE_SPEAKEASY', title: 'The Silo Sub-Basement Speakeasy', x: _siloWorld.x + 12, z: _siloWorld.z + 12 },
-  { id: 'LORE_COW_WIND', title: 'Tercero Cow Wind Forecast', x: _cowsWorld.x, z: _cowsWorld.z + 22 },
-  { id: 'LORE_TURKEY_WAR', title: 'The Great Davis Wild Turkey Turf War', x: _fenceWorld.x - 28, z: _fenceWorld.z - 22 },
-  { id: 'LORE_2AM_HEIST', title: 'The 2026 G Street 30-Second Heist', x: _crazyWorld.x - 14, z: _crazyWorld.z + 8 },
-  { id: 'LORE_UNITRANS', title: '1967 Vintage London Double-Deckers', x: _depotWorld.x - 26, z: _depotWorld.z + 16 },
+  { id: 'LORE_SPEAKEASY', title: 'The Silo Sub-Basement Speakeasy', x: siloWorld.x + 12, z: siloWorld.z + 12 },
+  { id: 'LORE_COW_WIND', title: 'Tercero Cow Wind Forecast', x: cowsWorld.x, z: cowsWorld.z + 22 },
+  { id: 'LORE_TURKEY_WAR', title: 'The Great Davis Wild Turkey Turf War', x: fenceWorld.x - 28, z: fenceWorld.z - 22 },
+  { id: 'LORE_2AM_HEIST', title: 'The 2026 G Street 30-Second Heist', x: crazyWorld.x - 14, z: crazyWorld.z + 8 },
+  { id: 'LORE_UNITRANS', title: '1967 Vintage London Double-Deckers', x: depotWorld.x - 26, z: depotWorld.z + 16 },
 ];
 
 // 28 ground-trail coins + 32 midair ramp-arc coins (8 ramps x 4) = 60 Golden Aggie Tokens
@@ -402,8 +402,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   // A. STUNT RAMPS & MEGA JUMP PADS (12 ramps, 3 InstancedMeshes)
   // =========================================================================
-  const ramps = RAMP_SPECS.map((spec) => ({
-    ...spec,
+  const ramps = RAMP_SPECS.map((spec) => Object.assign({}, spec, {
     groundY: safeGroundY(terrain, spec.x, spec.z),
     cooldown: 0,
   }));
@@ -488,8 +487,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   // B. UC DAVIS TURBO BIKE-LANE BOOST STRIPS (10 glowing chevron pads, 2 InstancedMeshes)
   // =========================================================================
-  const boostPads = BOOST_PAD_SPECS.map((spec) => ({
-    ...spec,
+  const boostPads = BOOST_PAD_SPECS.map((spec) => Object.assign({}, spec, {
     groundY: safeGroundY(terrain, spec.x, spec.z),
     cooldown: 0,
   }));
@@ -716,11 +714,10 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
 
   const hideZones = Object.values(CAMPUS_LANDMARKS)
     .filter((l) => 'clearsHeat' in l && l.clearsHeat)
-    .map((l) => ({
+    .map((l) => Object.assign({
       id: l.id,
       name: l.name,
-      ...latLonToWorld(l.lat, l.lon),
-    }));
+    }, latLonToWorld(l.lat, l.lon)));
 
   const BEAM_HEIGHT = 130;
   const beamGeo = trackGeo(new THREE.CylinderGeometry(2.2, 2.2, BEAM_HEIGHT, 14, 1, true));

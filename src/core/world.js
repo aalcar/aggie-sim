@@ -23,6 +23,19 @@ import { createWorldInteract } from '../player/world_interact.js';
 
 const STATIC_COL_CELL = 32;
 
+function pushRingPrism(out, ring, y0, y1) {
+  const n = ring.length;
+  if (n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i];
+    const [x1, z1] = ring[(i + 1) % n];
+    // Bottom edge, top edge, vertical corner post
+    out.push(x0, y0, z0, x1, y0, z1);
+    out.push(x0, y1, z0, x1, y1, z1);
+    out.push(x0, y0, z0, x0, y1, z0);
+  }
+}
+
 /**
  * Spatial hash key for 32m static collider grid cells.
  * @param {number} gx
@@ -119,7 +132,7 @@ export async function createWorld({
   const buildingColliders = buildings.colliders || [];
   /** @type {Map<number, any[]>} */
   const staticColGrid = new Map();
-  let staticQueryStamp = 0;
+  const seenStaticCols = new Set();
   indexStaticColliders(staticColGrid, landmarkColliders);
   indexStaticColliders(staticColGrid, buildingColliders);
 
@@ -141,15 +154,15 @@ export async function createWorld({
     const gx1 = Math.floor(maxX / STATIC_COL_CELL);
     const gz0 = Math.floor(minZ / STATIC_COL_CELL);
     const gz1 = Math.floor(maxZ / STATIC_COL_CELL);
-    const stamp = ++staticQueryStamp;
+    seenStaticCols.clear();
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const cell = staticColGrid.get(staticCellKey(gx, gz));
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
           const c = cell[i];
-          if (c._wStamp === stamp) continue;
-          c._wStamp = stamp;
+          if (seenStaticCols.has(c)) continue;
+          seenStaticCols.add(c);
           if (c.minX <= maxX && c.maxX >= minX && c.minZ <= maxZ && c.maxZ >= minZ) {
             chunkCols.push(c);
           }
@@ -205,19 +218,6 @@ export async function createWorld({
     const cols = getColliders(px, pz, 95);
     const bldgVerts = [];
     const lmVerts = [];
-
-    const pushRingPrism = (out, ring, y0, y1) => {
-      const n = ring.length;
-      if (n < 3) return;
-      for (let i = 0; i < n; i++) {
-        const [x0, z0] = ring[i];
-        const [x1, z1] = ring[(i + 1) % n];
-        // Bottom edge, top edge, vertical corner post
-        out.push(x0, y0, z0, x1, y0, z1);
-        out.push(x0, y1, z0, x1, y1, z1);
-        out.push(x0, y0, z0, x0, y1, z0);
-      }
-    };
 
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];

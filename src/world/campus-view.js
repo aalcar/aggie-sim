@@ -82,11 +82,11 @@ try {
   const pizzaEye=storeWorldPoint('WOODCHUCKS_PIZZA',-9,2);
   const diningTarget=storeWorldPoint('WOODCHUCKS_PIZZA',2.8,-2);
   const diningEye=storeWorldPoint('WOODCHUCKS_PIZZA',-0.8,1.2);
-  $('#plaza').onclick=()=>downtown('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]);
-  $('#pizza').onclick=()=>downtown("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]);
-  $('#dining').onclick=()=>downtown('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]);
-  $('#depot').onclick=()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]);
-  $('#rail').onclick=()=>{
+  $('#plaza').addEventListener('click', ()=>downtown('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]));
+  $('#pizza').addEventListener('click', ()=>downtown("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]));
+  $('#dining').addEventListener('click', ()=>downtown('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]));
+  $('#depot').addEventListener('click', ()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]));
+  $('#rail').addEventListener('click', ()=>{
     const start=performance.now();
     const departure=rideFrame(0,0);
     const first=railCamera(departure.x,departure.z);
@@ -109,12 +109,12 @@ try {
       }
     }
     animation=requestAnimationFrame(tick);
-  };
-  $('#mu').onclick=()=>show('Memorial Union',[-8,8,-42],[4,14,18]);
-  $('#lounge').onclick=()=>show('Memorial Union · Lounge',[-6,3,-52],[2,4,-36]);
-  $('#coffee').onclick=()=>show('ASUCD Coffee House',[-36,3,-24],[-16,5,-10]);
-  $('#library').onclick=()=>show('Shields Library',[30,8,226],[16,14,174]);
-  $('#reading').onclick=()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]);
+  });
+  $('#mu').addEventListener('click', ()=>show('Memorial Union',[-8,8,-42],[4,14,18]));
+  $('#lounge').addEventListener('click', ()=>show('Memorial Union · Lounge',[-6,3,-52],[2,4,-36]));
+  $('#coffee').addEventListener('click', ()=>show('ASUCD Coffee House',[-36,3,-24],[-16,5,-10]));
+  $('#library').addEventListener('click', ()=>show('Shields Library',[30,8,226],[16,14,174]));
+  $('#reading').addEventListener('click', ()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]));
   resize();
   $('#depot').click();
   const records=await loadCampus();
@@ -133,19 +133,19 @@ try {
     const label=name+' · '+b.id;
     if(!options.has(label)) options.set(label,b);
   }
-  for(const name of [...options.keys()].sort()) $('#places').append(new Option(name,name));
-  $('form').onsubmit=e=>{
+  for(const name of [...options.keys()].toSorted()) $('#places').append(new Option(name,name));
+  $('form').addEventListener('submit', e=>{
     e.preventDefault();
     const q=$('input').value.trim().toLowerCase();
     const match=[...options].find(([key])=>key.toLowerCase().startsWith(q));
     if(!match){$('output').textContent='No matching campus name';return;}
     const [label,b]=match;
-    const {x,z,left,right,top,bottom}=bounds(b);
+    const {x:bx,z:bz,left,right,top,bottom}=bounds(b);
     const distance=Math.max(right-left,bottom-top,b.height,18);
-    manager.update(x,z);
+    manager.update(bx,bz);
     const source=(b.photo?'Photo-guided palette':'Estimated palette')+' · '+(b.measured?'GIS height':'Estimated height');
-    show(label+' · '+source,[x,b.height*.4,z],[x+distance*.68,b.height+distance*.55,z+distance],false);
-  };
+    show(label+' · '+source,[bx,b.height*.4,bz],[bx+distance*.68,b.height+distance*.55,bz+distance],false);
+  });
 } catch(error) {
   $('output').textContent=error instanceof Error ? error.message : String(error);
   console.error(error);

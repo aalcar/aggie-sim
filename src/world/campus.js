@@ -316,13 +316,13 @@ function toPolyRecord(b, box) {
   };
 }
 
+function gridCellKey(gx, gz) {
+  return `${gx},${gz}`;
+}
+
 function createSpatialGrid(cellSize = 64) {
   /** @type {Map<string, Array<any>>} */
   const cells = new Map();
-
-  function key(gx, gz) {
-    return `${gx},${gz}`;
-  }
 
   function insert(rec) {
     const x0 = Math.floor(rec.minX / cellSize);
@@ -331,7 +331,7 @@ function createSpatialGrid(cellSize = 64) {
     const z1 = Math.floor(rec.maxZ / cellSize);
     for (let gx = x0; gx <= x1; gx++) {
       for (let gz = z0; gz <= z1; gz++) {
-        const k = key(gx, gz);
+        const k = gridCellKey(gx, gz);
         let arr = cells.get(k);
         if (!arr) {
           arr = [];
@@ -350,7 +350,7 @@ function createSpatialGrid(cellSize = 64) {
     const seen = new Set();
     for (let gx = x0; gx <= x1; gx++) {
       for (let gz = z0; gz <= z1; gz++) {
-        const arr = cells.get(key(gx, gz));
+        const arr = cells.get(gridCellKey(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
           const other = arr[i];
@@ -371,7 +371,7 @@ function createSpatialGrid(cellSize = 64) {
     const z1 = Math.floor((pz + margin) / cellSize);
     for (let gx = x0; gx <= x1; gx++) {
       for (let gz = z0; gz <= z1; gz++) {
-        const arr = cells.get(key(gx, gz));
+        const arr = cells.get(gridCellKey(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
           const rec = arr[i];
@@ -476,7 +476,7 @@ export function campusChunks(records, base = null) {
   }
 
   // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero polygon overlaps
-  const orderedRecords = [...records].sort(
+  const orderedRecords = records.toSorted(
     (a, b) =>
       (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
       (b.name ? 1 : 0) - (a.name ? 1 : 0) ||

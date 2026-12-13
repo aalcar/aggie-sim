@@ -17,7 +17,7 @@ const library=raw.buildings.find(b=>b[1]==='Shields Library');
 assert(library);
 const solid=map.buildings.find(b=>b[0]>1);
 assert(blocked(...solid[2][0]));
-const targets=[...SPOTS,...Object.values(CAMPUS_LANDMARKS).map(l=>({id:l.id,...latLonToWorld(l.lat,l.lon)}))];
+const targets=[...SPOTS,...Object.values(CAMPUS_LANDMARKS).map((l)=>Object.assign({id:l.id},latLonToWorld(l.lat,l.lon)))];
 for (const {id,x,z} of targets) assert(!blocked(x,z),id);
 console.log(targets.length,'clear interaction and landmark centers');
 console.log('Play mode floor slabs',map.buildings.filter(b=>b[0]===.135).map(b=>b[1]||'unnamed'));

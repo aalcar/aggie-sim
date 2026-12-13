@@ -13,6 +13,11 @@ const MIN_CAM_PITCH = 0.08;
 const MAX_CAM_PITCH = 1.18;
 
 const QUALITY_STORAGE_KEY = 'aggie_quality_tier';
+const getNativeDpr = () => (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+function onContextMenu(e) {
+  // Prevent context menu on canvas so right-drag orbiting is seamless
+  e.preventDefault();
+}
 
 /**
  * Graphics quality presets balancing sharpness, shadow cost, and world detail distance.
@@ -133,7 +138,6 @@ export function createEngine({ container = null, lighting = null, terrain = null
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = activePreset.shadows;
 
-  const getNativeDpr = () => (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
   let maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
   let currentDpr = maxDpr;
   let forceShadowUpdate = true;
@@ -292,11 +296,6 @@ export function createEngine({ container = null, lighting = null, terrain = null
     e.preventDefault();
     const step = Math.sign(e.deltaY) * Math.min(2.2, Math.abs(e.deltaY) * 0.012);
     baseDistance = THREE.MathUtils.clamp(baseDistance + step, MIN_CAM_DIST, MAX_CAM_DIST);
-  }
-
-  function onContextMenu(e) {
-    // Prevent context menu on canvas so right-drag orbiting is seamless
-    e.preventDefault();
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);

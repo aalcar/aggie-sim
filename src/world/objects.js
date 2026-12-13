@@ -197,7 +197,7 @@ export function objects(scene) {
     player.position.set(s.x,s.y,s.z);
     player.rotation.y=s.yaw;
     wheels.visible=s.isBiking;
-    pack.visible=!!s.carryingRegisterId;
+    pack.visible=Boolean(s.carryingRegisterId);
     body.position.y=s.isBiking ? .34 : 0;
     legs.forEach((leg,i)=>leg.rotation.x=(i?1:-1)*(s.moving ? Math.sin(now*.012)*.54 : 0));
     for (const g of cows.values()) {

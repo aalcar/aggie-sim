@@ -17,49 +17,50 @@ import {
 import { STOPS } from '../world/rail.js';
 
 const isTypingTarget = (el) =>
-  !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+  Boolean(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
 const isEggheadZone = (z) =>
   Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
 
 const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 
+const atLandmark = (loc) => latLonToWorld(loc.lat, loc.lon);
+
 function buildDiscoveryZones() {
-  const at = (loc) => latLonToWorld(loc.lat, loc.lon);
   return [
     {
       id: 'DEATH_STAR',
-      ...at(CAMPUS_LANDMARKS.DEATH_STAR),
+      ...atLandmark(CAMPUS_LANDMARKS.DEATH_STAR),
       radius: 48,
       toast: 'Discovered: Social Sciences and Humanities (The Death Star) — duck into the concrete maze to lose heat!',
     },
     {
       id: 'SILO_CASINO',
-      ...at(CAMPUS_LANDMARKS.SILO_CASINO),
+      ...atLandmark(CAMPUS_LANDMARKS.SILO_CASINO),
       radius: 42,
       toast: 'Discovered: The Silo & Sub-Basement Speakeasy — spin the slots downstairs!',
     },
     {
       id: 'DOWNTOWN_G_ST',
-      ...at(PARODY_TARGETS.CRAZY_DEEDS),
+      ...atLandmark(PARODY_TARGETS.CRAZY_DEEDS),
       radius: 55,
       toast: 'Discovered: Downtown G Street — prime 2:00 AM register-heist strip!',
     },
     {
       id: 'ARBORETUM_FENCE',
-      ...at(CAMPUS_LANDMARKS.ARBORETUM_FENCE),
+      ...atLandmark(CAMPUS_LANDMARKS.ARBORETUM_FENCE),
       radius: 36,
       toast: 'Discovered: Arboretum Culvert — crack stolen registers & hide from PD here!',
     },
     {
       id: 'TERCERO_COWS',
-      ...at(CAMPUS_LANDMARKS.TERCERO_COWS),
+      ...atLandmark(CAMPUS_LANDMARKS.TERCERO_COWS),
       radius: 48,
       toast: 'Discovered: Tercero Dairy Cows — hold E near a cow to tip it for cash & a methane boost!',
     },
     {
       id: 'AMTRAK_DEPOT',
-      ...at(CAMPUS_LANDMARKS.AMTRAK_DEPOT),
+      ...atLandmark(CAMPUS_LANDMARKS.AMTRAK_DEPOT),
       radius: 42,
       toast: 'Discovered: Davis Train Depot — chop stolen bikes & shake pursuers!',
     },
@@ -204,10 +205,16 @@ export function createWorldInteract({
     if(stop) consider({action:'BUS',stop,targetId:'WORLD:BUS:'+stop.id,
       label:'E · Unitrans · '+stop.departures.map(d=>d.route.line).join(' / ')},
       Math.hypot(px-stop.x,pz-stop.z));
-    STOPS.forEach((stop,from)=>{
-      const distance=Math.hypot(px-stop.x,pz-stop.z);
-      if(distance<=5) consider({action:'TRAIN',from,targetId:'WORLD:TRAIN:'+from,
-        label:'Press E · Amtrak to '+STOPS[1-from].name},distance);
+    STOPS.forEach((railStop, from) => {
+      const distance = Math.hypot(px - railStop.x, pz - railStop.z);
+      if (distance <= 5) {
+        consider({
+          action: 'TRAIN',
+          from,
+          targetId: 'WORLD:TRAIN:' + from,
+          label: 'Press E · Amtrak to ' + STOPS[1 - from].name,
+        }, distance);
+      }
     });
 
     // 1. Landmarks interactiveZones (Silo Speakeasy Slots)
@@ -520,10 +527,10 @@ export function createWorldInteract({
       player?.applyMethaneBoost?.();
     }),
     bus.on('ui:modalOpen', (d) => {
-      modalOpen = !!d?.open;
+      modalOpen = Boolean(d?.open);
     }),
     bus.on('ads:showing', (d) => {
-      adShowing = !!d?.showing;
+      adShowing = Boolean(d?.showing);
     }),
     bus.on('time:tick', (d) => {
       if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;

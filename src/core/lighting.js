@@ -10,10 +10,9 @@ const HOURS_PER_DAY = 24;
 const TICK_EMIT_INTERVAL = 0.2; // ~5 Hz
 
 // Sort keyframes by hour ascending for cyclic wrap interpolation (2.0, 12.0, 17.5, 20.0)
-const SORTED_KEYFRAMES = [...STYLE_GUIDE.lightingKeyframes]
-  .sort((a, b) => a.hour - b.hour)
-  .map((kf) => ({
-    ...kf,
+const SORTED_KEYFRAMES = STYLE_GUIDE.lightingKeyframes
+  .toSorted((a, b) => a.hour - b.hour)
+  .map((kf) => Object.assign({}, kf, {
     skyColor: new THREE.Color(kf.skyHex),
     fogColor: new THREE.Color(kf.fogHex),
     sunColor: new THREE.Color(kf.sunHex),
@@ -30,6 +29,37 @@ const FOG_DENSITY_BY_NAME = {
 function wrapHour(h) {
   const r = h % HOURS_PER_DAY;
   return r < 0 ? r + HOURS_PER_DAY : r;
+}
+
+function computeRobberyWindow(h) {
+  const start = CLOCK_CONFIG.robberyStartHour;
+  const end = CLOCK_CONFIG.robberyEndHour;
+  if (start <= end) {
+    return h >= start && h < end;
+  }
+  return h >= start || h < end;
+}
+
+function computeCelestialDir(h, outVec) {
+  // Daytime sun arc: rises East (+X) around 6:00, zenith at 12:30 (slightly South +Z for Davis 38.5N), sets West (-X) around 19:30
+  // Nighttime moon arc: gentle high arc so 2 AM still has directional rim shading & soft moonlight shadows
+  const isDay = h >= 5.75 && h <= 19.75;
+  if (isDay) {
+    const p = (h - 5.75) / (19.75 - 5.75); // 0..1
+    const elev = Math.max(0.11, Math.sin(p * Math.PI) * 1.18);
+    const az = (0.5 - p) * Math.PI * 0.92; // +East to -West
+    const cosE = Math.cos(elev);
+    outVec.set(Math.sin(az) * cosE, Math.sin(elev), Math.cos(az) * cosE * 0.45 + 0.25).normalize();
+  } else {
+    // Nighttime moon arc from 19:75 -> 24 -> 5.75 (10 hours)
+    const nightElapsed = h > 19.75 ? (h - 19.75) : (HOURS_PER_DAY - 19.75 + h);
+    const p = nightElapsed / 10.0;
+    const elev = Math.max(0.24, Math.sin(p * Math.PI) * 0.85);
+    const az = (0.5 - p) * Math.PI * 0.75;
+    const cosE = Math.cos(elev);
+    outVec.set(-Math.sin(az) * cosE, Math.sin(elev), -Math.cos(az) * cosE * 0.35 - 0.2).normalize();
+  }
+  return outVec;
 }
 
 function smoothstep01(t) {
@@ -252,15 +282,6 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     sunIntensity: 1.45,
   };
 
-  function computeRobberyWindow(h) {
-    const start = CLOCK_CONFIG.robberyStartHour;
-    const end = CLOCK_CONFIG.robberyEndHour;
-    if (start <= end) {
-      return h >= start && h < end;
-    }
-    return h >= start || h < end;
-  }
-
   function evaluateKeyframes(h) {
     const kfs = SORTED_KEYFRAMES;
     const n = kfs.length;
@@ -319,28 +340,6 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
       isRobberyWindow,
       lightingPhase,
     };
-  }
-
-  function computeCelestialDir(h, outVec) {
-    // Daytime sun arc: rises East (+X) around 6:00, zenith at 12:30 (slightly South +Z for Davis 38.5N), sets West (-X) around 19:30
-    // Nighttime moon arc: gentle high arc so 2 AM still has directional rim shading & soft moonlight shadows
-    const isDay = h >= 5.75 && h <= 19.75;
-    if (isDay) {
-      const p = (h - 5.75) / (19.75 - 5.75); // 0..1
-      const elev = Math.max(0.11, Math.sin(p * Math.PI) * 1.18);
-      const az = (0.5 - p) * Math.PI * 0.92; // +East to -West
-      const cosE = Math.cos(elev);
-      outVec.set(Math.sin(az) * cosE, Math.sin(elev), Math.cos(az) * cosE * 0.45 + 0.25).normalize();
-    } else {
-      // Nighttime moon arc from 19:75 -> 24 -> 5.75 (10 hours)
-      const nightElapsed = h > 19.75 ? (h - 19.75) : (HOURS_PER_DAY - 19.75 + h);
-      const p = nightElapsed / 10.0;
-      const elev = Math.max(0.24, Math.sin(p * Math.PI) * 0.85);
-      const az = (0.5 - p) * Math.PI * 0.75;
-      const cosE = Math.cos(elev);
-      outVec.set(-Math.sin(az) * cosE, Math.sin(elev), -Math.cos(az) * cosE * 0.35 - 0.2).normalize();
-    }
-    return outVec;
   }
 
   let lastAppliedWin = NaN;

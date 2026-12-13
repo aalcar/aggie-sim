@@ -593,10 +593,10 @@ export async function createUnitrans(scene,terrain,bus=DavisBus,lighting=null) {
     const headsign=network.routes.find(r=>r.line===line)?.name || line;
     const model=buildDoubleDeckerBus({line,headsign});
     root.add(model.group);
-    return {...model,id:'unitrans-'+line,line,headsign,runs,index:0,time:-(i%6)*3+i%3,
+    return Object.assign({}, model, {id:'unitrans-'+line,line,headsign,runs,index:0,time:-(i%6)*3+i%3,
       x:0,y:0,z:0,vx:0,vz:0,yaw:0,speed:0,prevSpeed:0,prevYaw:0,stopped:true,wasStopped:true,
       hadMoved:false,honkCooldown:0,passbyCooldown:0,prevDist:Infinity,wheelSpin:0,
-      kneelT:0,doorOpen:0,roll:0,pitch:0,steerAngle:0};
+      kneelT:0,doorOpen:0,roll:0,pitch:0,steerAngle:0});
   });
   /** @type {typeof fleet} */
   const buses=[];
@@ -837,6 +837,8 @@ export async function createUnitrans(scene,terrain,bus=DavisBus,lighting=null) {
   }};
 }
 
+const projectPlannerPoint = ([x, z]) => [350 + x * .17, 158 + z * .165];
+
 // The stop's departure board doubles as a route finder away from a platform.
 function createPlanner(network,bus) {
   const panel=document.createElement('dialog');
@@ -853,14 +855,14 @@ function createPlanner(network,bus) {
     const el=add('button',text);
     el.type='button';
     el.style.cssText='display:block;width:100%;margin:7px 0;padding:12px;border:0;border-radius:10px;text-align:left;font:600 15px system-ui;cursor:pointer;color:white;background:'+accent;
-    el.onclick=action;
+    el.addEventListener('click', action);
   }
   function close() {
     panel.close();
     bus.emit('ui:modalOpen',{open:false});
   }
-  panel.oncancel=e=>{e.preventDefault();close();};
-  panel.onkeydown=e=>e.stopPropagation();
+  panel.addEventListener('cancel', e=>{e.preventDefault();close();});
+  panel.addEventListener('keydown', e=>e.stopPropagation());
   function pin(stop) {
     close();
     bus.emit('gps:pin',{id:'unitrans-'+stop.id,name:stop.name,x:stop.x,z:stop.z});
@@ -889,7 +891,7 @@ function createPlanner(network,bus) {
       const {route,i}=choices[select.selectedIndex];
       const ctx=map.getContext('2d');
       ctx.clearRect(0,0,700,350);
-      const project=([x,z])=>[350+x*.17,158+z*.165];
+      const project=projectPlannerPoint;
       for(const r of [...network.routes,route]) {
         ctx.beginPath();
         for(const pt of r.points)ctx.lineTo(...project(pt));
@@ -905,15 +907,15 @@ function createPlanner(network,bus) {
         const el=document.createElement('button');
         el.textContent=ride?'Ride · '+s.name+' · '+Math.ceil(ride.duration)+'s':'Pin · '+s.name;
         el.style.cssText='width:100%;text-align:left;background:#203749;color:white;padding:12px;margin:5px 0;border:0;border-radius:6px;font:600 14px system-ui;cursor:pointer;border-left:5px solid '+route.color;
-        el.onclick=()=>{
+        el.addEventListener('click', ()=>{
           if(!ride) return pin(s);
           close();
           bus.emit('unitrans:board',ride);
-        };
+        });
         results.append(el);
       }
     }
-    select.onchange=draw;
+    select.addEventListener('change', draw);
     draw();
     add('small','On-demand rides · Mapped sections only · Unitrans GTFS');
     button('Close',close);

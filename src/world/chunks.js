@@ -485,6 +485,8 @@ function facadeBeam(buf,x,z,nx,nz,width,height,depth,y,out,color) {
   }
 }
 
+const canopyWave = (t) => 1.35 + 0.85 * Math.sin(t * Math.PI * 2);
+
 // A light steel lattice over the museum. Each strip has a different elevation
 // and slope, approximating the changing pitch of the Grand Canopy.
 function museumCanopy(buf,bounds,y,footprint) {
@@ -492,7 +494,6 @@ function museumCanopy(buf,bounds,y,footprint) {
   const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
   const w=maxX-minX+5,d=maxZ-minZ+4;
   const white=new THREE.Color(0xeeeae0);
-  const wave=t=>1.35+.85*Math.sin(t*Math.PI*2);
   // Only place posts over the roof slab, leaving the adjacent paths clear.
   for(let i=1;i<12;i+=2) for(let j=-4;j<=4;j++) {
     const px=x+(i/12-.5)*w, pz=z+j*d*.1;
@@ -501,15 +502,15 @@ function museumCanopy(buf,bounds,y,footprint) {
       const [bx,bz]=footprint[(k+1)%footprint.length];
       if((az>pz)!==(bz>pz) && px<ax+(bx-ax)*(pz-az)/(bz-az)) inside=!inside;
     });
-    const rise=wave(i/12);
+    const rise=canopyWave(i/12);
     if(inside) appendBox(buf,px,y+rise/2,pz,.23,rise,.23,white);
   }
   for(let i=0;i<=72;i++) {
     const t=i/72;
-    appendBox(buf,x+(t-.5)*w,y+wave(t),z,.38,.36,d*(.91+.09*Math.sin(4*t)),white);
+    appendBox(buf,x+(t-.5)*w,y+canopyWave(t),z,.38,.36,d*(.91+.09*Math.sin(4*t)),white);
   }
   for(let j=-4;j<=4;j++) for(let i=0;i<12;i++) {
-    const a=wave(i/12), b=wave((i+1)/12);
+    const a=canopyWave(i/12), b=canopyWave((i+1)/12);
     const start=buf.pos.length;
     appendBox(buf,0,0,z+j*d*.1,Math.hypot(w/12,b-a)+.02,.45,.24,white);
     const angle=Math.atan2(b-a,w/12), c=Math.cos(angle),s=Math.sin(angle);
@@ -806,6 +807,10 @@ function appendRooftopClutter(buf, bldg, yTop, wallCol, trimCol, isSproul) {
   }
 }
 
+const asContour = (ring) => ring.map(([x, z]) => new THREE.Vector2(x, z));
+const hipMid = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const hipLen = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
 /** Extrude one building into main building builder + optional window strip builder + silhouette builder */
 function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet) {
   const pts = bldg.footprint;
@@ -988,7 +993,6 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
 
   // 2. Triangulate flat roof cap (handles both convex and concave OSM polygons)
-  const asContour=ring=>ring.map(([x,z])=>new THREE.Vector2(x,z));
   const outer=asContour(pts), inner=bldg.holes.map(asContour);
   for(const ring of bldg.holes) ring.forEach(([x,z],i)=>{
     const [u,v]=ring[(i+1)%ring.length], len=Math.hypot(u-x,v-z);
@@ -1023,12 +1027,10 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
   // A low hipped roof over rectangular sheds and halls from the photo survey.
   if (bldg.pitched && n===4 && !inner.length) {
-    const mid=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-    const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-    const [a,b,c,d]=length(pts[0],pts[1])>length(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
-    const left=mid(a,d,.5),right=mid(b,c,.5);
-    const peak=Math.min(3,length(a,d)*.22);
-    const e=mid(left,right,.15),f=mid(left,right,.85);
+    const [a,b,c,d]=hipLen(pts[0],pts[1])>hipLen(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
+    const left=hipMid(a,d,.5),right=hipMid(b,c,.5);
+    const peak=Math.min(3,hipLen(a,d)*.22);
+    const e=hipMid(left,right,.15),f=hipMid(left,right,.85);
     for(const face of [[a,e,b],[b,e,f],[b,f,c],[c,f,d],[d,f,e],[d,e,a]]) {
       const v=face.map(p=>new THREE.Vector3(p[0],yTop+(p===e||p===f?peak:0),p[1]));
       const normal=new THREE.Triangle(...v).getNormal(new THREE.Vector3());
@@ -1171,6 +1173,13 @@ function createFallbackCorridorData() {
   return { chunkSizeMeters: CHUNK_SIZE, chunks, roads, roundabouts };
 }
 
+function overlapsAnyRamp(box) {
+  for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
+    if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
+  }
+  return false;
+}
+
 export function createChunkManager(scene, terrain, lighting) {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'DavisWorldChunks';
@@ -1257,7 +1266,7 @@ export function createChunkManager(scene, terrain, lighting) {
   let qualityTier = 'medium';
   /** @type {Map<number, any[]>} */
   const colliderGrid = new Map();
-  let colliderQueryStamp = 0;
+  const seenChunkCols = new Set();
   let roadSegments = [];
   let facesStreet=streetFronts([]);
   let usingFallbackData = false;
@@ -1272,13 +1281,6 @@ export function createChunkManager(scene, terrain, lighting) {
   let totalTrees = 0;
 
   const getGround = (x, z) => (terrain && typeof terrain.getGroundHeight === 'function' ? terrain.getGroundHeight(x, z) : 0);
-
-  function overlapsAnyRamp(box) {
-    for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
-      if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
-    }
-    return false;
-  }
 
   function overlapsAnyRoadCenterline(box) {
     for (let i = 0; i < roadSegments.length; i++) {
@@ -2169,15 +2171,15 @@ export function createChunkManager(scene, terrain, lighting) {
 
     const target = out || [];
     target.length = 0;
-    const stamp = ++colliderQueryStamp;
+    seenChunkCols.clear();
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const cell = colliderGrid.get(colCellKey(gx, gz));
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
           const c = cell[i];
-          if (c._cStamp === stamp) continue;
-          c._cStamp = stamp;
+          if (seenChunkCols.has(c)) continue;
+          seenChunkCols.add(c);
           if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) {
             target.push(c);
           }

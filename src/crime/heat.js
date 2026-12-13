@@ -80,7 +80,7 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
     while (cops.length < t.count) cops.push(spawn(t.unit, p));
     if (t.chopper && !chopper) chopper = { ...spawn('CHOPPER', p), id: 'chopper' };
 
-    const hidden = !!inHideZone(p.x, p.z);
+    const hidden = Boolean(inHideZone(p.x, p.z));
     let allFar = true;
     for (const c of cops) {
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
@@ -113,7 +113,7 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
   return {
     get stars() { return stars; },
     get cops() { return cops; },
-    get hidden() { const p = getPlayer(); return !!inHideZone(p.x, p.z); },
+    get hidden() { const p = getPlayer(); return Boolean(inHideZone(p.x, p.z)); },
     add(n) { setStars(stars + n); },
     atLeast(n) { if (stars < n) setStars(n); },
     /** Directly sets 0..5 heat stars and unfreezes pursuit (used by admin commands). */

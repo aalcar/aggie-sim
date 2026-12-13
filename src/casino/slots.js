@@ -41,7 +41,7 @@ export function evaluate(cabinetId, stops) {
   if (cabinetId === 'CRAZY_HOT_777') {
     const counts = {};
     for (const s of stops) counts[s] = (counts[s] || 0) + 1;
-    const [top, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+    const [top, n] = Object.entries(counts).toSorted((a, b) => b[1] - a[1])[0];
     if (n === 3) return { multiplier: cab.payoutMultipliers[top], isBonusRound: top === cab.bonusTriggerSymbol, isJackpot: false };
     if (n === 2) return { multiplier: top === 'AGGIE_777' ? CRAZY_RULES.PAIR_777_MULT : CRAZY_RULES.PAIR_MULT, isBonusRound: false, isJackpot: false };
     return { multiplier: 0, isBonusRound: false, isJackpot: false };
