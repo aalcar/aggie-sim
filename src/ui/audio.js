@@ -424,6 +424,50 @@ export function createAudio({ bus = DavisBus } = {}) {
       });
     },
 
+    comboChime(opts = {}) {
+      const mult = Math.max(1, Math.min(12, Math.round(Number(opts?.multiplier) || 1)));
+      const semi = PENTATONIC_SEMITONES[mult - 1];
+      const base = 440 * Math.pow(2, semi / 12);
+      tone({ type: 'triangle', freq: base, start: 0, duration: 0.14, gain: 0.15, attack: 0.002 });
+      tone({ type: 'sine', freq: base * 1.5, start: 0.04, duration: 0.18, gain: 0.11, attack: 0.003 });
+    },
+
+    comboBank(opts = {}) {
+      if (opts?.bailed) {
+        tone({ type: 'sawtooth', freq: 145, endFreq: 55, start: 0, duration: 0.3, gain: 0.2, attack: 0.005 });
+        noise({ start: 0, duration: 0.18, gain: 0.14, filterType: 'lowpass', freq: 650, q: 1.0 });
+        return;
+      }
+      const notes = [659.25, 830.61, 987.77, 1318.51];
+      notes.forEach((f, i) => {
+        tone({ type: 'sine', freq: f, start: i * 0.045, duration: 0.26, gain: 0.17, attack: 0.003 });
+      });
+    },
+
+    bossAwaken() {
+      // Deep ceramic/bronze midnight gong + ominous harmonic swell
+      tone({ type: 'sine', freq: 110, endFreq: 82, start: 0, duration: 1.4, gain: 0.34, attack: 0.01 });
+      tone({ type: 'sawtooth', freq: 220, endFreq: 196, start: 0.04, duration: 1.1, gain: 0.16, attack: 0.03 });
+      tone({ type: 'triangle', freq: 311.13, endFreq: 293.66, start: 0.12, duration: 0.95, gain: 0.14, attack: 0.02 });
+      noise({ start: 0, duration: 0.65, gain: 0.18, filterType: 'bandpass', freq: 420, endFreq: 180, q: 1.8 });
+    },
+
+    bossHit() {
+      // Ceramic fracture pop + high resonance ping
+      noise({ start: 0, duration: 0.11, gain: 0.22, filterType: 'bandpass', freq: 1800, endFreq: 680, q: 1.6 });
+      tone({ type: 'triangle', freq: 740, endFreq: 420, start: 0, duration: 0.14, gain: 0.18, attack: 0.002 });
+      tone({ type: 'sine', freq: 1480, endFreq: 1120, start: 0.03, duration: 0.18, gain: 0.11, attack: 0.002 });
+    },
+
+    bossDefeat() {
+      const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      fanfare.forEach((f, i) => {
+        const t = i * 0.08;
+        tone({ type: 'triangle', freq: f, start: t, duration: 0.55, gain: 0.2, attack: 0.005 });
+        tone({ type: 'sine', freq: f * 0.5, start: t, duration: 0.45, gain: 0.12, attack: 0.008 });
+      });
+    },
+
     turboWhoosh() {
       // Sub-bass jet thump + wide sweeping filtered white-noise whoosh
       tone({ type: 'sine', freq: 135, endFreq: 42, start: 0, duration: 0.26, gain: 0.34, attack: 0.005 });
@@ -819,6 +863,23 @@ export function createAudio({ bus = DavisBus } = {}) {
     }),
     bus.on('stunt:trick', () => {
       playDebounced('trickLand', 180);
+    }),
+    bus.on('stunt:combo', (d) => {
+      if (d?.active && (Number(d?.multiplier) || 1) >= 2) {
+        playDebounced('comboChime', 140, { multiplier: d.multiplier });
+      }
+    }),
+    bus.on('stunt:bank', (d) => {
+      playDebounced('comboBank', 180, { bailed: Boolean(d?.bailed) });
+    }),
+    bus.on('egghead:awaken', () => {
+      playDebounced('bossAwaken', 500);
+    }),
+    bus.on('egghead:hit', () => {
+      playDebounced('bossHit', 140);
+    }),
+    bus.on('egghead:defeated', () => {
+      playDebounced('bossDefeat', 600);
     }),
     bus.on('toy:pileup', () => {
       playDebounced('pileup', 220);

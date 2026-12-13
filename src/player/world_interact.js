@@ -7,6 +7,7 @@
  */
 import {
   DavisBus,
+  CLOCK_CONFIG,
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
   SLOT_CABINETS,
@@ -17,6 +18,11 @@ import { STOPS } from '../world/rail.js';
 
 const isTypingTarget = (el) =>
   !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+
+const isEggheadZone = (z) =>
+  Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
+
+const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 
 function buildDiscoveryZones() {
   const at = (loc) => latLonToWorld(loc.lat, loc.lon);
@@ -108,6 +114,8 @@ export function createWorldInteract({
   let crimePromptActive = false;
   let modalOpen = false;
   let adShowing = false;
+  let currentHour = CLOCK_CONFIG.startingHour;
+  let eggheadBossActive = false;
   /**
    * @typedef {{
    *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING',
@@ -298,6 +306,7 @@ export function createWorldInteract({
       for (let i = 0; i < buildingZones.length; i++) {
         const zone = buildingZones[i];
         if (!zone) continue;
+        if (isEggheadZone(zone) && eggheadBossActive) continue;
         if (Number.isFinite(zone.cooldownUntilMs) && now < zone.cooldownUntilMs) continue;
         const pos = getZonePos(zone);
         if (!pos) continue;
@@ -310,11 +319,15 @@ export function createWorldInteract({
         if (dist > radius) continue;
 
         const targetId = zone.targetId || `WORLD:BLDG:${zone.id ?? i}`;
+        let label = zone.label || `Press E · ${zone.title || zone.buildingName || 'Interact'}`;
+        if (isEggheadZone(zone) && is2amWitchingHour(currentHour)) {
+          label = 'Press E · 👁️ [2:00 AM SECRET] Awaken the Ancient Egghead';
+        }
         consider(
           {
             action: 'BUILDING',
             targetId,
-            label: zone.label || `Press E · ${zone.title || zone.buildingName || 'Interact'}`,
+            label,
             holdDurationMs: Number.isFinite(zone.holdDurationMs) ? zone.holdDurationMs : 0,
             zone,
           },
@@ -511,6 +524,12 @@ export function createWorldInteract({
     }),
     bus.on('ads:showing', (d) => {
       adShowing = !!d?.showing;
+    }),
+    bus.on('time:tick', (d) => {
+      if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;
+    }),
+    bus.on('egghead:bossState', (d) => {
+      eggheadBossActive = Boolean(d?.active);
     }),
   ];
 

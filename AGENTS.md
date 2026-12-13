@@ -69,6 +69,13 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `unitrans:airbrake` | world (unitrans) | `{ line, stopId, dist, gainScale }` — bus arriving and kneeling at a shelter within 70m |
 | `unitrans:depart` | world (unitrans) | `{ line, dist, gainScale }` — bus spooling up to leave a shelter within 70m |
 | `unitrans:passby` | world (unitrans) | `{ line, speed, dist, gainScale }` — moving double-decker passing within 18m |
+| `input:trick` | UI | `{ trick?: 'barspin'\|'tailwhip'\|'superman'\|'tabletop'\|'manual' }` — trigger freestyle trick |
+| `stunt:combo` | player | `{ active, points?, multiplier?, totalScore?, timerRatio?, chainText?, grade? }` — live trick combo meter |
+| `stunt:bank` | player | `{ totalPoints, basePoints?, multiplier?, cashReward?, xpReward?, bestTrick?, bailed? }` — combo banked or bailed |
+| `egghead:awaken` | world / admin | `{ x, z, zoneId?, buildingId?, forced? }` — summons secret 2:00 AM Arneson Egghead Colossus boss |
+| `egghead:bossState` | world (entities) | `{ active, hp?, maxHp?, name?, phase?, dizzy?, defeated? }` — updates Egghead boss fight HUD & altars |
+| `egghead:hit` | world (entities) | `{ hp, maxHp, damage, reason }` — boss took trick/orb/bell/spray damage |
+| `egghead:defeated` | world (entities) | `{ x, z, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

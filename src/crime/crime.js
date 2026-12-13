@@ -411,6 +411,28 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
         toast('Turbo Cargo E-Bike: 5 minutes of max speed!', 'good');
       }
     }),
+    bus.on('stunt:bank', (d) => {
+      if (!d || d.bailed) return;
+      const totalPts = Math.max(0, Math.round(Number(d.totalPoints) || 0));
+      const cash = Math.max(0, Math.round(Number(d.cashReward) || 0));
+      if (cash > 0) {
+        wallet.add(cash);
+        if (cash >= 25) toast(`+$${cash} Freestyle Combo Bonus (${totalPts.toLocaleString()} PTS)! 🚲✨`, 'good');
+      }
+      if (totalPts >= 2500) achieve('AGGIE_BMX_PRO', 'Shields X-Games Pro');
+      if (totalPts >= 6000) achieve('DAVIS_STUNT_LEGEND', 'Legend of the Main Quad');
+    }),
+    bus.on('egghead:defeated', (d) => {
+      const cash = Math.max(0, Math.round(Number(d?.rewardCash) || 2500));
+      const spins = Math.max(0, Math.round(Number(d?.rewardSpins) || 5));
+      if (cash > 0) wallet.add(cash);
+      if (spins > 0) wallet.addSpins(spins);
+      caffeine = Math.max(caffeine, 60);
+      nitro = Math.max(nitro, 60);
+      refreshSpeed();
+      achieve('SECRET_2AM_EGGHEAD', '4.0 at 2:00 AM (Defeated Egghead Boss)');
+      toast(`👁️🏆 DEFEATED ARNESON'S EGGHEAD COLOSSUS! +$${cash.toLocaleString()}, +${spins} Free Spins & 60s Overdrive!`, 'good');
+    }),
     bus.on('admin:command', (d) => {
       const cmd = String(d?.cmd || '').toLowerCase();
       const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];
