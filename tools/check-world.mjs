@@ -75,8 +75,10 @@ for (let i = 0; i < buildingBoxes.length; i++) {
 
 let totalTrees = 0;
 let treesInBuildings = 0;
+let treesOnRoads = 0;
 let totalLamps = 0;
 let lampsInBuildings = 0;
+const roadPolylines = raw.paths.filter(([k]) => k === 'road').map(([, line]) => line);
 for (const chunk of Object.values(merged.chunks)) {
   for (const t of chunk.trees ?? []) {
     totalTrees++;
@@ -89,6 +91,19 @@ for (const chunk of Object.values(merged.chunks)) {
       (rz) => tx >= rz.minX && tx <= rz.maxX && tz >= rz.minZ && tz <= rz.maxZ,
     );
     if (hitBldg || hitZone) treesInBuildings++;
+    const hitRoad = roadPolylines.some((line) => {
+      for (let i = 0; i < line.length - 1; i++) {
+        const [x0, z0] = line[i];
+        const [x1, z1] = line[i + 1];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const l2 = dx * dx + dz * dz || 1;
+        const u = Math.max(0, Math.min(1, ((tx - x0) * dx + (tz - z0) * dz) / l2));
+        if (Math.hypot(tx - (x0 + dx * u), tz - (z0 + dz * u)) < 4.0) return true;
+      }
+      return false;
+    });
+    if (hitRoad) treesOnRoads++;
   }
   const chunkLamps = [...(chunk.lamps ?? []), ...(chunk.streetlamps ?? [])];
   for (const l of chunkLamps) {
@@ -108,7 +123,8 @@ for (const chunk of Object.values(merged.chunks)) {
 assert.equal(buildingOverlaps, 0, `Expected 0 building-vs-building overlaps, found ${buildingOverlaps}`);
 assert.equal(reservedOverlaps, 0, `Expected 0 buildings overlapping RESERVED_ZONES, found ${reservedOverlaps}`);
 assert.equal(treesInBuildings, 0, `Expected 0 trees inside buildings/reserved zones, found ${treesInBuildings}`);
+assert.equal(treesOnRoads, 0, `Expected 0 trees on road asphalt, found ${treesOnRoads}`);
 assert.equal(lampsInBuildings, 0, `Expected 0 lamps inside buildings/reserved zones, found ${lampsInBuildings}`);
 console.log(
-  `Merged world audit OK: ${buildingBoxes.length} buildings (0 overlaps, 0 reserved collisions), ${totalTrees} trees (0 inside buildings), ${totalLamps} lamps (0 inside buildings)`,
+  `Merged world audit OK: ${buildingBoxes.length} buildings (0 overlaps, 0 reserved collisions), ${totalTrees} trees (0 inside buildings, 0 on roads), ${totalLamps} lamps (0 inside buildings)`,
 );

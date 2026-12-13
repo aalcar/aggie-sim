@@ -5,6 +5,7 @@
  *  - 12 Wild Davis Turkeys (strutting around Arboretum & Quad, briefly chasing nearby players)
  */
 import * as THREE from 'three';
+import { wallDistance } from './footprint.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
@@ -28,10 +29,85 @@ function seededRng(seed = 2026) {
   };
 }
 
-export function createAmbient(scene, terrain) {
+/**
+ * @param {any} scene
+ * @param {any} terrain
+ * @param {{ getColliders?: ((x: number, z: number, radius?: number) => any[]) | null }} [options]
+ */
+export function createAmbient(scene, terrain, { getColliders = null } = {}) {
   const root = new THREE.Group();
   root.name = 'AggieAmbientLife';
   scene.add(root);
+
+  /** Push an ambient entity (biker/turkey) outside any building polygon, AABB, or circle collider */
+  function resolveAmbientWalls(ent, radius = 0.6) {
+    if (typeof getColliders !== 'function') return;
+    const cols = getColliders(ent.x, ent.z, 12);
+    if (!Array.isArray(cols) || cols.length === 0) return;
+    for (let c = 0; c < cols.length; c++) {
+      const col = cols[c];
+      if (!col) continue;
+      let nx = 0;
+      let nz = 0;
+      let pen = 0;
+      if (col.kind === 'circle' && Number.isFinite(col.x) && Number.isFinite(col.z) && Number.isFinite(col.radius)) {
+        const dx = ent.x - col.x;
+        const dz = ent.z - col.z;
+        const minD = radius + col.radius;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= minD * minD) continue;
+        const d = Math.sqrt(dSq) || 1e-4;
+        nx = dx / d;
+        nz = dz / d;
+        pen = minD - d;
+      } else if (col.footprint) {
+        if (
+          Number.isFinite(col.minX) &&
+          (ent.x < col.minX - radius || ent.x > col.maxX + radius || ent.z < col.minZ - radius || ent.z > col.maxZ + radius)
+        ) {
+          continue;
+        }
+        const hit = wallDistance(col, ent.x, ent.z);
+        if (!Number.isFinite(hit.distance) || hit.distance >= radius) continue;
+        nx = Number.isFinite(hit.nx) ? hit.nx : 0;
+        nz = Number.isFinite(hit.nz) ? hit.nz : 0;
+        if (nx === 0 && nz === 0) continue;
+        pen = radius - hit.distance;
+      } else if (
+        Number.isFinite(col.minX) &&
+        Number.isFinite(col.maxX) &&
+        Number.isFinite(col.minZ) &&
+        Number.isFinite(col.maxZ)
+      ) {
+        const cx = Math.max(col.minX, Math.min(col.maxX, ent.x));
+        const cz = Math.max(col.minZ, Math.min(col.maxZ, ent.z));
+        const dx = ent.x - cx;
+        const dz = ent.z - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= radius * radius) continue;
+        if (dSq > 1e-8) {
+          const d = Math.sqrt(dSq);
+          nx = dx / d;
+          nz = dz / d;
+          pen = radius - d;
+        } else {
+          const dL = Math.abs(ent.x - col.minX);
+          const dR = Math.abs(col.maxX - ent.x);
+          const dT = Math.abs(ent.z - col.minZ);
+          const dB = Math.abs(col.maxZ - ent.z);
+          const m = Math.min(dL, dR, dT, dB);
+          if (m === dL) { nx = -1; pen = dL + radius; }
+          else if (m === dR) { nx = 1; pen = dR + radius; }
+          else if (m === dT) { nz = -1; pen = dT + radius; }
+          else { nz = 1; pen = dB + radius; }
+        }
+      } else {
+        continue;
+      }
+      ent.x += nx * pen;
+      ent.z += nz * pen;
+    }
+  }
 
   const rng = seededRng(530);
   /** @type {{ geometries: any[], materials: any[] }} three objects (shimmed as any) */
@@ -55,16 +131,16 @@ export function createAmbient(scene, terrain) {
   const BIKER_COUNT = 20;
   const bikers = [];
 
-  // 10 orbit the Silo Bike Circle; 10 cruise the MU-Shields Quad Loop
+  // 10 orbit the painted Silo Bike Circle (silo.x, silo.z - 36); 10 cruise the MU-Shields Quad Loop
   for (let i = 0; i < BIKER_COUNT; i++) {
     const isSilo = i < 10;
     const lane = i % 3;
     bikers.push({
       isSilo,
-      centerX: isSilo ? silo.x + 12 : muHome.x,
-      centerZ: isSilo ? silo.z - 22 : muHome.z + 115,
-      radiusX: isSilo ? (14 + lane * 2.8) : (48 + lane * 4.5),
-      radiusZ: isSilo ? (14 + lane * 2.8) : (88 + lane * 4.5),
+      centerX: isSilo ? silo.x : muHome.x,
+      centerZ: isSilo ? silo.z - 36 : muHome.z + 115,
+      radiusX: isSilo ? (7.0 + lane * 1.8) : (48 + lane * 4.5),
+      radiusZ: isSilo ? (7.0 + lane * 1.8) : (88 + lane * 4.5),
       angle: (i / 10) * Math.PI * 2 + rng() * 0.4,
       angSpeed: (isSilo ? 0.46 : 0.14) * (0.85 + rng() * 0.3), // counter-clockwise
       x: 0,
@@ -560,6 +636,7 @@ export function createAmbient(scene, terrain) {
         b.scatterTimer = Math.max(0, b.scatterTimer - safeDt);
         b.x += b.vx * safeDt;
         b.z += b.vz * safeDt;
+        resolveAmbientWalls(b, 0.7);
         b.vx *= Math.pow(0.22, safeDt);
         b.vz *= Math.pow(0.22, safeDt);
         b.yaw += b.spinVel * safeDt;
@@ -861,6 +938,7 @@ export function createAmbient(scene, terrain) {
       tk.strutPhase += safeDt * (fleeing ? 24.0 : (tk.chaseTimer > 0 ? 15.0 : 6.0));
       tk.x += Math.sin(tk.yaw) * speed * safeDt;
       tk.z += Math.cos(tk.yaw) * speed * safeDt;
+      resolveAmbientWalls(tk, 0.55);
       tk.y = safeGroundY(terrain, tk.x, tk.z);
 
       const angry = tk.chaseTimer > 0 || fleeing;

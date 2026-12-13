@@ -28,8 +28,8 @@ const TUNING = Object.freeze({
   bikeEbikeAccel: 42,
   bikeCoastDecel: 16,
   bikeBrakeDecel: 48,
-  footRadius: 0.55,
-  bikeRadius: 0.7,
+  footRadius: 0.38,
+  bikeRadius: 0.48,
   footJumpVel: 6.4,
   bikeHopVel: 6.9,
   gravity: 20.0,
@@ -168,6 +168,9 @@ function isCowColor(val) {
 
 function normalizeCollider(c) {
   if (!c) return null;
+  if (c.kind === 'circle' && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius) && c.radius > 0) {
+    return { kind: 'circle', x: c.x, z: c.z, radius: c.radius };
+  }
   if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
     return { kind: 'aabb', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ };
   }
@@ -1427,6 +1430,12 @@ export function createPlayerController({
     bus.on('input:lights', (d) => {
       toggleLights(typeof d?.on === 'boolean' ? d.on : undefined);
     }),
+    bus.on('time:command', () => {
+      manualLightsOverride = false;
+    }),
+    bus.on('time:set', () => {
+      manualLightsOverride = false;
+    }),
     bus.on('time:tick', (d) => {
       const h = d?.hourFloat;
       if (!Number.isFinite(h)) return;
@@ -1598,10 +1607,18 @@ export function createPlayerController({
         let pen = 0;
 
         if (raw[i].footprint) {
+          // Fast AABB broadphase reject before exact polygon wallDistance test
+          if (
+            col.kind === 'aabb' &&
+            (x < col.minX - radius || x > col.maxX + radius || z < col.minZ - radius || z > col.maxZ + radius)
+          ) {
+            continue;
+          }
           const hit = wallDistance(raw[i], x, z);
-          if (hit.distance >= radius) continue;
-          nx = hit.nx;
-          nz = hit.nz;
+          if (!Number.isFinite(hit.distance) || hit.distance >= radius) continue;
+          nx = Number.isFinite(hit.nx) ? hit.nx : 0;
+          nz = Number.isFinite(hit.nz) ? hit.nz : 0;
+          if (nx === 0 && nz === 0) continue;
           pen = radius - hit.distance;
         } else if (col.kind === 'aabb') {
           const cx = clamp(x, col.minX, col.maxX);
