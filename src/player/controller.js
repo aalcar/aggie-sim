@@ -819,7 +819,6 @@ function buildPlayerVisuals() {
  *   ambient?: any,
  *   toys?: any,
  *   unitrans?: any,
- *   scooters?: any,
  *   bus?: any,
  * }} [options]
  */
@@ -831,7 +830,6 @@ export function createPlayerController({
   ambient,
   toys = null,
   unitrans = null,
-  scooters = null,
   bus = DavisBus,
 } = {}) {
   const spawn = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
@@ -961,11 +959,6 @@ export function createPlayerController({
   let lightsOn = false;
   let manualLightsOverride = false;
 
-  // Hostile E-Scooter Opps HP bar state
-  const maxHp = 3;
-  let hp = maxHp;
-  let hpRegenTimer = 0;
-
   // Inputs
   const keys = new Set();
   let virtualDx = 0;
@@ -985,10 +978,6 @@ export function createPlayerController({
       return nitroActive ? Math.max(bikeSpec.accel, TUNING.bikeEbikeAccel) : bikeSpec.accel;
     }
     return (hasCargoEbike || nitroActive) ? TUNING.bikeEbikeAccel : TUNING.bikeAccel;
-  }
-
-  function emitHp() {
-    bus.emit('player:hp', { hp, maxHp });
   }
 
   function applyGarageVisuals() {
@@ -1151,9 +1140,6 @@ export function createPlayerController({
       vz = fz * targetSpd;
       wheeliePitch = Math.max(wheeliePitch, 0.22 + tier * 0.06);
       engine?.addShake?.(0.25 + tier * 0.12, 0.25);
-      if (tier >= 3) {
-        scooters?.stunNear?.(x, z, 5.0);
-      }
       spawnBurst(
         x - fx * 0.85,
         y + 0.35,
@@ -1377,9 +1363,6 @@ export function createPlayerController({
       currentLean = 0;
       wheeliePitch = 0;
       carryingRegisterId = null;
-      hp = maxHp;
-      hpRegenTimer = 0;
-      emitHp();
     }),
     bus.on('player:teleport', (d) => {
       if (ride) return;
@@ -1471,60 +1454,6 @@ export function createPlayerController({
         accessoryId = typeof d.accessory === 'string' ? d.accessory.trim().toLowerCase() : 'none';
       }
       applyGarageVisuals();
-    }),
-    bus.on('scooter:hit', (d) => {
-      if (isBusted) return;
-      const dmg = Number.isFinite(d?.damage) ? Math.max(1, d.damage) : 1;
-      const loss = Number.isFinite(d?.loss) ? Math.max(0, d.loss) : 0;
-      hp = Math.max(0, hp - dmg);
-      hpRegenTimer = 10;
-      emitHp();
-      bus.emit('scooter:mugged', { loss });
-      engine?.addShake?.(0.75, 0.35);
-
-      if (hp <= 0) {
-        bus.emit('toast', {
-          text: 'WRECKED BY E-SCOOTER OPPS! Respawning at MU...',
-          tone: 'bad',
-        });
-        hp = maxHp;
-        hpRegenTimer = 0;
-        x = spawn.x;
-        z = spawn.z;
-        groundY = sampleGround(x, z);
-        y = groundY;
-        vx = 0;
-        vy = 0;
-        vz = 0;
-        isGrounded = true;
-        isDrifting = false;
-        resetDriftState(true);
-        resetAirStunt();
-        visualSpin = 0;
-        visualFlip = 0;
-        ragdollTimer = 0;
-        ragdollCooldown = 0;
-        ragdollAngleX = 0;
-        ragdollAngleZ = 0;
-        currentLean = 0;
-        wheeliePitch = 0;
-        visuals.root.position.set(x, y, z);
-        emitHp();
-      } else {
-        triggerRagdoll(d?.nx ?? 0, d?.nz ?? 0, 'RAMMED BY AN E-SCOOTER OPP! ⚡💥');
-      }
-    }),
-    bus.on('scooter:ko', (d) => {
-      engine?.addShake?.(0.45, 0.25);
-      const kx = Number.isFinite(d?.x) ? d.x : x;
-      const kz = Number.isFinite(d?.z) ? d.z : z;
-      spawnBurst(kx, y + 0.65, kz, 12, [0x00e5ff, P.aggieGold, 0xffffff], [2.5, 6.5], [1.5, 4.2], [0.45, 0.9], [0.28, 0.55]);
-      bus.emit('stunt:trick', {
-        title: 'SCOOTER OPP OBLITERATED!',
-        subtitle: '+$35 Bounty ⚡',
-        points: 300,
-        tone: 'cyan',
-      });
     }),
     bus.on('heist:state', (d) => {
       const phase = d?.phase;
@@ -1956,16 +1885,6 @@ export function createPlayerController({
     if (bellCooldown > 0) bellCooldown = Math.max(0, bellCooldown - dt);
     if (ragdollCooldown > 0 && ragdollTimer <= 0) ragdollCooldown = Math.max(0, ragdollCooldown - dt);
     driftEmitTimer += dt;
-
-    // Regenerate +1 HP every 10s when not hit
-    if (hp < maxHp && !isBusted) {
-      hpRegenTimer -= dt;
-      if (hpRegenTimer <= 0) {
-        hp = Math.min(maxHp, hp + 1);
-        hpRegenTimer = hp < maxHp ? 10 : 0;
-        emitHp();
-      }
-    }
 
     let steerVisual = 0;
     isDrifting = false;
@@ -2405,7 +2324,6 @@ export function createPlayerController({
         );
 
         engine?.addShake?.(0.38, 0.22);
-        scooters?.stunNear?.(x, z, 5.5);
         spawnBurst(
           x,
           y + 0.18,
@@ -2478,8 +2396,6 @@ export function createPlayerController({
       driftBoostTimer,
       tokensCollected,
       lightsOn,
-      hp,
-      maxHp,
       equippedBike: equippedBikeId,
     };
   }
@@ -2496,9 +2412,8 @@ export function createPlayerController({
     visuals.dispose();
   }
 
-  // Place mesh cleanly at spawn & sync initial bike appearance + HP immediately
+  // Place mesh cleanly at spawn & sync initial bike appearance immediately
   applyGarageVisuals();
-  emitHp();
   visuals.root.position.set(x, y, z);
   visuals.root.rotation.y = yaw;
 
