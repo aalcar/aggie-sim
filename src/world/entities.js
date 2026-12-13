@@ -752,7 +752,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           e.hit = true;
           const l = Math.hypot(dx, dz) || 1;
           bus.emit('player:knockback', {
-            dirX: dx / l || Math.sin(e.yaw), dirZ: dz / l || Math.cos(e.yaw), force: 38,
+            dirX: dx / l || Math.sin(e.yaw), dirZ: dz / l || Math.cos(e.yaw), force: 400, lift: 125,
             message: 'BOVINE JUSTICE. The herd has been avenged. 🐂💥',
           });
           e.phase = 'leave';
