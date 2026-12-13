@@ -1,13 +1,8 @@
 /**
- * B34: Robert Arneson Eggheads — Bookhead & Stargazer (Shields Quad / Main Quad).
- * Monumental glazed ceramic Egghead sculptures by Robert Arneson (1991-1994)
- * anchored at the south terminus of the 0.2189 rad Centennial Walk in front
- * of Shields Library's NE Quad Lawn.
- *
- * The central promenade (`|lx| <= 2.2`) contains strictly flush paving
- * (`solid: false`), flanked outside `|lx| > 2.2` by Bookhead & Stargazer,
- * brick planter curbs, bronze dedication plaques, sandstone benches, and
- * Aggie heritage lamp posts — all finished 360 degrees.
+ * B34: Robert Arneson Egghead — Bookhead (1991) at Shields Library Quad.
+ * Flush sandstone & brick plaza framing the powder sky-blue painted-bronze
+ * Bookhead sculpture rendered by `src/world/eggheads.js` directly on the pad at
+ * `(lx: -3.45, lz: -0.25)` outside the `|lx| <= 2.2` Centennial Walk promenade.
  *
  * Pure BuildingKit module — zero `'three'` imports.
  */
@@ -16,12 +11,12 @@
 export const META = Object.freeze({
   id: 'B34_EGGHEAD_SHIELDS_QUAD',
   slug: 'b34_egghead_shields_quad',
-  name: 'Robert Arneson Eggheads: Bookhead & Stargazer',
+  name: 'Robert Arneson Egghead: Bookhead (1991)',
   district: 'MAIN_QUAD',
   campusId: null,
   origin: Object.freeze({ x: 26.50, z: 166.50, yaw: 3.3605 }),
   detailRadius: 170,
-  architecturalStyle: '1991-1994 Monumental Glazed Ceramic Public Art Installation',
+  architecturalStyle: '1991 Painted-Bronze California Funk-Art Sculpture Plaza',
   references: Object.freeze([
     'https://eggheads.ucdavis.edu/',
     'https://arts.ucdavis.edu/eggheads',
@@ -70,196 +65,31 @@ export function build(kit) {
   kit.box(2.80, 0.074, 0.36, 0, 0.037, -3.95, m.concreteDark, noSolid);
 
   // =========================================================================
-  // 2. EGGHEAD #1 — "BOOKHEAD" (lx: -3.85, lz: -0.35, clear of |lx| <= 2.2)
+  // 2. BOOKHEAD (1991) FLUSH GROUND PAD (lx: -3.45, lz: -0.25, clear of |lx| <= 2.2)
+  //    Authentic painted-bronze Bookhead mesh rendered by src/world/eggheads.js
   // =========================================================================
 
-  const bx = -3.85;
-  const bz = -0.35;
+  const bx = -3.45;
+  const bz = -0.25;
 
-  // Low stepped granite & sandstone plinth with 360-degree bronze collar & radial plaques
-  kit.cyl(1.26, 1.30, 0.16, bx, 0.08, bz, m.concreteDark, { ...noSolid, segs: 24 });
-  kit.cyl(1.12, 1.16, 0.46, bx, 0.39, bz, m.concrete, { ...noSolid, segs: 24 });
-  kit.cyl(1.14, 1.14, 0.045, bx, 0.60, bz, m.bronze, { ...noSolid, segs: 24 });
-  kit.cyl(1.16, 1.12, 0.09, bx, 0.665, bz, m.sandstone, { ...noSolid, segs: 24 });
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    kit.box(0.36, 0.22, 0.04, bx + Math.sin(a) * 1.14, 0.39, bz + Math.cos(a) * 1.14, m.bronze, {
-      ...noSolid,
-      ry: a,
-    });
-  }
-
-  // Thick open terracotta & gold leather tome with layered ceramic book pages & ribbon
-  kit.box(0.26, 0.14, 1.22, bx, 0.78, bz + 0.22, m.terracotta, noSolid);
-  kit.box(0.78, 0.08, 1.22, bx - 0.39, 0.85, bz + 0.22, m.hotRed, { ...noSolid, rz: -0.26 });
-  kit.box(0.78, 0.08, 1.22, bx + 0.39, 0.85, bz + 0.22, m.hotRed, { ...noSolid, rz: 0.26 });
-  kit.box(0.28, 0.06, 1.24, bx, 0.73, bz + 0.22, m.gold, noSolid);
-  kit.box(0.74, 0.035, 0.10, bx - 0.39, 0.82, bz + 0.78, m.goldMetal, { ...noSolid, rz: -0.26 });
-  kit.box(0.74, 0.035, 0.10, bx + 0.39, 0.82, bz + 0.78, m.goldMetal, { ...noSolid, rz: 0.26 });
-  // Stepped ceramic page blocks & fanned upper page sheets
-  kit.box(0.70, 0.18, 1.10, bx - 0.36, 0.97, bz + 0.22, m.white, { ...noSolid, rz: -0.24 });
-  kit.box(0.70, 0.18, 1.10, bx + 0.36, 0.97, bz + 0.22, m.white, { ...noSolid, rz: 0.24 });
-  kit.box(0.62, 0.04, 1.04, bx - 0.32, 1.07, bz + 0.22, m.stuccoTrim, { ...noSolid, rz: -0.18 });
-  kit.box(0.62, 0.04, 1.04, bx + 0.32, 1.07, bz + 0.22, m.stuccoTrim, { ...noSolid, rz: 0.18 });
-  kit.box(0.10, 0.30, 0.04, bx + 0.06, 0.74, bz + 0.86, m.gold, { ...noSolid, rx: -0.18 });
-
-  // Monumental glazed ceramic Bookhead buried nose-deep with round gold reading glasses
-  kit.cyl(0.42, 0.50, 0.42, bx, 0.92, bz - 0.34, m.terracotta, {
-    ...noSolid,
-    rx: 0.35,
-    segs: 16,
-  });
-  kit.sphere(0.64, bx, 1.58, bz - 0.10, m.white, {
-    ...noSolid,
-    sy: 1.34,
-    rx: 0.78,
-    segs: 20,
-  });
-  // Rear ceramic crown & hair-curl relief for 360-degree sculptural finish
-  kit.sphere(0.44, bx, 1.72, bz - 0.44, m.stuccoTrim, {
-    ...noSolid,
-    sy: 0.92,
-    rx: 0.50,
-    segs: 14,
-  });
-  kit.sphere(0.24, bx, 1.32, bz - 0.56, m.terracotta, {
-    ...noSolid,
-    sy: 0.78,
-    segs: 12,
-  });
-  // Brow, nose, ears & gold reading spectacles perched on the nose bridge
-  kit.sphere(0.46, bx, 1.26, bz + 0.14, m.stuccoTrim, {
-    ...noSolid,
-    sy: 0.88,
-    rx: 0.65,
-    segs: 14,
-  });
-  kit.box(0.16, 0.26, 0.22, bx, 1.14, bz + 0.26, m.terracotta, { ...noSolid, rx: 0.45 });
-  for (const side of [-1, 1]) {
-    kit.sphere(0.16, bx + side * 0.58, 1.50, bz - 0.04, m.stuccoTrim, {
-      ...noSolid,
-      sy: 1.35,
-      segs: 10,
-    });
-    // Round gold spectacle frames & tinted lenses angled toward the book
-    kit.ring(0.11, 0.15, bx + side * 0.20, 1.22, bz + 0.33, m.goldMetal, {
-      ...noSolid,
-      rx: 0.82,
-      segs: 16,
-    });
-    kit.cyl(0.105, 0.105, 0.02, bx + side * 0.20, 1.22, bz + 0.33, m.glass, {
-      ...noSolid,
-      rx: 0.82 + Math.PI / 2,
-      segs: 14,
-    });
-    // Temple arms wrapping back to sculpted ceramic ears
-    kit.box(0.028, 0.028, 0.44, bx + side * 0.44, 1.38, bz + 0.14, m.goldMetal, {
-      ...noSolid,
-      rx: 0.42,
-      ry: side * -0.45,
-    });
-  }
-  // Spectacle nose bridge bar
-  kit.box(0.16, 0.03, 0.03, bx, 1.23, bz + 0.34, m.goldMetal, noSolid);
-  kit.collide(bx, bz, 2.64, 2.64, 2.8, { circleRadius: 1.32 });
+  // Flush ground-level sandstone apron & bronze inset collar (topY <= 0.085m)
+  kit.cyl(1.38, 1.42, 0.045, bx, 0.0225, bz, m.concreteDark, { ...noSolid, segs: 24 });
+  kit.cyl(1.24, 1.28, 0.055, bx, 0.048, bz, m.sandstone, { ...noSolid, segs: 24 });
+  kit.ring(1.18, 1.28, bx, 0.078, bz, m.bronze, { ...noSolid, rx: Math.PI / 2, segs: 24 });
+  kit.collide(bx, bz, 2.30, 2.30, 1.45, { circleRadius: 1.15 });
 
   // =========================================================================
-  // 3. EGGHEAD #2 — "STARGAZER" (lx: +3.85, lz: -0.35, clear of |lx| <= 2.2)
+  // 3. EAST QUAD PLAZA COMPANION PAVING MEDALLION (lx: +3.85, lz: -0.35)
   // =========================================================================
 
   const sx = 3.85;
   const sz = -0.35;
 
-  // Matching stepped granite & sandstone plinth with 360-degree bronze collar & radial plaques
-  kit.cyl(1.26, 1.30, 0.16, sx, 0.08, sz, m.concreteDark, { ...noSolid, segs: 24 });
-  kit.cyl(1.12, 1.16, 0.50, sx, 0.41, sz, m.concrete, { ...noSolid, segs: 24 });
-  kit.cyl(1.14, 1.14, 0.045, sx, 0.64, sz, m.bronze, { ...noSolid, segs: 24 });
-  kit.cyl(1.16, 1.12, 0.09, sx, 0.705, sz, m.sandstone, { ...noSolid, segs: 24 });
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    kit.box(0.36, 0.22, 0.04, sx + Math.sin(a) * 1.14, 0.41, sz + Math.cos(a) * 1.14, m.bronze, {
-      ...noSolid,
-      ry: a,
-    });
-  }
-
-  // Skyward-tilted white & terracotta ceramic Egghead with sculpted brow, eyes, glasses & rear crown
-  kit.cyl(0.40, 0.52, 0.46, sx, 0.94, sz - 0.04, m.terracotta, {
-    ...noSolid,
-    rx: -0.22,
-    segs: 16,
-  });
-  kit.sphere(0.66, sx, 1.72, sz, m.white, {
-    ...noSolid,
-    sy: 1.38,
-    rx: -0.58,
-    segs: 20,
-  });
-  // Rear occiput & sculpted terracotta hair/neck fold for 360-degree craft
-  kit.sphere(0.42, sx, 1.56, sz - 0.36, m.stuccoTrim, {
-    ...noSolid,
-    sy: 1.15,
-    rx: -0.42,
-    segs: 14,
-  });
-  kit.sphere(0.40, sx, 1.50, sz + 0.28, m.stuccoTrim, {
-    ...noSolid,
-    sy: 0.92,
-    rx: -0.58,
-    segs: 14,
-  });
-  kit.box(0.56, 0.13, 0.22, sx, 1.98, sz + 0.16, m.terracotta, { ...noSolid, rx: -0.58 });
-  kit.cone(0.11, 0.30, sx, 1.88, sz + 0.36, m.stuccoTrim, {
-    ...noSolid,
-    rx: 0.98,
-    segs: 10,
-  });
-  // Expressive cobalt-and-gold gazing eyes & gold spectacle rings
-  for (const side of [-1, 1]) {
-    kit.sphere(0.095, sx + side * 0.21, 1.92, sz + 0.24, m.navy, { ...noSolid, segs: 10 });
-    kit.sphere(0.052, sx + side * 0.21, 1.94, sz + 0.31, m.goldMetal, { ...noSolid, segs: 8 });
-    kit.ring(0.10, 0.135, sx + side * 0.21, 1.94, sz + 0.32, m.goldMetal, {
-      ...noSolid,
-      rx: -0.58,
-      segs: 14,
-    });
-    kit.sphere(0.15, sx + side * 0.62, 1.66, sz - 0.04, m.stuccoTrim, {
-      ...noSolid,
-      sy: 1.35,
-      rx: -0.45,
-      segs: 10,
-    });
-  }
-  kit.box(0.16, 0.03, 0.03, sx, 1.95, sz + 0.32, m.goldMetal, { ...noSolid, rx: -0.58 });
-  kit.collide(sx, sz, 2.64, 2.64, 3.2, { circleRadius: 1.32 });
-
-  // Glowing constellation orbit halo & star nodes rotating softly above Stargazer
-  const outerHaloTilt = Math.PI / 2 - 0.28;
-  const innerHaloTilt = Math.PI / 2 + 0.24;
-  const haloY = 2.62;
-
-  const haloOuter = kit.ring(1.02, 1.12, sx, haloY, sz, m.neonGold, {
-    dynamic: true,
-    solid: false,
-    rx: outerHaloTilt,
-    segs: 32,
-  });
-  const haloInner = kit.ring(0.84, 0.92, sx, haloY, sz, m.goldMetal, {
-    dynamic: true,
-    solid: false,
-    rx: innerHaloTilt,
-    segs: 28,
-  });
-  const starNodeOuter = kit.sphere(0.075, sx + 1.07, haloY, sz, m.neonGold, {
-    dynamic: true,
-    solid: false,
-    segs: 10,
-  });
-  const starNodeInner = kit.sphere(0.065, sx - 0.88, haloY, sz, m.goldMetal, {
-    dynamic: true,
-    solid: false,
-    segs: 10,
-  });
+  // Flush herringbone brick & sandstone viewing apron across from Bookhead
+  kit.cyl(1.32, 1.36, 0.045, sx, 0.0225, sz, m.concreteDark, { ...noSolid, segs: 24 });
+  kit.cyl(1.18, 1.22, 0.056, sx, 0.048, sz, m.brick, { ...noSolid, segs: 24 });
+  kit.ring(1.10, 1.22, sx, 0.078, sz, m.sandstone, { ...noSolid, rx: Math.PI / 2, segs: 24 });
+  kit.ring(0.62, 0.72, sx, 0.080, sz, m.bronze, { ...noSolid, rx: Math.PI / 2, segs: 20 });
 
   // =========================================================================
   // 4. BRICK PLANTER CURBS & MANICURED BOXWOOD (STRICTLY |lx| > 2.30)
@@ -337,7 +167,7 @@ export function build(kit) {
   kit.box(1.98, 0.10, 0.42, stX, 1.61, stZ, m.goldMetal, { ...noSolid, ry: stRy });
   kit.collide(stX, stZ, 2.05, 0.88, 1.72);
 
-  kit.sign('ARNÉSON EGGHEADS', 'BOOKHEAD & STARGAZER • SHIELDS QUAD', 1.72, 0.58, stX, 1.14, stZ, {
+  kit.sign('ROBERT ARNESON', 'BOOKHEAD (1991) • SHIELDS LIBRARY QUAD', 1.72, 0.58, stX, 1.14, stZ, {
     ry: stRy,
     bg: '#1d1610',
     fg: '#f4c542',
@@ -368,60 +198,24 @@ export function build(kit) {
   kit.light(0xffdf9e, 1.2, 12, sx, 3.0, 0.2);
 
   // =========================================================================
-  // 7. INTERACTION & CONSTELLATION HALO ANIMATION
+  // 7. INTERACTION ZONE
   // =========================================================================
 
   kit.interact({
     id: 'EGGHEAD_FINALS_LUCK',
-    lx: 0,
+    lx: -2.1,
     ly: 0,
-    lz: 0.4,
-    radius: 4.8,
+    lz: -0.1,
+    radius: 5.2,
     holdDurationMs: 0,
     cooldownMs: 5000,
-    label: 'Press E · Kiss the Bookhead Egghead for Finals Luck',
+    label: 'Press E · Rub Bookhead (1991) for 4.0 Finals Luck',
     effect: 'CAFFEINE',
-    title: 'Egghead Finals Blessing',
-    subtitle: 'Robert Arneson Sculpture Tradition (1991)',
-    toast: 'You kissed Bookhead for 4.0 GPA Finals Luck (+caffeine speed boost)!',
+    title: 'Bookhead Finals Blessing',
+    subtitle: 'Robert Arneson • Bookhead (1991)',
+    toast: 'You rubbed Bookhead\'s blue painted-bronze crown for 4.0 Finals Luck (+caffeine speed boost)!',
     tone: 'gold',
     surgeSpeed: 9,
     surgeSeconds: 7,
-  });
-
-  let outerPhase = 0;
-  let innerPhase = 1.1;
-
-  kit.animate((s) => {
-    const dt = Math.min(Math.max(s.dt, 0), 0.1);
-    const boost = Math.max(0, Number(s.activeBoost) || 0);
-
-    outerPhase += dt * (0.45 + boost * 1.9);
-    innerPhase += dt * (0.68 + boost * 2.4);
-
-    const bob = Math.sin(s.time * 1.35) * 0.045;
-    const curY = haloY + bob;
-
-    haloOuter.setPos(sx, curY, sz);
-    haloOuter.setRot(outerHaloTilt, 0, outerPhase);
-
-    haloInner.setPos(sx, curY, sz);
-    haloInner.setRot(innerHaloTilt, 0, -innerPhase);
-
-    const cosO = Math.cos(outerPhase);
-    const sinO = Math.sin(outerPhase);
-    starNodeOuter.setPos(
-      sx + 1.07 * cosO,
-      curY + 1.07 * sinO * Math.cos(outerHaloTilt),
-      sz + 1.07 * sinO * Math.sin(outerHaloTilt),
-    );
-
-    const cosI = Math.cos(-innerPhase);
-    const sinI = Math.sin(-innerPhase);
-    starNodeInner.setPos(
-      sx + 0.88 * cosI,
-      curY + 0.88 * sinI * Math.cos(innerHaloTilt),
-      sz + 0.88 * sinI * Math.sin(innerHaloTilt),
-    );
   });
 }

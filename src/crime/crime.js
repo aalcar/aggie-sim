@@ -550,15 +550,29 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       if (totalPts >= 6000) achieve('DAVIS_STUNT_LEGEND', 'Legend of the Main Quad');
     }),
     bus.on('egghead:defeated', (d) => {
-      const cash = Math.max(0, Math.round(Number(d?.rewardCash) || 2500));
-      const spins = Math.max(0, Math.round(Number(d?.rewardSpins) || 5));
+      const isFinal = Boolean(d?.isFinal);
+      const cash = Math.max(0, Math.round(Number(d?.rewardCash) || (isFinal ? 10000 : 2500)));
+      const spins = Math.max(0, Math.round(Number(d?.rewardSpins) || (isFinal ? 15 : 5)));
+      const overdrive = isFinal ? 120 : 60;
       if (cash > 0) wallet.add(cash);
       if (spins > 0) wallet.addSpins(spins);
-      caffeine = Math.max(caffeine, 60);
-      nitro = Math.max(nitro, 60);
+      caffeine = Math.max(caffeine, overdrive);
+      nitro = Math.max(nitro, overdrive);
       refreshSpeed();
       achieve('SECRET_2AM_EGGHEAD', '4.0 at 2:00 AM (Defeated Egghead Boss)');
-      toast(`👁️🏆 DEFEATED ARNESON'S EGGHEAD COLOSSUS! +$${cash.toLocaleString()}, +${spins} Free Spins & 60s Overdrive!`, 'good');
+      if (isFinal) {
+        achieve('EGGHEAD_PANTHEON_CONQUEROR', 'Pantheon of Arneson (Defeated Final Server Egghead)');
+        toast(
+          `⚡🏆 SERVER FINAL EGGHEAD CONQUERED! +$${cash.toLocaleString()}, +${spins} Free Spins & 120s Overdrive!`,
+          'good',
+        );
+      } else {
+        const who = String(d?.bossName || "Arneson's Egghead");
+        toast(
+          `👁️🏆 DEFEATED ${who.toUpperCase()}! +$${cash.toLocaleString()}, +${spins} Free Spins & 60s Overdrive!`,
+          'good',
+        );
+      }
     }),
     bus.on('admin:command', (d) => {
       const cmd = String(d?.cmd || '').toLowerCase();

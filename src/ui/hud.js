@@ -1700,7 +1700,10 @@ export function createHud({
       const hp = Math.max(0, Math.round(Number(d.hp) || 0));
       const maxHp = Math.max(1, Math.round(Number(d.maxHp) || 100));
       const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
-      bossNameEl.textContent = `👁️ ${String(d.name || "ARNESON'S MIDNIGHT EGGHEAD")}`;
+      const sealsCount = Math.max(0, Math.min(5, Math.round(Number(d.sealsCount) || 0)));
+      bossNameEl.textContent = d.isFinal
+        ? String(d.name || '⚡ OMEGA EGGHEAD — THE SERVER FINAL EXAM ⚡')
+        : `👁️ ${String(d.name || "ARNESON'S MIDNIGHT EGGHEAD")} • SEAL ${sealsCount}/5`;
       bossHpTextEl.textContent = `${hp} / ${maxHp} HP`;
       bossFillEl.style.width = `${pct.toFixed(1)}%`;
       bossStateEl.classList.toggle('hidden', !d.dizzy);
@@ -1708,9 +1711,9 @@ export function createHud({
       if (d.dizzy) {
         bossSubEl.textContent = '⚡ EGGHEAD STUNNED! Land Any Trick Now for 2× Damage!';
       } else if (d.lastHitBy && Number(d.lastDamage) > 0) {
-        bossSubEl.textContent = `⚔️ ${d.lastHitBy} dealt -${Math.round(Number(d.lastDamage))} HP! • Tricks, Golden Orbs, Bell (H) / Spray (Q)`;
+        bossSubEl.textContent = `⚔️ ${d.lastHitBy} dealt -${Math.round(Number(d.lastDamage))} HP! • ${d.hint || 'Tricks, Golden Orbs, Bell (H) / Spray (Q)'}`;
       } else {
-        bossSubEl.textContent = 'Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q) • Jump Rings (Space)';
+        bossSubEl.textContent = d.hint || 'Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q) • Jump Rings (Space)';
       }
       bossBarEl.classList.remove('hidden');
     }),

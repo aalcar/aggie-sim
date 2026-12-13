@@ -16,11 +16,18 @@ import {
 
 import { STOPS } from '../world/rail.js';
 
+const EGGHEAD_ZONE_NAMES = Object.freeze({
+  EGGHEAD_FINALS_LUCK: 'Bookhead (1991)',
+  EGGHEAD_STARGAZER: 'Stargazer (1994)',
+  EGGHEAD_YIN_YANG: 'Yin & Yang (1992)',
+  EGGHEAD_EYE_ON_MRAK: 'Eye on Mrak (1992)',
+  EGGHEAD_SEE_NO_EVIL: 'See No Evil / Hear No Evil (1992)',
+});
+
 const isTypingTarget = (el) =>
   Boolean(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
-const isEggheadZone = (z) =>
-  Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
+const isEggheadZone = (z) => Boolean(z && typeof z.id === 'string' && z.id in EGGHEAD_ZONE_NAMES);
 
 const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 
@@ -96,6 +103,7 @@ function getZonePos(z) {
  *   billboards?: any,
  *   transit?: any,
  *   buildings?: any,
+ *   eggheads?: any,
  *   engine?: any,
  * }} [options]
  */
@@ -107,6 +115,7 @@ export function createWorldInteract({
   billboards,
   transit,
   buildings = null,
+  eggheads = null,
   engine = null,
 } = {}) {
   const discoveryZones = buildDiscoveryZones();
@@ -117,9 +126,11 @@ export function createWorldInteract({
   let adShowing = false;
   let currentHour = CLOCK_CONFIG.startingHour;
   let eggheadBossActive = false;
+  let eggheadSealsMask = 0;
+  let eggheadSealsCount = 0;
   /**
    * @typedef {{
-   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING',
+   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING'|'EGGHEAD_SHRINE',
    *   stop?: any,
    *   from?: number,
    *   targetId: string,
@@ -328,7 +339,8 @@ export function createWorldInteract({
         const targetId = zone.targetId || `WORLD:BLDG:${zone.id ?? i}`;
         let label = zone.label || `Press E · ${zone.title || zone.buildingName || 'Interact'}`;
         if (isEggheadZone(zone) && is2amWitchingHour(currentHour)) {
-          label = 'Press E · 👁️ [2:00 AM SECRET] Awaken the Ancient Egghead';
+          const zName = EGGHEAD_ZONE_NAMES[zone.id] || 'Arneson Egghead';
+          label = `Press E · 👁️ [2:00 AM SECRET] Awaken ${zName} (${eggheadSealsCount}/5 Seals)`;
         }
         consider(
           {
@@ -336,6 +348,40 @@ export function createWorldInteract({
             targetId,
             label,
             holdDurationMs: Number.isFinite(zone.holdDurationMs) ? zone.holdDurationMs : 0,
+            zone,
+          },
+          dist,
+        );
+      }
+    }
+
+    // 4. Standalone Campus Egghead Shrines (Stargazer, Yin & Yang, See No Evil / Hear No Evil)
+    const shrineZones =
+      typeof eggheads?.getInteractiveZones === 'function'
+        ? eggheads.getInteractiveZones()
+        : [];
+    if (Array.isArray(shrineZones)) {
+      for (let i = 0; i < shrineZones.length; i++) {
+        const zone = shrineZones[i];
+        if (!zone || eggheadBossActive) continue;
+        if (Number.isFinite(zone.cooldownUntilMs) && now < zone.cooldownUntilMs) continue;
+        const pos = getZonePos(zone);
+        if (!pos) continue;
+        const radius = Number.isFinite(zone.radius) ? zone.radius : 5.2;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
+        const dist = Math.hypot(px - pos.x, pz - pos.z);
+        if (dist > radius) continue;
+
+        const zName = EGGHEAD_ZONE_NAMES[zone.id] || zone.buildingName || 'Egghead';
+        const label = is2amWitchingHour(currentHour)
+          ? `Press E · 👁️ [2:00 AM SECRET] Awaken ${zName} (${eggheadSealsCount}/5 Seals)`
+          : (zone.label || `Press E · ${zName} Blessing`);
+        consider(
+          {
+            action: 'EGGHEAD_SHRINE',
+            targetId: `WORLD:SHRINE:${zone.id}`,
+            label,
+            holdDurationMs: 0,
             zone,
           },
           dist,
@@ -365,6 +411,9 @@ export function createWorldInteract({
         break;
       case 'BUILDING':
         buildings?.triggerZone?.(activeWorldTarget.zone, { player, engine });
+        break;
+      case 'EGGHEAD_SHRINE':
+        eggheads?.triggerZone?.(activeWorldTarget.zone, { player, engine });
         break;
     }
   }
@@ -537,6 +586,13 @@ export function createWorldInteract({
     }),
     bus.on('egghead:bossState', (d) => {
       eggheadBossActive = Boolean(d?.active);
+      if (Number.isFinite(d?.sealsCount)) eggheadSealsCount = d.sealsCount;
+      if (Number.isFinite(d?.seals)) eggheadSealsMask = d.seals;
+    }),
+    bus.on('egghead:sealProgress', (d) => {
+      if (Number.isFinite(d?.seals)) eggheadSealsMask = d.seals;
+      if (Number.isFinite(d?.count)) eggheadSealsCount = d.count;
+      else eggheadSealsCount = eggheadSealsMask.toString(2).replace(/0/g, '').length;
     }),
   ];
 
