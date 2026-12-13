@@ -1,4 +1,3 @@
-import { shields } from './shields.js';
 /**
  * Procedural 3D Landmarks, Parody Storefronts, Spot Rings & Sweeping Security Cameras
  * for Aggie Simulator.
@@ -11,7 +10,7 @@ import { shop, plaza } from './downtown.js';
 import { STORE_PLACEMENTS } from './storefronts.js';
 import { buildSacramento } from './sacramento.js';
 import { SAC, STOPS, stationServices } from './rail.js';
-import { station, union, batchArchitecture } from './architecture.js';
+import { station, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -349,7 +348,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
-  // 1. MU_SPAWN (Memorial Union, Animated Flagpole & CoHo Espresso Kiosk)
+  // 1. MU_SPAWN (Animated Flagpole & CoHo Espresso Kiosk)
   // =========================================================================
   /** @type {any} */ // THREE.PlaneGeometry (three is shimmed as any)
   let flagGeo = null;
@@ -357,45 +356,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   let flagBasePositions = null;
   {
     const muOrigin = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-    const muGroup = new THREE.Group();
-    const gy = safeGroundY(terrain, muOrigin.x, muOrigin.z - 24);
-    muGroup.position.set(muOrigin.x, gy, muOrigin.z - 24);
-    root.add(muGroup);
-
-    union(muGroup, {
-      box:addBox, cyl:addCyl, mats,
-      collide:(x,z,w,d,h=6)=>addCollider(muGroup.position.x+x,muGroup.position.z+z,w,d,'MU_INTERIOR',h),
-      sign(parent,text,x,y,z,width) {
-        const panel=createSignCanvas(512,96,(ctx,w,h)=>{
-          ctx.fillStyle='#022851'; ctx.fillRect(0,0,w,h);
-          ctx.fillStyle='#ffbf00'; ctx.font='bold 46px sans-serif';
-          ctx.textAlign='center'; ctx.fillText(text,w/2,64,w-16);
-        },disposables);
-        const mesh=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width,width*96/512)),panel.material);
-        mesh.position.set(x,y,z);
-        parent.add(mesh);
-      },
-    });
-    batchArchitecture(muGroup,disposables);
-    // MU Signboard
-    const muSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 42px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('MEMORIAL UNION', w / 2, h / 2 + 2);
-    }, disposables);
-    nightNeonMaterials.push(muSign.material);
-    const muSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(14, 2.6)), muSign.material);
-    muSignMesh.position.set(0, 6.95, 8.21);
-    muGroup.add(muSignMesh);
-
-
 
     // Animated Golden Flagpole offset left of spawn camera sightline (-6.5, -6)
     const fpX = muOrigin.x - 6.5;
@@ -487,37 +447,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   {
     const sh = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-    const libZ = sh.z + 16;
-    const libY = safeGroundY(terrain, sh.x, libZ);
-    const libGroup = new THREE.Group();
-    libGroup.position.set(sh.x, libY, libZ);
-    root.add(libGroup);
-
-    shields(libGroup, {
-      box:addBox, cyl:addCyl, mats,
-      material:options=>trackMat(new THREE.MeshStandardMaterial(options)),
-      collide:(x,z,w,d)=>addCollider(sh.x+x,libZ+z,w,d,'SHIELDS_LIBRARY'),
-    });
-    batchArchitecture(libGroup,disposables);
-
-    const shSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#F3EAD8';
-      ctx.font = 'bold 40px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SHIELDS LIBRARY', w / 2, h / 2 + 2);
-    }, disposables);
-    nightNeonMaterials.push(shSign.material);
-    const shSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.7, .92)), shSign.material);
-    shSignMesh.position.set(0, 4.36, -9.68);
-    shSignMesh.rotation.y = Math.PI; // face north (-Z)
-    libGroup.add(shSignMesh);
-
 
     // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
     const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
@@ -603,219 +532,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     reverseSign.position.z = -.16;
     reverseSign.rotation.y = Math.PI;
     dsGroup.add(dsSignMesh, reverseSign);
-  }
-
-  // =========================================================================
-  // 4. SILO_CASINO (Silo Tower, Craft Pavilion, Speakeasy & Live Jackpot Sign)
-  // =========================================================================
-  /** @type {any} */ // sign canvas bundle holding Three objects (three is shimmed as any)
-  let jackpotSignObj = null;
-  /** @type {any} */ // THREE.Mesh
-  let jackpotSignMesh = null;
-  let jackpotCurrentPot = 25000;
-  {
-    // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway at flat NE entry ramp throat
-    const pitX = -290;
-    const pitZ = 360;
-    const pitY = safeGroundY(terrain, pitX, pitZ);
-    const archX = -274.2;
-    const archZ = 344.2;
-    const archY = safeGroundY(terrain, archX, archZ);
-    const archGroup = new THREE.Group();
-    archGroup.position.set(archX, archY, archZ);
-    archGroup.rotation.y = Math.PI * 0.75;
-    root.add(archGroup);
-
-    // Archway pillars well clear of walking center + heritage brick/sandstone piers & marquee struts
-    addBox(archGroup, 1.15, 1.6, 1.15, -5.8, 0.8, 0, mats.brick);
-    addBox(archGroup, 1.15, 1.6, 1.15, 5.8, 0.8, 0, mats.brick);
-    addBox(archGroup, 1.28, 0.18, 1.28, -5.8, 1.68, 0, mats.stuccoTrim);
-    addBox(archGroup, 1.28, 0.18, 1.28, 5.8, 1.68, 0, mats.stuccoTrim);
-    addBox(archGroup, 0.65, 5.6, 0.65, -5.8, 2.8, 0, mats.darkMetal);
-    addBox(archGroup, 0.65, 5.6, 0.65, 5.8, 2.8, 0, mats.darkMetal);
-    addBox(archGroup, 12.4, 0.45, 0.7, 0, 5.7, 0, mats.navy);
-    for (const sx of [-4.2, -1.6, 1.6, 4.2]) {
-      addBox(archGroup, 0.16, 1.1, 0.16, sx, 6.25, 0, mats.darkMetal);
-    }
-    for (const gx of [-5.0, 5.0]) {
-      const gusset = addBox(archGroup, 0.16, 1.35, 0.24, gx, 5.2, 0, mats.darkMetal);
-      gusset.rotation.z = gx < 0 ? -0.78 : 0.78;
-    }
-    // Neon accent strips
-    addBox(archGroup, 0.16, 5.2, 0.16, -5.4, 2.7, 0.35, mats.neonMagenta, false, false);
-    addBox(archGroup, 0.16, 5.2, 0.16, 5.4, 2.7, 0.35, mats.neonMagenta, false, false);
-    addBox(archGroup, 11.6, 0.16, 0.16, 0, 5.4, 0.35, mats.neonGold, false, false);
-
-    const speakeasySign = createSignCanvas(640, 128, (ctx, w, h) => {
-      const grad = ctx.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0, '#1B0B2E');
-      grad.addColorStop(0.5, '#022851');
-      grad.addColorStop(1, '#2D0A22');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FF3EA5';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(5, 5, w - 10, h - 10);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 46px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SILO SPEAKEASY • SLOTS', w / 2, h * 0.46);
-      ctx.fillStyle = '#32D7FF';
-      ctx.font = '600 22px Inter, sans-serif';
-      ctx.fillText('24/7 UNDERGROUND CASINO • WALK RIGHT IN', w / 2, h * 0.8);
-    }, disposables, { doubleSide: true });
-    nightNeonMaterials.push(speakeasySign.material);
-    const archBanner = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.2, 2.2)), speakeasySign.material);
-    archBanner.position.set(0, 6.8, 0);
-    archGroup.add(archBanner);
-
-    // Helper to build a glowing 3D Slot Machine Cabinet
-    function createSlotCabinet(variant, wx, wz, rotY = 0) {
-      const cy = safeGroundY(terrain, wx, wz);
-      const cab = new THREE.Group();
-      cab.position.set(wx, cy, wz);
-      cab.rotation.y = rotY;
-      root.add(cab);
-
-      const isCrazy = variant === 'CRAZY_HOT_777';
-      const bodyMat = isCrazy ? mats.hotRed : mats.navy;
-      const trimMat = isCrazy ? mats.neonGold : mats.neonCyan;
-
-      // Base pedestal & upper cabinet
-      addBox(cab, 1.35, 1.05, 1.0, 0, 0.525, 0, bodyMat);
-      addBox(cab, 1.45, 0.18, 1.15, 0, 1.1, 0.1, mats.darkMetal); // button deck
-      addBox(cab, 1.32, 1.35, 0.85, 0, 1.82, -0.06, bodyMat);
-      // Glowing marquee topper
-      addBox(cab, 1.42, 0.55, 0.9, 0, 2.75, -0.06, trimMat, false, false);
-      // Chrome side rails
-      addBox(cab, 0.08, 2.4, 0.1, -0.68, 1.3, 0.42, mats.goldMetal, false, false);
-      addBox(cab, 0.08, 2.4, 0.1, 0.68, 1.3, 0.42, mats.goldMetal, false, false);
-      // Pull lever on right side
-      addCyl(cab, 0.04, 0.04, 0.9, 0.82, 1.55, 0.08, mats.steel, 6);
-      const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.13, 8, 8)), isCrazy ? mats.neonRed : mats.neonGold);
-      knob.position.set(0.82, 2.02, 0.08);
-      cab.add(knob);
-
-      // Glowing reel screen canvas
-      const screenSign = createSignCanvas(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = isCrazy ? '#240707' : '#061529';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = isCrazy ? '#FFBF00' : '#32D7FF';
-        ctx.font = 'bold 26px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(isCrazy ? 'CRAZY HOT 777' : 'COW JACKPOT', w / 2, 34);
-        // Reels
-        const reels = isCrazy ? ['7', '7', '7'] : ['🐄', '🐄', '🐄'];
-        for (let i = 0; i < 3; i++) {
-          ctx.fillStyle = '#FFFDF5';
-          ctx.fillRect(20 + i * 76, 62, 64, 118);
-          ctx.strokeStyle = '#FFBF00';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(20 + i * 76, 62, 64, 118);
-          ctx.fillStyle = isCrazy ? '#D93829' : '#022851';
-          ctx.font = 'bold 52px Inter, sans-serif';
-          ctx.fillText(reels[i], 52 + i * 76, 140);
-        }
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 22px Inter, sans-serif';
-        ctx.fillText('PRESS E TO SPIN', w / 2, 224);
-      }, disposables);
-      nightNeonMaterials.push(screenSign.material);
-      const screenMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.14, 1.14)), screenSign.material);
-      screenMesh.position.set(0, 1.82, 0.39);
-      cab.add(screenMesh);
-
-      return cab;
-    }
-
-    // Two glowing 3D Slot Machine Cabinets inside the Speakeasy pit at (-290, 360)
-    createSlotCabinet('CRAZY_HOT_777', pitX - 3.0, pitZ + 2.8, Math.PI * 0.86);
-    createSlotCabinet('COW_JACKPOT', pitX + 3.0, pitZ + 2.8, -Math.PI * 0.86);
-
-    // Subtle sunken speakeasy carpet floor pad around (-290, 360)
-    const floorPad = new THREE.Mesh(
-      trackGeo(new THREE.CircleGeometry(9.5, 24)),
-      trackMat(new THREE.MeshStandardMaterial({
-        color: 0x2a103b,
-        emissive: new THREE.Color(0x1e0830),
-        emissiveIntensity: 0.45,
-        roughness: 0.85,
-      })),
-    );
-    floorPad.rotation.x = -Math.PI / 2;
-    floorPad.position.set(pitX, pitY + 0.05, pitZ);
-    root.add(floorPad);
-
-    // Register interactive zones for BOTH slot cabinets
-    interactiveZones.push(
-      {
-        id: 'WORLD:SLOTS_CRAZY',
-        kind: 'SLOTS',
-        cabinetId: 'CRAZY_HOT_777',
-        x: pitX - 3.0,
-        z: pitZ + 2.8,
-        radius: 6.0,
-        label: 'Press E: Play Crazy Deeds Hot Cash 777',
-      },
-      {
-        id: 'WORLD:SLOTS_COW',
-        kind: 'SLOTS',
-        cabinetId: 'COW_JACKPOT',
-        x: pitX + 3.0,
-        z: pitZ + 2.8,
-        radius: 6.0,
-        label: 'Press E: Play Tercero Cow Progressive Jackpot',
-      },
-    );
-
-    // Live Glowing 3D Floating Progressive Jackpot Sign above Silo Speakeasy
-    const drawJackpot = (ctx, w, h, pot) => {
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#091B3A');
-      grad.addColorStop(1, '#2B0825');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(6, 6, w - 12, h - 12);
-      ctx.fillStyle = '#32D7FF';
-      ctx.font = 'bold 34px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('TERCERO COW PROGRESSIVE JACKPOT', w / 2, h * 0.27);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 84px Inter, sans-serif';
-      ctx.fillText(`$${Math.round(pot).toLocaleString()}`, w / 2, h * 0.68);
-    };
-
-    jackpotSignObj = createSignCanvas(
-      768,
-      224,
-      (ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot),
-      disposables,
-      { doubleSide: true },
-    );
-    nightNeonMaterials.push(jackpotSignObj.material);
-
-    jackpotSignMesh = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(10.5, 3.1)),
-      jackpotSignObj.material,
-    );
-    const jpBaseY = 5.8;
-    jackpotSignMesh.position.set(pitX, jpBaseY, pitZ);
-    jackpotSignMesh.userData.baseY = jpBaseY;
-    root.add(jackpotSignMesh);
-
-    if (bus && typeof bus.on === 'function') {
-      unsubs.push(bus.on('jackpot:update', (detail) => {
-        const pot = Number(detail?.pot);
-        if (Number.isFinite(pot) && pot >= 0) {
-          jackpotCurrentPot = pot;
-          jackpotSignObj.redraw((ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot));
-        }
-      }));
-    }
   }
 
   // =========================================================================
@@ -1853,11 +1569,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         arr[i + 2] = Math.sin(bx * 1.9 - t * 4.2 + by * 0.6) * 0.28 * factor;
       }
       posAttr.needsUpdate = true;
-    }
-
-    // 3. Gently bob the floating Silo Progressive Jackpot Sign
-    if (jackpotSignMesh) {
-      jackpotSignMesh.position.y = jackpotSignMesh.userData.baseY + Math.sin(t * 2.1) * 0.25;
     }
 
     // 4. Flicker the Arboretum Fence lantern

@@ -196,6 +196,7 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
   }
 
   for (const spec of AD_PLACEMENTS.IN_WORLD_BILLBOARDS) {
+    if (spec.id === 'billboard_silo_circle' || spec.id === 'billboard_silo_casino_wall') continue;
     const [bw, bh] = spec.size;
     const layout = BILLBOARD_LAYOUTS[spec.id] || {
       rotY: 0,
