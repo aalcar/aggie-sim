@@ -4,6 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
+import { SAC } from '../world/rail.js';
 
 const MIN_CAM_DIST = 6;
 const MAX_CAM_DIST = 18;
@@ -187,7 +188,16 @@ export function createEngine({ container = null, lighting = null, terrain = null
     const ty = targetPos?.y ?? 0;
     const tz = targetPos?.z ?? 0;
 
-    if (!cameraInitialized) {
+    if (targetPos?.ridingTrain) {
+      const arrivingAtSac=Math.abs(tx-SAC.x)<150;
+      camera.position.set(tx-15,ty+10,tz+(arrivingAtSac?20:-6));
+      camera.lookAt(tx,ty+1,tz);
+      cameraInitialized=false;
+      return;
+    }
+    if (!cameraInitialized || Math.hypot(tx-lastTargetX,tz-lastTargetZ)>500) {
+      smoothCamPos.set(tx+Math.sin(targetYaw||0)*9,ty+5,tz+Math.cos(targetYaw||0)*9);
+      smoothLookAt.set(tx,ty+1.75,tz);
       cameraInitialized = true;
       lastTargetX = tx;
       lastTargetZ = tz;

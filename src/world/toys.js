@@ -5,6 +5,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
+import { FENCER, SAC, STOPS } from './rail.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -639,8 +640,10 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     beamPinned.mesh.visible = true;
   }
 
+  let unbankedLoot=0;
   const unsubs = [];
   if (bus && typeof bus.on === 'function') {
+    unsubs.push(bus.on('wallet:update',d=>{ unbankedLoot=d.unbankedLoot; }));
     unsubs.push(bus.on('gps:pin', (detail) => setPinnedTarget(detail)));
     unsubs.push(bus.on('heist:state', (detail) => {
       if (detail && typeof detail.phase === 'string') {
@@ -660,6 +663,12 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   function resolveObjective(px, pz, carryingRegister, heatStars, isRobberyWindow) {
+    if(Math.hypot(px-SAC.x,pz-SAC.z)<200) {
+      const sell=carryingRegister || unbankedLoot>0;
+      const {x,z}=sell ? FENCER : STOPS[1];
+      return {label:sell?'SELL LOOT':'RETURN TRAIN',targetName:sell?'Amtrak Fence':'Amtrak to Davis',
+        distance:Math.round(Math.hypot(x-px,z-pz)),x,z,tone:'gold'};
+    }
     // 1. User-pinned GPS target
     if (pinnedTarget) {
       return {
@@ -1003,6 +1012,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
 
     const bobY = Math.sin(clock * 4.2) * 0.16;
     const nearScale = currentObjective.distance < 25 ? (1.0 + Math.sin(clock * 10) * 0.12) : 1.0;
+    gpsArrowMesh.visible=!playerState?.ridingTrain && !(Math.hypot(px-SAC.x,pz-SAC.z)<200 && currentObjective.distance<16);
     gpsArrowMesh.position.set(px, py + 3.4 + bobY, pz);
     gpsArrowMesh.rotation.set(0.12 * Math.sin(clock * 4.2), arrowYaw, 0);
     gpsArrowMesh.scale.set(nearScale, nearScale, nearScale);

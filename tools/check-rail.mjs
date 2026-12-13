@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { DavisBus as bus } from '../contracts/WORLD_CONTRACT.js';
+import { createCrime } from '../src/crime/crime.js';
+import { createWallet } from '../src/crime/wallet.js';
+import { SPOTS } from '../src/crime/spots.js';
+import { createWorldInteract } from '../src/player/world_interact.js';
+import { STOPS, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
+
+const interaction=createWorldInteract({bus});
+const boards=[];
+bus.on('rail:board',d=>boards.push(d.from));
+for(const from of [0,1]) {
+  bus.emit('player:move',STOPS[from]);
+  interaction.update(.016);
+  bus.emit('input:interact',{down:true});
+  bus.emit('input:interact',{down:false});
+  const start=rideFrame(from,0), end=rideFrame(from,RIDE_SECONDS);
+  assert.equal(start.z,STOPS[from].track);
+  assert.equal(end.z,STOPS[1-from].track);
+  assert.equal(end.x,STOPS[1-from].x);
+  assert(end.done);
+}
+assert.deepEqual(boards,[0,1]);
+interaction.dispose();
+
+const original=SPOTS.length;
+const services=stationServices(SPOTS);
+services.load();
+services.load();
+assert.equal(SPOTS.length,original+2);
+const wallet=createWallet({bus,storage:null});
+wallet.own('BOLT_CUTTERS');
+const crime=createCrime({bus,wallet,rng:()=>.95});
+function hold(seconds) {
+  crime.setInteract(true);
+  for(let i=0;i<seconds*20;i++) crime.update(.05);
+  crime.setInteract(false);
+  crime.update(.05);
+}
+bus.emit('time:tick',{hourFloat:2.2,isRobberyWindow:true});
+bus.emit('player:move',SPOTS.find(s=>s.kind==='BIKE_RACK'));
+hold(4);
+assert(wallet.unbankedLoot>0);
+bus.emit('player:move',SPOTS.find(s=>s.kind==='REGISTER'));
+hold(1.4);
+hold(9.5);
+assert.equal(crime.heist?.phase,'CARRYING');
+const total=wallet.aggieBucks+wallet.unbankedLoot;
+bus.emit('player:move',FENCER);
+hold(3.3);
+assert(!crime.heist && wallet.unbankedLoot>0);
+hold(1.7);
+assert.equal(wallet.aggieBucks,total);
+assert.equal(wallet.unbankedLoot,0);
+hold(4);
+assert.equal(wallet.aggieBucks,total);
+crime.dispose();
+services.unload();
+assert.equal(SPOTS.length,original);
+console.log('Both boarding prompts, rail endpoints, bike and register payouts, and cleanup passed');

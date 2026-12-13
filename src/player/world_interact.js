@@ -13,6 +13,8 @@ import {
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
 
+import { STOPS } from '../world/rail.js';
+
 const isTypingTarget = (el) =>
   !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
@@ -80,7 +82,7 @@ export function createWorldInteract({
   let crimePromptActive = false;
   let modalOpen = false;
   let adShowing = false;
-  /** @typedef {{ action: 'SLOTS'|'BILLBOARD', targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
+  /** @typedef {{ action: 'SLOTS'|'BILLBOARD'|'TRAIN', from?: number, targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
   /** @type {WorldTarget | null} */
   let activeWorldTarget = null;
   /** @type {string | null} */
@@ -127,6 +129,12 @@ export function createWorldInteract({
         best = candidate;
       }
     };
+
+    STOPS.forEach((stop,from)=>{
+      const distance=Math.hypot(px-stop.x,pz-stop.z);
+      if(distance<=5) consider({action:'TRAIN',from,targetId:'WORLD:TRAIN:'+from,
+        label:'Press E · Amtrak to '+STOPS[1-from].name},distance);
+    });
 
     // 1. Landmarks interactiveZones (Silo Speakeasy Slots)
     const landmarkZones = Array.isArray(landmarks?.interactiveZones)
@@ -218,6 +226,9 @@ export function createWorldInteract({
     if (crimePromptActive || modalOpen || adShowing || !activeWorldTarget) return;
 
     switch (activeWorldTarget.action) {
+      case 'TRAIN':
+        bus.emit('rail:board',{from:activeWorldTarget.from});
+        break;
       case 'SLOTS':
         bus.emit('slots:open', { cabinetId: activeWorldTarget.cabinetId });
         break;
@@ -241,6 +252,10 @@ export function createWorldInteract({
 
   function update(_dt) {
     const { x: px, z: pz } = getPlayerPos();
+    if (player?.getState?.().ridingTrain) {
+      clearOwnPrompt();
+      return;
+    }
     checkDiscoveryZones(px, pz);
 
     // Yield immediately whenever crime.js owns the interact prompt (never emit null over crime)

@@ -69,9 +69,7 @@ export async function createWorld({
     const nearLandmarks = [];
     for (let i = 0; i < landmarkColliders.length; i++) {
       const c = landmarkColliders[i];
-      const cx = (c.minX + c.maxX) * 0.5;
-      const cz = (c.minZ + c.maxZ) * 0.5;
-      if (Math.abs(cx - x) <= r && Math.abs(cz - z) <= r) {
+      if (c.minX<=x+r && c.maxX>=x-r && c.minZ<=z+r && c.maxZ>=z-r) {
         nearLandmarks.push(c);
       }
     }
