@@ -14,7 +14,7 @@ export const META = Object.freeze({
   name: 'Pence Art Gallery & Sculpture Courtyard (212 D St.)',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: Object.freeze({ x: 664.85, z: -186.2, yaw: 1.759 }),
+  origin: Object.freeze({ x: 664.85, z: -186.2, yaw: 1.7587 }),
   detailRadius: 240,
   architecturalStyle: 'Contemporary Golden-Ochre Gallery Tower & Sculpture Garden',
   references: Object.freeze([
@@ -33,28 +33,29 @@ export function build(kit) {
   //    All solids & colliders strictly inside lx in [-5.5 .. 5.5], lz in [0.1 .. 2.4]
   // =========================================================================
 
-  // 1-2. Concrete sculpture courtyard apron & inlaid dark-slate gallery runner
-  kit.box(10.6, 0.08, 2.20, 0, 0.04, 1.24, m.concrete, noSolid);
-  kit.box(4.40, 0.02, 1.90, 0, 0.085, 1.24, m.concreteDark, noSolid);
+  // 1-2. Concrete sculpture courtyard apron & inlaid dark-slate gallery runner (extended to lz = -1.2)
+  kit.box(10.6, 0.08, 3.54, 0, 0.04, 0.57, m.concrete, noSolid);
+  kit.box(4.40, 0.02, 3.39, 0, 0.085, 0.495, m.concreteDark, noSolid);
 
-  // 3-8. Signature golden-ochre gallery tower fin with dark-steel reveal & crown
-  kit.box(1.10, 9.20, 0.85, -4.45, 4.60, 0.68, m.ochre, noSolid);
-  kit.box(0.14, 9.30, 0.92, -3.86, 4.65, 0.68, m.darkMetal, noSolid);
+  // 3-8. Signature golden-ochre gallery tower fin with dark-steel reveal & crown (back at lz = -1.2)
+  kit.box(1.10, 9.20, 2.305, -4.45, 4.60, -0.0475, m.ochre, noSolid);
+  kit.box(0.14, 9.30, 2.34, -3.86, 4.65, -0.03, m.darkMetal, noSolid);
   for (const bandY of [3.10, 6.10, 8.95]) {
-    kit.box(1.18, 0.14, 0.94, -4.45, bandY, 0.68, m.darkMetal, noSolid);
+    kit.box(1.18, 0.14, 2.35, -4.45, bandY, -0.025, m.darkMetal, noSolid);
   }
-  kit.box(1.22, 0.10, 0.98, -4.45, 9.28, 0.68, m.goldMetal, noSolid);
+  kit.box(1.22, 0.10, 2.37, -4.45, 9.28, -0.015, m.goldMetal, noSolid);
   kit.collide(-4.45, 0.68, 1.10, 0.85, 9.2);
 
   // =========================================================================
-  // 2. DARK-STEEL VITRINE CANOPY & GALLERY MARQUEE SIGN
+  // 2. DARK-STEEL VITRINE CANOPY, SIDE RETURN PILASTERS & GALLERY MARQUEE
   // =========================================================================
 
-  // 9-13. Dark-steel vitrine canopy, brushed-steel drip fascia, marquee backing & piers
-  kit.box(10.6, 0.22, 1.92, 0, 3.38, 1.14, m.darkMetal, noSolid);
+  // 9-13. Dark-steel vitrine canopy soffit (to lz = -1.2), brushed-steel fascia, marquee & piers
+  kit.box(10.6, 0.22, 3.30, 0, 3.38, 0.45, m.darkMetal, noSolid);
   kit.box(10.64, 0.08, 0.08, 0, 3.46, 2.08, m.steel, noSolid);
   kit.box(5.04, 1.02, 0.14, 0, 3.85, 2.00, m.darkMetal, noSolid);
   for (const sx of [-1, 1]) {
+    kit.box(0.28, 3.30, 1.90, sx * 5.15, 1.65, -0.25, m.darkMetal, noSolid);
     kit.box(0.24, 3.30, 0.24, sx * 5.05, 1.65, 1.92, m.darkMetal, noSolid);
     kit.collide(sx * 5.05, 1.92, 0.28, 0.28, 3.3);
   }
@@ -72,14 +73,15 @@ export function build(kit) {
   // 3. ILLUMINATED GLASS ART DISPLAY VITRINES (LEFT & RIGHT GALLERY BAYS)
   // =========================================================================
 
-  // 15-22. Twin architectural vitrines (pedestal, warm glow backdrop, glass, steel cap)
+  // 15-22. Twin architectural vitrines (pedestal, rear bay housing, glow backdrop, glass, steel cap)
   for (const sx of [-1, 1]) {
     const vx = sx * 2.95;
     const vz = 0.72;
-    kit.box(1.48, 0.78, 0.76, vx, 0.43, vz, m.concreteDark, noSolid);
+    kit.box(1.48, 0.78, 2.30, vx, 0.43, -0.05, m.concreteDark, noSolid);
+    kit.box(1.48, 1.64, 1.68, vx, 1.64, -0.36, m.concreteDark, noSolid);
     kit.box(1.32, 1.56, 0.14, vx, 1.60, vz - 0.24, m.windowWarm, noSolid);
     kit.box(1.40, 1.64, 0.68, vx, 1.64, vz, m.glass, noSolid);
-    kit.box(1.52, 0.12, 0.80, vx, 2.52, vz, m.darkMetal, noSolid);
+    kit.box(1.52, 0.12, 2.32, vx, 2.52, -0.04, m.darkMetal, noSolid);
     kit.collide(vx, vz, 1.52, 0.80, 2.58);
   }
 

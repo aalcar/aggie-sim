@@ -19,7 +19,7 @@ export const META = Object.freeze({
   name: 'North Hall (1908 Historic Quad Building)',
   district: 'CENTRAL_CAMPUS',
   campusId: 208,
-  origin: Object.freeze({ x: 108.91, z: -4.05, yaw: 1.79 }),
+  origin: Object.freeze({ x: 108.91, z: -4.05, yaw: 1.7903 }),
   detailRadius: 240,
   architecturalStyle: '1908 University Farm Craftsman / Colonial Shingle Heritage',
   references: Object.freeze([
@@ -41,10 +41,10 @@ export function build(kit) {
   const noSolid = { solid: false };
 
   // ---------------------------------------------------------------------------
-  // 1. Raised Heritage Brick-and-Timber Front Veranda & Steps (7 elements)
+  // 1. Raised Heritage Brick-and-Timber Front Veranda & Steps (socketed to lz = -1.2)
   // ---------------------------------------------------------------------------
-  kit.box(12.2, 0.48, 1.80, 0, 0.24, 1.04, m.brick, noSolid);
-  kit.box(12.4, 0.08, 1.90, 0, 0.52, 1.09, m.wood, noSolid);
+  kit.box(12.2, 0.48, 3.14, 0, 0.24, 0.37, m.brick, noSolid);
+  kit.box(12.4, 0.08, 3.24, 0, 0.52, 0.42, m.wood, noSolid);
   kit.box(3.30, 0.18, 0.24, 0, 0.09, 2.36, m.woodLight, noSolid);
   kit.box(3.30, 0.36, 0.24, 0, 0.18, 2.12, m.woodLight, noSolid);
 
@@ -55,8 +55,17 @@ export function build(kit) {
     });
   }
 
-  // Porch eave cornice & soffit header beam spanning the four columns
-  kit.box(12.5, 0.18, 2.00, 0, 3.26, 1.14, m.white, noSolid);
+  // Porch rear heritage wall, brick wainscot & side return pilasters (lz = -1.2)
+  kit.box(12.2, 2.72, 1.38, 0, 1.90, -0.51, m.stucco, noSolid);
+  kit.box(12.2, 0.90, 1.40, 0, 1.00, -0.50, m.brick, noSolid);
+  for (const side of [-1, 1]) {
+    kit.box(0.34, 0.95, 3.10, side * 6.05, 1.02, 0.35, m.brick, noSolid);
+    kit.box(0.32, 1.85, 3.06, side * 6.05, 2.38, 0.33, m.white, noSolid);
+  }
+
+  // Porch eave cornice & warm timber soffit ceiling spanning back to lz = -1.2
+  kit.box(12.5, 0.18, 3.34, 0, 3.26, 0.47, m.white, noSolid);
+  kit.box(12.1, 0.08, 3.24, 0, 3.16, 0.42, m.woodLight, noSolid);
 
   // ---------------------------------------------------------------------------
   // 2. Turned White Craftsman Porch Columns with Bases & Capitals (12 elements)
@@ -83,12 +92,61 @@ export function build(kit) {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Pitched Entry Gable Pediment & Dentil Fascia (6 elements)
+  // 4. Pitched Entry Gable Pediment, Shingle Roof Slopes & Dentil Fascia (lz = -1.2)
   // ---------------------------------------------------------------------------
-  kit.gable(12.5, 1.64, 1.96, 0, 3.35, 1.13, m.white, noSolid);
+  kit.gable(12.5, 1.64, 3.31, 0, 3.35, 0.455, m.white, noSolid);
   kit.gable(11.6, 1.46, 0.10, 0, 3.41, 2.10, m.wood, noSolid);
+  const porchPitch = Math.atan2(1.64, 6.25);
+  for (const side of [-1, 1]) {
+    kit.box(6.82, 0.12, 3.38, side * 3.125, 4.24, 0.49, m.terracotta, {
+      rz: -side * porchPitch,
+      solid: false,
+    });
+  }
   for (const dx of [-4.2, -1.4, 1.4, 4.2]) {
     kit.box(0.24, 0.14, 0.12, dx, 3.21, 2.14, m.white, noSolid);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4b. Upper Brick/Stucco Facade & Classical Dormer Pediment with Return Cheeks (lz = -1.2)
+  // ---------------------------------------------------------------------------
+  kit.box(11.2, 5.70, 1.48, 0, 6.20, -0.46, m.stucco, noSolid);
+  for (const side of [-1, 1]) {
+    kit.box(0.76, 5.80, 1.72, side * 5.88, 6.20, -0.34, m.brick, noSolid);
+    kit.box(0.14, 5.84, 1.78, side * 6.28, 6.20, -0.31, m.white, noSolid);
+    kit.box(0.36, 5.66, 1.60, side * 2.45, 6.18, -0.40, m.white, noSolid);
+  }
+  for (const wy of [5.95, 8.05]) {
+    for (const wx of [-4.15, 0, 4.15]) {
+      kit.box(1.45, 1.35, 0.08, wx, wy, 0.31, m.windowWarm, noSolid);
+      kit.box(1.65, 0.10, 0.18, wx, wy - 0.70, 0.34, m.white, noSolid);
+      kit.box(1.65, 0.12, 0.18, wx, wy + 0.72, 0.34, m.white, noSolid);
+      kit.box(0.06, 1.35, 0.10, wx, wy, 0.33, m.white, noSolid);
+    }
+  }
+  kit.box(12.70, 0.28, 1.88, 0, 9.08, -0.26, m.white, noSolid);
+
+  // Upper Brick/Stucco Dormer Wall, Return Cheeks & Classical Pediment Crown (ly = 9.20 .. 12.35)
+  kit.box(7.20, 1.68, 1.70, 0, 10.04, -0.35, m.stucco, noSolid);
+  for (const side of [-1, 1]) {
+    kit.box(0.56, 1.76, 1.84, side * 3.86, 10.06, -0.28, m.brick, noSolid);
+    kit.box(0.14, 1.80, 1.90, side * 4.16, 10.08, -0.25, m.white, noSolid);
+  }
+  for (const wx of [-1.75, 0, 1.75]) {
+    kit.box(1.10, 1.05, 0.08, wx, 10.05, 0.52, m.windowWarm, noSolid);
+    kit.box(1.24, 0.09, 0.14, wx, 9.50, 0.54, m.white, noSolid);
+    kit.box(1.24, 0.10, 0.14, wx, 10.60, 0.54, m.white, noSolid);
+    kit.box(0.05, 1.05, 0.10, wx, 10.05, 0.54, m.white, noSolid);
+  }
+  kit.box(8.60, 0.18, 2.02, 0, 10.94, -0.19, m.white, noSolid);
+  kit.gable(8.30, 1.25, 1.92, 0, 11.02, -0.24, m.white, noSolid);
+  kit.gable(7.40, 1.02, 0.10, 0, 11.08, 0.72, m.brick, noSolid);
+  const dormerPitch = Math.atan2(1.25, 4.15);
+  for (const side of [-1, 1]) {
+    kit.box(4.68, 0.12, 2.08, side * 2.075, 11.72, -0.16, m.terracotta, {
+      rz: -side * dormerPitch,
+      solid: false,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -99,6 +157,7 @@ export function build(kit) {
     collideH: 3.2,
   });
   for (const side of [-1, 1]) {
+    kit.box(0.18, 2.56, 1.46, side * 1.22, 1.82, -0.47, m.white, noSolid);
     kit.box(0.96, 2.02, 0.10, side * 0.54, 1.57, 0.28, m.wood, noSolid);
     kit.box(0.96, 0.36, 0.08, side * 0.54, 2.78, 0.28, m.windowWarm, noSolid);
   }

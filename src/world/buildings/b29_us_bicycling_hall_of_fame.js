@@ -16,7 +16,7 @@ export const META = Object.freeze({
   name: 'U.S. Bicycling Hall of Fame (303 3rd St.)',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: Object.freeze({ x: 437.45, z: -250.65, yaw: 0.217 }),
+  origin: Object.freeze({ x: 437.45, z: -250.65, yaw: 0.2173 }),
   detailRadius: 250,
   architecturalStyle: 'Downtown Davis Cycling Heritage Pavilion & Victorian High-Wheel Monument',
   references: Object.freeze([
@@ -32,30 +32,31 @@ export function build(kit) {
 
   // =========================================================================
   // 1. HERITAGE BRICK & CREAM CYCLING PAVILION FACADE & MARQUEE
-  //    All solid structures & colliders strictly inside lx in [-3.6..3.6], lz in [0.1..2.3]
+  //    Colliders strictly inside lx in [-3.6..3.6], lz in [0.1..2.3] (width <= 7.04m)
+  //    Visual backs extend to lz = -1.2m (solid: false) for zero air gap
   // =========================================================================
 
   // 1. Concrete courtyard step plinth
-  kit.box(7.0, 0.16, 2.04, 0, 0.08, 1.18, m.concreteDark, noSolid);
+  kit.box(7.0, 0.16, 3.40, 0, 0.08, 0.50, m.concreteDark, noSolid);
 
   // 2. Main heritage brick pavilion wall
-  kit.box(6.8, 4.50, 0.68, 0, 2.41, 0.48, m.brick, noSolid);
+  kit.box(6.8, 4.50, 2.02, 0, 2.41, -0.19, m.brick, noSolid);
 
   // 3-4. Cream stucco corner pilasters
   for (const sx of [-1, 1]) {
-    kit.box(0.42, 4.58, 0.78, sx * 3.28, 2.45, 0.52, m.stuccoTrim, noSolid);
+    kit.box(0.42, 4.58, 2.11, sx * 3.28, 2.45, -0.145, m.stuccoTrim, noSolid);
   }
 
   // 5-6. Cream stucco crown cornice & stepped brick parapet crest
-  kit.box(7.04, 0.28, 0.90, 0, 4.82, 0.56, m.stuccoTrim, noSolid);
-  kit.box(4.40, 0.44, 0.72, 0, 5.18, 0.52, m.brick, noSolid);
+  kit.box(7.04, 0.28, 2.21, 0, 4.82, -0.095, m.stuccoTrim, noSolid);
+  kit.box(4.40, 0.44, 2.08, 0, 5.18, -0.16, m.brick, noSolid);
 
   // 7-8. Central cream stucco heritage arch & warm backlit museum portal
   kit.arch(2.50, 0.92, 0.24, 0.22, 0, 2.38, 0.88, m.stuccoTrim, noSolid);
   kit.box(2.36, 2.26, 0.06, 0, 1.29, 0.84, m.windowWarm, noSolid);
 
-  // 9. Cantilevered dark-steel entrance marquee backing
-  kit.box(5.36, 1.04, 1.14, 0, 4.15, 1.40, m.darkMetal, noSolid);
+  // 9. Cantilevered dark-steel entrance marquee backing & soffit
+  kit.box(5.36, 1.04, 3.17, 0, 4.15, 0.385, m.darkMetal, noSolid);
 
   // 10. U.S. Bicycling Hall of Fame marquee sign
   kit.sign('U.S. BICYCLING HALL OF FAME', '303 3RD ST. • BIKE CAPITAL USA', 5.2, 0.92, 0, 4.15, 2.0, {

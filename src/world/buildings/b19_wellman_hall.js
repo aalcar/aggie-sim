@@ -11,7 +11,7 @@ export const META = Object.freeze({
   name: 'Wellman Hall (1968 Brutalist-Brick Lecture Rotunda)',
   district: 'CENTRAL_CAMPUS',
   campusId: 627,
-  origin: Object.freeze({ x: -149.56, z: 41.74, yaw: 1.79 }),
+  origin: Object.freeze({ x: -149.56, z: 41.74, yaw: 1.7901 }),
   detailRadius: 240,
   architecturalStyle: '1968 Mid-Century Brick & Precast Concrete Arch Modernism',
   references: Object.freeze([
@@ -23,32 +23,55 @@ export const META = Object.freeze({
 /** @param {import('./types.js').BuildingKit} kit */
 export function build(kit) {
   const m = kit.mats;
+  const noSolid = { solid: false };
 
-  // 1-2. Stepped precast concrete entrance plinth & lecture threshold (walkable, non-solid)
-  kit.box(5.9, 0.12, 2.2, 0, 0.06, 1.25, m.concreteDark, { solid: false });
-  kit.box(4.2, 0.08, 1.4, 0, 0.16, 0.95, m.concrete, { solid: false });
+  // 1-2. Stepped precast concrete entrance plinth & lecture threshold (socketed to lz = -1.2m)
+  kit.box(6.30, 0.12, 3.55, 0, 0.06, 0.575, m.concreteDark, noSolid);
+  kit.box(4.40, 0.08, 2.85, 0, 0.16, 0.225, m.concrete, noSolid);
 
-  // 3-10. Flanking deep red-brick portal piers with concrete bases, capitals & pilasters
+  // 3-10. Flanking deep red-brick portal piers with concrete bases, capitals & socketed returns
   for (const sx of [-1, 1]) {
     const px = sx * 2.42;
-    kit.box(1.12, 0.34, 1.74, px, 0.17, 1.05, m.concreteDark, { solid: false });
+    kit.box(1.12, 0.34, 1.74, px, 0.17, 1.05, m.concreteDark, noSolid);
+    kit.box(1.12, 0.34, 1.50, px, 0.17, -0.45, m.concreteDark, noSolid);
     kit.box(1.04, 4.95, 1.62, px, 2.815, 1.05, m.brick, { solid: true, collideH: 5.4 });
-    kit.box(1.12, 0.28, 1.74, px, 5.43, 1.05, m.concrete, { solid: false });
-    kit.box(0.56, 3.6, 0.08, px, 2.35, 1.88, m.warmBrick, { solid: false });
+    kit.box(1.04, 4.95, 1.50, px, 2.815, -0.45, m.brick, noSolid);
+    kit.box(1.12, 0.28, 1.74, px, 5.43, 1.05, m.concrete, noSolid);
+    kit.box(1.12, 0.28, 1.50, px, 5.43, -0.45, m.concrete, noSolid);
+    kit.box(0.56, 3.6, 0.08, px, 2.35, 1.88, m.warmBrick, noSolid);
+
+    // Outer corner trim & vestibule reveal returns closing edgeL = 6.4m (lx in [-3.18 .. +3.18])
+    kit.box(0.26, 5.54, 1.56, sx * 3.05, 2.80, -0.42, m.brick, noSolid);
+    kit.box(0.14, 3.30, 1.62, sx * 1.88, 1.80, -0.39, m.concreteDark, noSolid);
   }
 
-  // 11-15. Signature Wellman precast concrete semicircular arch, trim & frieze entablature
-  kit.arch(3.8, 1.88, 0.42, 1.48, 0, 3.3, 1.08, m.concrete, { solid: false });
-  kit.arch(3.6, 1.78, 0.16, 0.14, 0, 3.3, 1.84, m.stuccoTrim, { solid: false });
-  kit.box(5.92, 0.44, 1.78, 0, 5.79, 1.06, m.concrete, { solid: false });
-  kit.box(5.86, 0.56, 1.66, 0, 6.29, 1.04, m.brick, { solid: false });
-  kit.box(5.98, 0.18, 1.84, 0, 6.66, 1.06, m.stuccoTrim, { solid: false });
+  // 11-15. Signature Wellman precast concrete semicircular arch, soffit & frieze (socketed to lz = -1.2m)
+  kit.arch(3.8, 1.88, 0.42, 3.02, 0, 3.3, 0.31, m.concrete, noSolid);
+  kit.arch(3.6, 1.78, 0.16, 0.14, 0, 3.3, 1.84, m.stuccoTrim, noSolid);
+  kit.box(6.32, 0.44, 3.15, 0, 5.79, 0.375, m.concrete, noSolid);
+  kit.box(6.24, 0.56, 3.07, 0, 6.29, 0.335, m.brick, noSolid);
+  kit.box(6.38, 0.18, 3.18, 0, 6.66, 0.39, m.stuccoTrim, noSolid);
 
-  // 16-19. Illuminated semicircular arch transom glass & vertical mullions
-  kit.box(3.3, 1.45, 0.08, 0, 4.02, 0.45, m.windowWarm, { solid: false });
+  // 16-19. Socketed brick vestibule backing wall, arch transom glass & mullions
+  kit.box(3.86, 5.36, 1.38, 0, 2.80, -0.51, m.brick, noSolid);
+  kit.box(3.80, 0.16, 1.66, 0, 3.24, -0.37, m.concreteDark, noSolid);
+  kit.box(3.3, 1.45, 0.08, 0, 4.02, 0.45, m.windowWarm, noSolid);
   for (const mx of [-0.9, 0, 0.9]) {
-    kit.box(0.08, 1.48, 0.14, mx, 4.04, 0.48, m.darkMetal, { solid: false });
+    kit.box(0.08, 1.48, 0.34, mx, 4.04, 0.38, m.darkMetal, noSolid);
   }
+
+  // Upper-story Brutalist brick clerestory facade & parapet cornice (ly = 6.75..10.4m, socketed to -1.2m)
+  kit.box(6.24, 3.24, 1.34, 0, 8.37, -0.53, m.brick, noSolid);
+  for (const fx of [-2.95, -1.55, 0, 1.55, 2.95]) {
+    kit.box(0.28, 3.30, 1.58, fx, 8.40, -0.41, m.concrete, noSolid);
+  }
+  for (const wx of [-2.25, -0.78, 0.78, 2.25]) {
+    kit.box(1.06, 1.72, 0.10, wx, 8.42, 0.15, m.windowWarm, noSolid);
+    kit.box(1.18, 0.14, 1.62, wx, 7.50, -0.39, m.concreteDark, noSolid);
+    kit.box(1.18, 0.16, 1.62, wx, 9.34, -0.39, m.concreteDark, noSolid);
+  }
+  kit.box(6.34, 0.34, 1.64, 0, 10.14, -0.38, m.concrete, noSolid);
+  kit.box(6.38, 0.14, 1.68, 0, 10.38, -0.36, m.concreteDark, noSolid);
 
   // 20-25. Recessed circular concrete relief medallions on both brick piers
   for (const sx of [-1, 1]) {
@@ -63,9 +86,9 @@ export function build(kit) {
   }
 
   // 26-29. Digital lecture-hall schedule marquee housing, struts & sign
-  kit.box(4.76, 1.02, 0.12, 0, 4.15, 2.07, m.darkMetal, { solid: false });
+  kit.box(4.76, 1.02, 0.12, 0, 4.15, 2.07, m.darkMetal, noSolid);
   for (const sx of [-1.8, 1.8]) {
-    kit.box(0.14, 0.14, 0.24, sx, 4.15, 1.95, m.steel, { solid: false });
+    kit.box(0.14, 0.14, 0.36, sx, 4.15, 1.90, m.steel, noSolid);
   }
   kit.sign('WELLMAN HALL', 'WELLMAN 2 • WELLMAN 26 • CHEM 2A', 4.6, 0.88, 0, 4.15, 2.15, {
     bg: '#022851',
@@ -77,14 +100,14 @@ export function build(kit) {
 
   // 30-40. Glazed double lecture doors, sidelights, mullions & bronze push-bars
   kit.box(3.72, 3.15, 0.14, 0, 1.775, 0.22, m.windowWarm, { solid: true, collideH: 3.3 });
-  kit.box(3.76, 0.18, 0.22, 0, 2.95, 0.42, m.darkMetal, { solid: false });
+  kit.box(3.76, 0.18, 0.32, 0, 2.95, 0.37, m.darkMetal, noSolid);
   for (const sx of [-1, 1]) {
     kit.box(1.26, 2.65, 0.1, sx * 0.68, 1.56, 0.42, m.glass, { solid: true, collideH: 2.8 });
-    kit.box(0.5, 2.65, 0.08, sx * 1.62, 1.56, 0.42, m.glass, { solid: false });
-    kit.box(0.88, 0.05, 0.06, sx * 0.56, 1.15, 0.5, m.bronze, { solid: false });
+    kit.box(0.5, 2.65, 0.08, sx * 1.62, 1.56, 0.42, m.glass, noSolid);
+    kit.box(0.88, 0.05, 0.06, sx * 0.56, 1.15, 0.5, m.bronze, noSolid);
   }
   for (const dx of [-1.33, 0, 1.33]) {
-    kit.box(0.09, 2.75, 0.14, dx, 1.56, 0.44, m.darkMetal, { solid: false });
+    kit.box(0.09, 2.75, 0.32, dx, 1.56, 0.35, m.darkMetal, noSolid);
   }
 
   // 41-46. Bronze lecture-bell podium with rotating PA horn cone & pulsing acoustic ring

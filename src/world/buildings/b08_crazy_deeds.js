@@ -7,13 +7,15 @@
  * marquee and SPEED_SURGE interaction.
  */
 
+import { STORE_PLACEMENTS } from '../storefronts.js';
+
 export const META = Object.freeze({
   id: 'B08_CRAZY_DEEDS',
   slug: 'b08_crazy_deeds',
   name: 'Crazy Deeds Hot Chicken Kitchen & Reaper Patio',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: { x: 895.95, z: -244.21, yaw: 0 },
+  origin: STORE_PLACEMENTS.CRAZY_DEEDS,
   detailRadius: 240,
   architecturalStyle: 'Downtown Davis Red-Brick Hot Chicken Shack',
   references: [

@@ -11,7 +11,7 @@ export const META = Object.freeze({
   name: 'Kemper Hall & College of Engineering Robotics Plaza',
   district: 'SILO_ENGINEERING',
   campusId: 1063,
-  origin: Object.freeze({ x: -434.32, z: 519.62, yaw: -2.917 }),
+  origin: Object.freeze({ x: -434.32, z: 519.61, yaw: -2.9168 }),
   detailRadius: 260,
   architecturalStyle: 'Postmodern Concrete Frame & High-Tech Cleanroom Engineering',
   references: Object.freeze([
@@ -33,29 +33,41 @@ export function build(kit) {
 
   // -------------------------------------------------------------------------
   // 1. Concrete Plaza Apron, Postmodern Portal Frame & Cleanroom Airlock
-  //    All solids & colliders strictly inside lx in [-6.5 .. 6.5], lz in [0.1 .. 2.5]
+  //    Front colliders stay strictly at lz > 0; rear socket returns extend
+  //    to lz = -1.2m ({ solid: false }) for zero side/back daylight gaps.
   // -------------------------------------------------------------------------
 
-  // 1-2. Walkable concrete plaza apron & raised lab threshold
-  kit.box(12.8, 0.12, 2.34, 0, 0.06, 1.30, m.concrete, { solid: false });
-  kit.box(5.6, 0.06, 1.36, 0, 0.15, 0.86, m.concreteDark, { solid: false });
+  // 1-2. Walkable concrete plaza apron & raised lab threshold (socketed to lz = -1.2)
+  kit.box(12.8, 0.12, 3.67, 0, 0.06, 0.635, m.concrete, { solid: false });
+  kit.box(5.6, 0.06, 2.74, 0, 0.15, 0.17, m.concreteDark, { solid: false });
 
-  // 3-6. Postmodern concrete outer portal piers & dark inner fin piers
+  // Recessed full-height structural backing wall & flank glazing returns (lz = -1.2 .. 0.40)
+  kit.box(12.2, 4.55, 1.42, 0, 2.34, -0.49, m.concreteDark, { solid: false });
+  kit.box(4.92, 0.56, 0.28, 0, 3.98, 0.34, m.darkMetal, { solid: false });
+
+  // 3-6. Postmodern concrete outer portal wing walls, dark inner fin piers & mullions
   for (const sx of [-1, 1]) {
-    kit.box(1.10, 4.65, 1.30, sx * 5.65, 2.325, 0.90, m.concrete, {
-      solid: true,
-      collideH: 4.8,
-    });
-    kit.box(0.46, 4.40, 0.72, sx * 2.85, 2.20, 1.10, m.concreteDark, {
-      solid: true,
-      collideH: 4.8,
-    });
+    kit.box(1.10, 4.65, 2.75, sx * 5.65, 2.325, 0.175, m.concrete, { solid: false });
+    kit.box(0.08, 4.65, 2.70, sx * 6.22, 2.325, 0.15, m.concreteDark, { solid: false });
+    kit.box(1.18, 0.22, 2.78, sx * 5.65, 0.11, 0.19, m.concreteDark, { solid: false });
+    kit.collide(sx * 5.65, 0.90, 1.10, 1.30, 4.8);
+
+    kit.box(0.46, 4.40, 2.66, sx * 2.85, 2.20, 0.13, m.concreteDark, { solid: false });
+    kit.collide(sx * 2.85, 1.10, 0.46, 0.72, 4.8);
+
+    // Flank bay backing wall, transom spandrel & vertical seam mullions
+    kit.box(2.04, 4.10, 1.60, sx * 4.10, 2.15, -0.40, m.concreteDark, { solid: false });
+    kit.box(1.98, 0.54, 0.26, sx * 4.10, 3.96, 0.44, m.darkMetal, { solid: false });
+    kit.box(0.24, 4.05, 0.44, sx * 2.52, 2.15, 0.36, m.darkMetal, { solid: false });
+    kit.box(0.14, 4.05, 0.44, sx * 3.12, 2.15, 0.38, m.darkMetal, { solid: false });
+    kit.box(0.14, 4.05, 0.44, sx * 5.06, 2.15, 0.38, m.darkMetal, { solid: false });
   }
 
-  // 7-9. Heavy concrete portal entablature, steel cornice fascia & sign backing
-  kit.box(12.6, 0.62, 1.80, 0, 4.55, 1.25, m.concrete, { solid: false });
-  kit.box(12.7, 0.16, 1.92, 0, 4.94, 1.28, m.darkMetal, { solid: false });
-  kit.box(5.88, 1.02, 0.14, 0, 4.20, 2.08, m.darkMetal, { solid: false });
+  // 7-9. Underside soffit deck, concrete portal entablature, steel cornice & sign backing
+  kit.box(12.2, 0.10, 3.30, 0, 4.21, 0.45, m.concreteDark, { solid: false });
+  kit.box(12.6, 0.62, 3.35, 0, 4.55, 0.475, m.concrete, { solid: false });
+  kit.box(12.7, 0.16, 3.44, 0, 4.94, 0.52, m.darkMetal, { solid: false });
+  kit.box(5.88, 1.02, 0.20, 0, 4.20, 2.10, m.darkMetal, { solid: false });
 
   // 10-16. Illuminated robotics lobby, glazed cleanroom airlock & bay windows
   kit.box(4.80, 3.60, 0.14, 0, 1.95, 0.25, m.windowWarm, { solid: false });
@@ -66,14 +78,29 @@ export function build(kit) {
   kit.box(1.90, 3.55, 0.12, 4.10, 1.95, 0.45, m.windowWarm, { solid: false });
   kit.box(2.80, 0.06, 0.08, 0, 3.45, 0.44, m.neonCyan, { solid: false });
 
-  // 17-24. Cleanroom stainless-steel sun-breaker louver bays (4 per flank)
+  // 17-24. Cleanroom stainless-steel sun-breaker louver bays (4 per flank) & cheek tie-in rails
   for (const sx of [-1, 1]) {
+    kit.box(0.08, 2.30, 0.62, sx * 3.11, 2.45, 0.63, m.darkMetal, { solid: false });
+    kit.box(0.08, 2.30, 0.62, sx * 5.09, 2.45, 0.63, m.darkMetal, { solid: false });
     for (const ly of [1.55, 2.15, 2.75, 3.35]) {
       kit.box(2.02, 0.08, 0.34, sx * 4.10, ly, 0.72, m.steel, {
         rx: 0.28,
         solid: false,
       });
     }
+  }
+
+  // Upper cleanroom louver penthouse & structural truss tie-ins (lz = -1.2 .. 1.35, clear of gyro)
+  kit.box(11.4, 1.44, 1.40, 0, 5.74, -0.50, m.concreteDark, { solid: false });
+  kit.box(11.6, 0.14, 1.48, 0, 6.53, -0.46, m.darkMetal, { solid: false });
+  for (const ly of [5.35, 5.75, 6.15]) {
+    kit.box(10.8, 0.08, 0.18, 0, ly, 0.18, m.steel, { rx: 0.25, solid: false });
+  }
+  for (const sx of [-1, 1]) {
+    kit.box(0.20, 0.20, 2.55, sx * 2.40, 5.56, 0.075, m.steel, { solid: false });
+    kit.box(0.20, 0.62, 0.20, sx * 2.40, 5.25, 1.24, m.darkMetal, { solid: false });
+    kit.box(0.22, 0.22, 2.55, sx * 4.50, 5.66, 0.075, m.steel, { solid: false });
+    kit.box(0.22, 0.72, 0.22, sx * 4.50, 5.30, 1.24, m.darkMetal, { solid: false });
   }
 
   // -------------------------------------------------------------------------
@@ -100,7 +127,7 @@ export function build(kit) {
     });
     kit.box(0.60, 0.14, 0.60, sx * 2.05, 1.50, 1.72, m.goldMetal, { solid: false });
     kit.box(0.95, 0.05, 0.12, sx * 1.30, 0.15, 1.88, m.neonCyan, { solid: false });
-    kit.box(0.10, 0.06, 1.15, sx * 2.05, 0.15, 0.92, m.neonCyan, { solid: false });
+    kit.box(0.10, 0.06, 1.50, sx * 2.05, 0.15, 0.97, m.neonCyan, { solid: false });
     kit.collide(sx * 2.05, 1.72, 0.58, 0.58, 1.6);
   }
 

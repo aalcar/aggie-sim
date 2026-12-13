@@ -6,6 +6,8 @@
  * Pure data/kit module — zero `'three'` imports.
  */
 
+import { STORE_PLACEMENTS } from '../storefronts.js';
+
 /** @type {import('./types.js').BuildingMeta} */
 export const META = Object.freeze({
   id: 'B09_WOODCHUCKS_PIZZA',
@@ -13,7 +15,7 @@ export const META = Object.freeze({
   name: "Woodchuck's Brick-Oven Pizzeria & Slice Window",
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: { x: 913.34, z: -277.51, yaw: 0 },
+  origin: STORE_PLACEMENTS.WOODCHUCKS_PIZZA,
   detailRadius: 240,
   architecturalStyle: 'Contemporary G Street Brick-Oven Pizzeria',
   references: Object.freeze([

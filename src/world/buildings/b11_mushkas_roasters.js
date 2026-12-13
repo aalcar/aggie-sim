@@ -6,6 +6,8 @@
  * patio (keeping the north 2nd Street / Unitrans bus corridor completely clear).
  */
 
+import { STORE_PLACEMENTS } from '../storefronts.js';
+
 /** @type {import('./types.js').BuildingMeta} */
 export const META = Object.freeze({
   id: 'B11_MUSHKAS_ROASTERS',
@@ -13,7 +15,7 @@ export const META = Object.freeze({
   name: "Mushka's Roasters Drum Roastery & South Patio",
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: { x: 782.87, z: -155.41, yaw: 0 },
+  origin: STORE_PLACEMENTS.MUSHKAS_CAFE,
   detailRadius: 240,
   architecturalStyle: 'Corner Second-Street Artisan Coffee Roastery',
   references: Object.freeze([

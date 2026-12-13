@@ -18,7 +18,7 @@ export const META = Object.freeze({
   name: 'Hart Hall (1928 Spanish Colonial Revival Courtyard)',
   district: 'CENTRAL_CAMPUS',
   campusId: 182,
-  origin: Object.freeze({ x: -95.58, z: 124.49, yaw: 1.788 }),
+  origin: Object.freeze({ x: -95.58, z: 124.49, yaw: 1.7881 }),
   detailRadius: 240,
   architecturalStyle: '1928 William C. Hays Spanish Colonial / Mediterranean Revival',
   references: Object.freeze([
@@ -29,8 +29,8 @@ export const META = Object.freeze({
 
 /**
  * Builds the Hart Hall 1928 Spanish Colonial Revival arched courtyard portal,
- * spiral pilasters, terracotta barrel-tile eave hood, wrought-iron sconces,
- * tiled benches, and animated octagonal Talavera wishing fountain.
+ * spiral pilasters, terracotta barrel-tile eave hood, upper Mediterranean Revival
+ * facade bays, wrought-iron sconces, tiled benches, and animated wishing fountain.
  *
  * @param {import('./types.js').BuildingKit} kit
  */
@@ -38,23 +38,23 @@ export function build(kit) {
   const m = kit.mats;
   const noSolid = { solid: false };
 
-  // 1. Courtyard sandstone plinth & terracotta threshold runner
-  kit.box(13.6, 0.08, 2.30, 0, 0.04, 1.30, m.sandstone, noSolid);
-  kit.box(5.80, 0.05, 0.96, 0, 0.105, 0.64, m.terracotta, noSolid);
+  // 1. Courtyard sandstone plinth & terracotta threshold runner (socketed to lz = -1.2m)
+  kit.box(13.6, 0.08, 3.65, 0, 0.04, 0.625, m.sandstone, noSolid);
+  kit.box(5.80, 0.05, 2.32, 0, 0.105, -0.04, m.terracotta, noSolid);
 
-  // 2. Carved-stucco Spanish Colonial Revival arched entry portal & oak doors
-  kit.box(4.80, 4.85, 0.24, 0, 2.505, 0.24, m.stucco, noSolid);
-  kit.box(2.20, 3.15, 0.08, 0, 1.705, 0.39, m.espresso, noSolid);
-  kit.box(0.06, 2.60, 0.06, 0, 1.44, 0.45, m.darkMetal, noSolid);
-  kit.arch(2.44, 1.22, 0.32, 0.30, 0, 2.48, 0.50, m.stuccoTrim, noSolid);
-  kit.arch(2.86, 1.44, 0.22, 0.20, 0, 2.48, 0.63, m.terracotta, noSolid);
-  kit.box(0.28, 0.36, 0.26, 0, 3.92, 0.65, m.sandstone, noSolid);
+  // 2. Carved-stucco Spanish Colonial Revival arched entry portal & oak doors (socketed to lz = -1.2m)
+  kit.box(4.80, 4.85, 1.56, 0, 2.505, -0.42, m.stucco, noSolid);
+  kit.box(2.20, 3.15, 0.22, 0, 1.705, 0.32, m.espresso, noSolid);
+  kit.box(0.06, 2.60, 0.08, 0, 1.44, 0.44, m.darkMetal, noSolid);
+  kit.arch(2.44, 1.22, 0.32, 1.85, 0, 2.48, -0.275, m.stuccoTrim, noSolid);
+  kit.arch(2.86, 1.44, 0.22, 1.93, 0, 2.48, -0.235, m.terracotta, noSolid);
+  kit.box(0.28, 0.36, 0.56, 0, 3.92, 0.50, m.sandstone, noSolid);
 
-  // 3. Flanking spiral (Solomonic) pilasters on carved sandstone pedestals
+  // 3. Flanking spiral (Solomonic) pilasters on carved sandstone pedestals (socketed to lz = -1.2m)
   for (const side of [-1, 1]) {
     const px = side * 1.52;
     const pz = 0.54;
-    kit.box(0.54, 0.46, 0.46, px, 0.36, pz, m.sandstone, noSolid);
+    kit.box(0.54, 0.46, 1.97, px, 0.36, -0.215, m.sandstone, noSolid);
     kit.cyl(0.14, 0.16, 2.12, px, 1.65, pz, m.stuccoTrim, { segs: 12, solid: false });
     for (const sy of [1.22, 2.04]) {
       kit.ring(0.145, 0.195, px, sy, pz, m.sandstone, {
@@ -64,12 +64,13 @@ export function build(kit) {
         solid: false,
       });
     }
-    kit.box(0.50, 0.24, 0.46, px, 2.83, pz, m.stuccoTrim, noSolid);
+    kit.box(0.50, 0.24, 1.97, px, 2.83, -0.215, m.stuccoTrim, noSolid);
   }
   kit.collide(0, 0.44, 4.80, 0.64, 5.00);
 
-  // 4. Carved "HART HALL • EST. 1928" frieze & terracotta barrel-tile eave hood
-  kit.box(5.40, 0.72, 0.38, 0, 4.44, 0.46, m.stuccoTrim, noSolid);
+  // 4. Carved "HART HALL • EST. 1928" frieze & terracotta barrel-tile eave hood (socketed to lz = -1.2m)
+  kit.box(5.40, 0.72, 1.85, 0, 4.44, -0.275, m.stuccoTrim, noSolid);
+  kit.box(5.16, 0.38, 1.85, 0, 4.98, -0.275, m.stucco, noSolid);
   kit.sign(
     'HART HALL • EST. 1928',
     'WILLIAM C. HAYS • SPANISH COLONIAL REVIVAL',
@@ -77,7 +78,7 @@ export function build(kit) {
     0.58,
     0,
     4.44,
-    0.67,
+    0.68,
     {
       bg: '#3B2316',
       fg: '#F4D078',
@@ -86,14 +87,48 @@ export function build(kit) {
       emissive: true,
     },
   );
-  kit.box(5.80, 0.22, 0.96, 0, 5.02, 0.62, m.terracotta, { rx: 0.28, solid: false });
-  for (const tx of [-1.90, 0, 1.90]) {
-    kit.cyl(0.08, 0.08, 0.98, tx, 5.14, 0.64, m.terracotta, {
+  kit.box(5.80, 0.22, 2.30, 0, 5.21, -0.05, m.terracotta, { rx: 0.28, solid: false });
+  for (const tx of [-2.40, -1.60, -0.80, 0, 0.80, 1.60, 2.40]) {
+    kit.cyl(0.08, 0.08, 2.32, tx, 5.33, -0.03, m.terracotta, {
       rx: Math.PI / 2 + 0.28,
       segs: 8,
       solid: false,
     });
   }
+
+  // 4b. Flanking ground-floor arched Spanish Revival wing bays & upper facade (h = 13.4m, socketed to -1.2m)
+  kit.box(13.4, 12.90, 1.38, 0, 6.53, -0.51, m.stucco, noSolid);
+  for (const side of [-1, 1]) {
+    // Full-height framing corner pilasters
+    kit.box(0.68, 12.90, 1.56, side * 6.45, 6.53, -0.42, m.stuccoTrim, noSolid);
+    kit.box(0.76, 0.36, 1.64, side * 6.45, 0.26, -0.38, m.sandstone, noSolid);
+    kit.box(0.76, 0.28, 1.64, side * 6.45, 12.88, -0.38, m.stuccoTrim, noSolid);
+
+    // Ground-floor courtyard windows behind benches
+    const wx = side * 4.55;
+    kit.box(1.56, 2.10, 0.10, wx, 2.35, 0.20, m.windowWarm, noSolid);
+    kit.arch(1.74, 0.88, 0.20, 1.48, wx, 3.00, -0.46, m.stuccoTrim, noSolid);
+    kit.box(1.78, 0.14, 1.52, wx, 1.24, -0.44, m.sandstone, noSolid);
+    kit.box(0.06, 2.10, 0.10, wx, 2.35, 0.22, m.darkMetal, noSolid);
+  }
+
+  // Horizontal stringcourses & 2nd/3rd-story Mediterranean Revival arched windows
+  for (const by of [5.58, 9.35]) {
+    kit.box(13.5, 0.22, 1.58, 0, by, -0.41, m.stuccoTrim, noSolid);
+  }
+  for (const wy of [7.45, 11.10]) {
+    for (const wx of [-4.55, 0, 4.55]) {
+      const ww = wx === 0 ? 2.10 : 1.48;
+      kit.box(ww, 2.05, 0.10, wx, wy, 0.20, m.windowWarm, noSolid);
+      kit.arch(ww + 0.18, 0.92, 0.20, 1.48, wx, wy + 0.65, -0.46, m.stuccoTrim, noSolid);
+      kit.box(ww + 0.24, 0.14, 1.54, wx, wy - 1.08, -0.43, m.sandstone, noSolid);
+      kit.box(0.06, 2.05, 0.10, wx, wy, 0.22, m.darkMetal, noSolid);
+    }
+  }
+
+  // Rooftop Spanish Colonial cornice & terracotta tile parapet coping (h = 13.4m)
+  kit.box(13.7, 0.30, 1.72, 0, 13.02, -0.34, m.stuccoTrim, noSolid);
+  kit.box(13.9, 0.22, 1.88, 0, 13.30, -0.26, m.terracotta, { rx: 0.16, solid: false });
 
   // 5. Wrought-iron courtyard lantern sconces flanking the arched portal
   for (const side of [-1, 1]) {
@@ -148,6 +183,9 @@ export function build(kit) {
     kit.box(1.92, 0.36, 0.52, bx, 0.26, bz, m.stuccoTrim, noSolid);
     kit.box(2.10, 0.09, 0.62, bx, 0.485, bz, m.terracotta, noSolid);
     kit.box(2.04, 0.44, 0.10, bx, 0.75, bz - 0.24, m.teal, noSolid);
+    for (const armSide of [-1, 1]) {
+      kit.box(0.14, 0.34, 0.56, bx + armSide * 0.96, 0.66, bz, m.stuccoTrim, noSolid);
+    }
     kit.collide(bx, bz, 2.12, 0.66, 0.98);
   }
 

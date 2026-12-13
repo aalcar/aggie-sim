@@ -17,7 +17,7 @@ export const META = Object.freeze({
   name: 'Hattie Weber Museum of Davis (1911 Carnegie-Era Library, 445 C St.)',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: { x: 421.6, z: -505.9, yaw: -1.332 },
+  origin: Object.freeze({ x: 421.6, z: -505.9, yaw: -1.3322 }),
   detailRadius: 240,
   architecturalStyle: '1911 Classical Revival Timber Library Pavilion in Central Park',
   references: Object.freeze([
@@ -37,12 +37,15 @@ export function build(kit) {
   const m = kit.mats;
   const noSolid = { solid: false };
 
-  // 1-2. Raised timber veranda deck & central front steps
-  kit.box(6.50, 0.24, 1.80, 0, 0.12, 1.05, m.white, noSolid);
+  // 1-2. Raised timber veranda deck (back at lz = -1.2) & central front steps
+  kit.box(6.50, 0.24, 3.15, 0, 0.12, 0.375, m.white, noSolid);
   kit.box(2.00, 0.16, 0.36, 0, 0.08, 2.08, m.wood, noSolid);
 
-  // 3-5. 1911 white clapboard front wall & warm reading-room sash windows
-  kit.box(6.30, 3.20, 0.24, 0, 1.84, 0.26, m.white);
+  // 3-5. 1911 white clapboard front wall, corner pilasters (back at lz = -1.2) & sash windows
+  kit.box(6.30, 3.20, 1.58, 0, 1.84, -0.41, m.white, noSolid);
+  for (const px of [-3.05, 3.05]) {
+    kit.box(0.32, 3.20, 1.62, px, 1.84, -0.39, m.white, noSolid);
+  }
   kit.collide(0, 0.36, 6.32, 0.44, 4.20);
   for (const wx of [-1.90, 1.90]) {
     kit.box(1.10, 1.56, 0.08, wx, 1.82, 0.40, m.windowWarm, noSolid);
@@ -65,21 +68,23 @@ export function build(kit) {
     kit.collide(cx, 1.68, 0.44, 0.44, 3.40);
   }
 
-  // 21-22. Entablature frieze beam & historic museum sign
-  kit.box(6.48, 0.72, 1.80, 0, 3.68, 1.06, m.white, noSolid);
+  // 21-22. Entablature frieze beam / portico soffit (back at lz = -1.2) & historic museum sign
+  kit.box(6.48, 0.72, 3.16, 0, 3.68, 0.38, m.white, noSolid);
   kit.sign('HATTIE WEBER MUSEUM', '1911 DAVIS LIBRARY • 445 C ST.', 4.6, 0.88, 0, 3.85, 2.05);
 
-  // 23-26. Carved triangular pediment gable, tympanum & pitched roof planes
+  // 23-26. Carved triangular pediment gable, tympanum & pitched roof planes (backs at lz = -1.2)
   const slopeAngle = Math.atan2(1.48, 3.28);
-  kit.gable(6.56, 1.48, 1.88, 0, 4.04, 1.08, m.white, noSolid);
+  kit.gable(6.56, 1.48, 3.22, 0, 4.04, 0.41, m.white, noSolid);
   kit.gable(5.50, 1.16, 0.10, 0, 4.14, 2.02, m.stuccoTrim, noSolid);
-  kit.box(3.56, 0.10, 1.98, -1.60, 4.82, 1.12, m.concreteDark, { rz: slopeAngle, solid: false });
-  kit.box(3.56, 0.10, 1.98, 1.60, 4.82, 1.12, m.concreteDark, { rz: -slopeAngle, solid: false });
+  kit.box(3.56, 0.10, 3.31, -1.60, 4.82, 0.455, m.concreteDark, { rz: slopeAngle, solid: false });
+  kit.box(3.56, 0.10, 3.31, 1.60, 4.82, 0.455, m.concreteDark, { rz: -slopeAngle, solid: false });
 
-  // 27-35. Vintage rooftop town-clock cupola, dynamic clock dial & brass wind-vane
+  // 27-35. Vintage rooftop town-clock cupola (back at lz = -1.2), dynamic clock dial & brass wind-vane
   const clockY = 5.72;
   const cupolaZ = 1.30;
-  kit.box(1.16, 0.92, 0.96, 0, 5.68, cupolaZ, m.white, noSolid);
+  kit.box(1.16, 0.92, 2.98, 0, 5.68, 0.29, m.white, noSolid);
+  kit.box(1.24, 0.10, 3.04, 0, 6.17, 0.32, m.white, noSolid);
+  kit.box(1.16, 0.22, 2.50, 0, 6.32, 0.05, m.copper, noSolid);
   kit.cone(0.84, 0.56, 0, 6.42, cupolaZ, m.copper, { segs: 4, ry: Math.PI / 4, solid: false });
   kit.ring(0.32, 0.39, 0, clockY, 1.80, m.goldMetal, { segs: 20, solid: false });
   kit.cyl(0.33, 0.33, 0.04, 0, clockY, 1.79, m.white, {

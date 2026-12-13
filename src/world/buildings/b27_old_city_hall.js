@@ -12,7 +12,7 @@ export const META = Object.freeze({
   name: '1938 Historic Davis City Hall & Firehouse (226 F St.)',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: Object.freeze({ x: 831.0, z: -263.35, yaw: 0.224 }),
+  origin: Object.freeze({ x: 831.0, z: -263.35, yaw: 0.2241 }),
   detailRadius: 240,
   architecturalStyle: '1938 Spanish Mission Revival Civic Hall & Hose Tower',
   references: Object.freeze([
@@ -35,22 +35,24 @@ export function build(kit) {
 
   // =========================================================================
   // 1. CIVIC TERRACE PLINTH & SPANISH MISSION REVIVAL FACADE
-  //    Strictly within lx in [-4.9 .. 4.9], lz in [0.12 .. 2.26]
+  //    Colliders strictly within lx in [-4.9 .. 4.9], lz in [0.1 .. 2.2]
+  //    Visual backs extend to lz = -1.2m (solid: false) for zero air gap
   // =========================================================================
-  kit.box(9.8, 0.14, 2.12, 0, 0.07, 1.2, m.concreteDark, { solid: false });
-  kit.box(4.4, 0.06, 1.8, 0, 0.16, 1.25, m.warmBrick, { solid: false });
+  kit.box(9.8, 0.14, 3.46, 0, 0.07, 0.53, m.concreteDark, { solid: false });
+  kit.box(4.4, 0.06, 3.35, 0, 0.16, 0.475, m.warmBrick, { solid: false });
 
   // Main stucco civic hall wall & right-wing brick wainscot + arched window
-  kit.box(9.6, 5.1, 0.48, 0, 2.69, 0.4, m.stucco, { solid: true });
+  kit.box(9.6, 5.1, 1.84, 0, 2.69, -0.28, m.stucco, { solid: false });
   kit.collide(0, 0.4, 9.6, 0.48, 5.4);
 
   kit.box(3.3, 0.96, 0.12, 3.15, 0.62, 0.66, m.brick, { solid: false });
+  kit.box(0.12, 0.96, 1.92, 4.78, 0.62, -0.24, m.brick, { solid: false });
   kit.box(1.2, 1.8, 0.08, 3.45, 2.35, 0.66, m.windowWarm, { solid: false });
   kit.arch(1.35, 0.65, 0.16, 0.14, 3.45, 3.1, 0.68, m.stuccoTrim, { solid: false });
 
   // Mission Revival cornice molding & terracotta barrel-tile coping
-  kit.box(9.7, 0.18, 0.7, 0, 5.3, 0.48, m.stuccoTrim, { solid: false });
-  kit.box(9.8, 0.16, 0.84, 0, 5.47, 0.54, m.terracotta, { solid: false });
+  kit.box(9.7, 0.18, 2.03, 0, 5.3, -0.185, m.stuccoTrim, { solid: false });
+  kit.box(9.8, 0.16, 2.16, 0, 5.47, -0.12, m.terracotta, { solid: false });
 
   // =========================================================================
   // 2. ARCHED CIVIC PORTAL, ENGINE CO. NO. 1 DOORS & RED LANTERN SCONCES
@@ -59,7 +61,7 @@ export function build(kit) {
   kit.box(0.08, 3.2, 0.12, 0, 1.82, 0.72, m.darkMetal, { solid: false });
   for (const sx of [-1, 1]) {
     kit.box(0.54, 0.92, 0.06, sx * 0.52, 2.38, 0.73, m.windowWarm, { solid: false });
-    kit.box(0.56, 3.65, 0.56, sx * 1.45, 1.96, 0.95, m.stucco, { solid: true });
+    kit.box(0.56, 3.65, 2.43, sx * 1.45, 1.96, 0.015, m.stucco, { solid: false });
     kit.collide(sx * 1.45, 0.95, 0.56, 0.56, 3.8);
 
     // Red firehouse lantern sconces flanking the portal
@@ -67,8 +69,8 @@ export function build(kit) {
     kit.sphere(0.13, sx * 1.45, 2.4, 1.42, m.neonRed, { segs: 10, solid: false });
   }
 
-  kit.arch(2.45, 1.15, 0.34, 0.54, 0, 2.85, 0.95, m.stuccoTrim, { solid: false });
-  kit.box(5.1, 0.24, 1.15, 0, 4.1, 1.38, m.stucco, { solid: false });
+  kit.arch(2.45, 1.15, 0.34, 0.62, 0, 2.85, 0.91, m.stuccoTrim, { solid: false });
+  kit.box(5.1, 0.24, 3.17, 0, 4.1, 0.385, m.stucco, { solid: false });
 
   // Historical landmark plaque & 1 warm civic portal light
   kit.sign('HISTORIC CITY HALL • 1938', '226 F ST. • ENGINE CO. NO. 1', 4.8, 0.9, 0, 4.1, 2.0, {
@@ -87,20 +89,20 @@ export function build(kit) {
   const tx = -3.65;
   const tz = 1.15;
 
-  kit.box(1.56, 0.42, 1.48, tx, 0.35, tz, m.brick, { solid: true });
-  kit.box(1.36, 7.2, 1.28, tx, 4.16, tz, m.stucco, { solid: true });
+  kit.box(1.56, 0.42, 3.09, tx, 0.35, 0.345, m.brick, { solid: false });
+  kit.box(1.36, 7.2, 2.99, tx, 4.16, 0.295, m.stucco, { solid: false });
   kit.collide(tx, tz, 1.56, 1.48, 11.8);
 
   // Vertical hose-drying shaft louver window & belfry belt-course ledge
   kit.box(0.68, 2.2, 0.08, tx, 6.1, tz + 0.66, m.windowWarm, { solid: false });
-  kit.box(1.5, 0.2, 1.42, tx, 7.86, tz, m.stuccoTrim, { solid: false });
+  kit.box(1.5, 0.2, 3.06, tx, 7.86, 0.33, m.stuccoTrim, { solid: false });
 
-  // Four belfry corner piers & four Mission arched belfry openings
+  // Four belfry corner piers (rear piers & back extended to lz = -1.2) & four Mission arched openings
   for (const dx of [-0.52, 0.52]) {
-    for (const dz of [-0.48, 0.48]) {
-      kit.box(0.26, 1.8, 0.26, tx + dx, 8.86, tz + dz, m.stucco, { solid: false });
-    }
+    kit.box(0.26, 1.8, 0.26, tx + dx, 8.86, tz + 0.48, m.stucco, { solid: false });
+    kit.box(0.26, 1.8, 2.0, tx + dx, 8.86, -0.2, m.stucco, { solid: false });
   }
+  kit.box(1.3, 1.8, 1.74, tx, 8.86, -0.33, m.stucco, { solid: false });
   kit.arch(0.84, 0.62, 0.18, 0.2, tx, 8.95, tz + 0.48, m.stuccoTrim, { solid: false });
   kit.arch(0.84, 0.62, 0.18, 0.2, tx, 8.95, tz - 0.48, m.stuccoTrim, { solid: false });
   kit.arch(0.76, 0.62, 0.18, 0.2, tx - 0.52, 8.95, tz, m.stuccoTrim, {
@@ -112,8 +114,9 @@ export function build(kit) {
     solid: false,
   });
 
-  // Belfry cornice, terracotta hipped pyramid cap & brass finial (tops at ly = 11.80)
-  kit.box(1.54, 0.24, 1.46, tx, 9.88, tz, m.stuccoTrim, { solid: false });
+  // Belfry cornice, rear roof ridge, terracotta hipped pyramid cap & brass finial (tops at ly = 11.80)
+  kit.box(1.54, 0.24, 3.08, tx, 9.88, 0.34, m.stuccoTrim, { solid: false });
+  kit.box(1.36, 0.32, 1.74, tx, 10.16, -0.33, m.terracotta, { solid: false });
   kit.cone(1.04, 1.62, tx, 10.81, tz, m.terracotta, {
     segs: 4,
     ry: Math.PI / 4,
