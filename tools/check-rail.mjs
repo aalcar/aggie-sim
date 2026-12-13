@@ -4,8 +4,24 @@ import { createCrime } from '../src/crime/crime.js';
 import { createWallet } from '../src/crime/wallet.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { createWorldInteract } from '../src/player/world_interact.js';
-import { liveries, trainRotation, STOPS, railCamera, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
+import { readFile } from 'node:fs/promises';
+import { DAVIS_RAIL, trackPoint, liveries, trainRotation, STOPS, railCamera, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
 
+// Keep both ends of every modeled segment on a single streamed rail way.
+const {roads}=JSON.parse(await readFile(new URL('../data/davis_chunks.json',import.meta.url),'utf8'));
+const links=new Set();
+for(const {kind,points} of roads) if(kind==='rail'){
+  for(let i=1;i<points.length;i++){
+    links.add(points[i-1]+'|'+points[i]);
+    links.add(points[i]+'|'+points[i-1]);
+  }
+}
+for(let i=1;i<DAVIS_RAIL.length;i++)
+  assert(links.has(DAVIS_RAIL[i-1]+'|'+DAVIS_RAIL[i]),'Missing Davis track segment '+i);
+for(let d=-150;d<150;d++){
+  const a=trackPoint(STOPS[0],d), b=trackPoint(STOPS[0],d+1);
+  assert(Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-1)<.01,'Train jumps at offset '+d);
+}
 const fleet=trainRotation();
 assert.equal(liveries.length,3);
 for(let i=0;i<liveries.length;i++){

@@ -3,13 +3,15 @@
  * & Brass Departure Bell). Pure BuildingKit module — zero `'three'` imports.
  */
 
+import { DEPOT_POSE } from '../rail.js';
+
 export const META = Object.freeze({
   id: 'B06_DAVIS_TRAIN_DEPOT',
   slug: 'b06_davis_train_depot',
   name: '1913 Southern Pacific Davis Depot Platform Pavilion',
   district: 'RAIL_CORRIDOR',
   campusId: null,
-  origin: Object.freeze({ x: 1026.42, z: -193.61, yaw: 0 }),
+  origin: Object.freeze({...DEPOT_POSE}),
   detailRadius: 260,
   architecturalStyle: '1913 California Mission Revival Depot',
   references: Object.freeze([

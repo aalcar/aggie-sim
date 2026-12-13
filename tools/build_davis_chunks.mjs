@@ -1,3 +1,4 @@
+import { depotBox } from '../src/world/rail.js';
 import {siloBlocks,siloTower,shopFootprint,truckOffsets} from '../src/world/silo-layout.js';
 import {UNITRANS_STOPS,UNITRANS_ROUTES,roundPolylineCorners} from '../src/world/unitrans_routes.js';
 import {terminalIslands} from '../src/world/transit.js';
@@ -83,12 +84,12 @@ reserve(L.SILO_CASINO,siloTower.x-center.x,siloTower.z-center.z,siloTower.r*2,si
 for(const z of truckOffsets) reserve(L.SILO_CASINO,-257.6-center.x,361+z-center.z,2.4,5.25);
 index({footprint:shopFootprint});
 reserve(L.TERCERO_COWS,0,-22,22,12);
-reserve(L.AMTRAK_DEPOT,0,-16,30,15.4);
+index(depotBox(0,0,30,15.4));
 reserve(L.AMTRAK_DEPOT,7.7,10,1.6,6.4);
 for(const side of [-1,1]) {
   reserve(L.ARBORETUM_FENCE,side*7.5,0,2.4,9.5);
-  reserve(L.AMTRAK_DEPOT,side*9,-5.4,10,1.4);
-  reserve(L.AMTRAK_DEPOT,side*18,-9,.45,.45);
+  index(depotBox(side*9,10.6,10,1.4));
+  index(depotBox(side*18,7,.45,.45));
 }
 for(const store of Object.values(PARODY_TARGETS)) index({footprint:storeFootprint(store.id).footprint});
 

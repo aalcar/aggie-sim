@@ -20,6 +20,9 @@ export const META = Object.freeze({
   references: Object.freeze([
     'https://localwiki.org/davis/Social_Sciences_and_Humanities_Building',
     'https://campusmap.ucdavis.edu/',
+    'https://theaggie.org/2016/11/01/maneuvering-through-the-maze/',
+    'https://lettersandsciencemag.ucdavis.edu/uc-davis-death-star-lost-and-found-myth-and-fact-social-sciences-and-humanities',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/100612/42417',
   ]),
 });
 

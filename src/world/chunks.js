@@ -1,3 +1,7 @@
+import { walker as walkerModel } from './walker.js';
+import { DAVIS_RAIL } from './rail.js';
+import { appendDeathStar } from './deathStar.js';
+import { hallFinishes, dressHall } from './scienceHalls.js';
 import {engineering} from './engineering.js';
 import {latitude} from './latitude.js';
 import {parking} from './parking.js';
@@ -943,7 +947,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       vertices.reverse();
     }
   }
-  const custom=parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
+  const custom=walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
   engineering(bldg,baseY,modelBeam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
@@ -952,6 +956,12 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   const id=bldg.campusId;
   const chemistry=id===579 || id===580;
   const mondavi=id===1125, museum=id===1321, social=id>=1079 && id<=1082;
+  if(social) {
+    appendDeathStar(bldg, mainBuilder, winBuilder, silBuilder, modelBeam);
+    return;
+  }
+  const hall=hallFinishes[id];
+  if(hall) dressHall(bldg,baseY,modelBeam,modelFace);
   const sproul=id===446, mrak=id===474, scc=id===1256, tlc=id===1407;
   const hickey=id===232 || id===231, northSouth=id===208 || id===209;
   const hart=id===182, wellman=id===627, walker=id===179, kemper=id===1063, arc=id===1175;
@@ -979,7 +989,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   if(bldg.name==='Quad Parking Structure' || bldg.name==='Gateway Parking Structure') {
     pal={wall:0xbec0ba,roof:0x6c7075,trim:0x8d4532};
   }
-  pal=engineeringPalettes[id]??pal;
+  pal=hall??engineeringPalettes[id]??pal;
   if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
   if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
   if(sproul) {
@@ -1029,7 +1039,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       appendWallQuad(silBuilder, x0, z0, x1, z1, y0, yTop, nx, nz, silCol);
     }
 
-    if(custom) continue;
+    if(custom || hall) continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
     const story=(h-trimH)/floors;
     if(id && len>=5) {
@@ -1042,9 +1052,9 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
             baseY+(h+start)/2,.36,trimCol);
         }
       }
-      if(chemistry || social || mondavi || sproul || mrak || scc || tlc || (i===front && floors>1)) {
+      if(chemistry || mondavi || sproul || mrak || scc || tlc || (i===front && floors>1)) {
         for(let f=1;f<floors;f++) {
-          const dOut=social ? 1.35 : (sproul || mrak) ? 0.34 : scc ? 0.32 : 0.48;
+          const dOut=(sproul || mrak) ? 0.34 : scc ? 0.32 : 0.48;
           beam(len, scc ? 0.22 : 0.25, dOut, f*story, scc ? 0.14 : 0.12, trimCol);
         }
       }
@@ -1123,7 +1133,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
         const wy0=baseY+(fl+(glass ? .09:.31))*story;
         const wy1=baseY+(fl+(glass ? .94:.79))*story;
         const bays=Math.max(1,Math.floor(len/(glass?2.4:bldg.style==='industrial'?12:4)));
-        const gap=social ? .12:glass ? .03:bldg.style==='dorm' ? .48:.24;
+        const gap=glass ? .03:bldg.style==='dorm' ? .48:.24;
         for(let j=0;j<bays;j++) {
           const a=(j+gap*.5)/bays, b=(j+1-gap*.5)/bays;
           if(fl===0 && i===front && a<.5+1.7/(len-2*margin) && b>.5-1.7/(len-2*margin)) continue;
@@ -1185,7 +1195,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       }
     }
   } else if(!custom) addRoofCap(mainBuilder, roofCol);
-  if (!custom && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
+  if (!custom && !hall && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -1261,7 +1271,7 @@ function createFallbackCorridorData() {
     { name: 'Quad Bike Spine', type: 'bike', width: 4.5, points: [[mu.x, -120], [mu.x, shields.z], [mu.x, 540]] },
     { name: 'East Campus Bike Path', type: 'bike', width: 4, points: [[ds.x, -120], [ds.x, 240], [ds.x, 540]] },
     { name: 'Tercero Dairy Lane', type: 'bike', width: 4, points: [[silo.x, silo.z], [-520, 480], [tercero.x, tercero.z]] },
-    { name: 'Amtrak Capitol Corridor', type: 'rail', width: 3.4, points: [[depot.x - 110, depot.z + 280], [depot.x + 12, depot.z], [depot.x + 140, depot.z - 320]] },
+    { name: 'Amtrak Capitol Corridor', type: 'rail', width: 3.4, points: DAVIS_RAIL },
   ];
 
   const roundabouts = [
@@ -1786,7 +1796,10 @@ export function createChunkManager(scene, terrain, lighting) {
     for (let i = 0; i < rawBuildings.length; i++) {
       const b = normalizeBuilding(rawBuildings[i]);
       if (!b) continue;
-      const baseY = getGround(b.cx, b.cz);
+      const sunken=b.campusId>=1079 && b.campusId<=1082;
+      const baseY = sunken ? 0 : getGround(b.cx, b.cz);
+      const hall=hallFinishes[b.campusId];
+      if(hall) b.height=hall.height;
       if (b.name === 'Pence Gallery') { b.height = 9.4; b.levels = 2; }
       else if (b.name === 'Varsity Theatre') { b.height = 9.8; b.levels = 2; }
       else if (b.name === 'Quad Parking Structure' || b.name === 'Gateway Parking Structure') { b.height = 13.6; b.levels = 4; }
@@ -1798,6 +1811,7 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // The district supplies full models. Keep the survey collision polygons
       // here, and keep the plain extrusions for the standalone GIS catalog.
+      if(!isCampusOnlyMode && [446,1256].includes(b.campusId)) continue;
       if(isCampusOnlyMode || ![578,1071,1072].includes(b.campusId))
         appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
       if (
@@ -1809,9 +1823,9 @@ export function createChunkManager(scene, terrain, lighting) {
           ...b.aabb,
           footprint: b.footprint,
           holes: b.holes,
-          baseY,
+          baseY: sunken ? -3.6 : baseY,
           topY: baseY + b.height,
-          height: b.height,
+          height: b.height + (sunken ? 3.6 : 0),
         };
         colliders.push(col);
         const gx0 = Math.floor(col.minX / COLLIDER_CELL);
@@ -1855,6 +1869,11 @@ export function createChunkManager(scene, terrain, lighting) {
       const r = Math.max(1.4, Number(t.radius ?? t.r ?? h * 0.34));
       const baseY = getGround(tx, tz);
 
+      // Keep the paved lower court and entry aprons at Giedt and Briggs clear.
+      if(tx>92 && tx<176 && tz>-164 && tz< -91 && baseY<-.1) continue;
+      if(Math.hypot(tx+501,tz-450)<6) continue;
+      const bx=tx+572,bz=tz-233;
+      if(Math.abs(.977*bx-.213*bz)<15 && Math.abs(.213*bx+.977*bz)<4) continue;
       // Skip trees that land in deep water
       if (terrain?.isWater?.(tx, tz)) continue;
 

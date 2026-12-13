@@ -22,6 +22,8 @@ const buildings=Object.values(game.chunks).flatMap(c=>c.buildings).filter(b=>b.f
 // overlap filter should fail here even if the source catalog still loads.
 /** @type {Array<[string,number,number]>} */
 const spans=[
+  ['Walker Hall',86,56],['Sproul Hall',42,24],['Student Community Center',65,50],
+  ['Khaira Lecture Hall',40,39],['Giedt Hall',52,45],['Briggs Hall',123,108],
   ['Bainer Hall',170,135],['Physics Building',70,72],['Kemper Hall',117,73],
   ['Ghausi Hall',43,89],['Latitude Dining Commons',41,83],
   ['Segundo Electric Vehicle Garage',6,31],['Pavilion Parking Structure',108,74],
@@ -60,6 +62,21 @@ const ds=CAMPUS_LANDMARKS.DEATH_STAR;
 const {x,z}=latLonToWorld(ds.lat,ds.lon);
 const wings=buildings.filter(b=>b.name==='Social Sciences & Humanities');
 assert.equal(wings.length,4);
+// Walk the bent passage from the north stairs through the sunken court
+// and out the narrow southeast slot. Test between corners as well as at them.
+const passage=[
+  [125.21,-165.75],[120.65,-158.57],[124.07,-154.63],[124.54,-153.14],
+  [119.72,-145.54],[118.56,-140.36],[127,-135],[135.25,-125.61],
+  [140.32,-122.4],[142.35,-118.14],[154,-110.75],[157.08,-115.6],
+  [162.31,-112.28],[167.28,-107.05],
+];
+for(let i=1;i<passage.length;i++){
+  const [a,b]=passage[i-1],[c,d]=passage[i];
+  for(let step=0;step<=50;step++){
+    const px=a+(c-a)*step/50, pz=b+(d-b)*step/50;
+    assert(wings.every(wing=>wallDistance(wing,px,pz).distance>1.3),'Blocked SSH passage '+i);
+  }
+}
 assert(Math.min(...wings.map(b=>wallDistance(b,x,z).distance))<10);
 assert(buildings.every(b=>wallDistance(b,x,z).distance>2));
 const court={footprint:[[0,0],[20,0],[20,20],[0,20]],holes:[[[5,5],[5,15],[15,15],[15,5]]]};
