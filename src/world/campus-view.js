@@ -4,6 +4,7 @@ import {loadCampus,bounds} from './campus.js';
 import {createChunkManager} from './chunks.js';
 import {createTerrain} from './terrain.js';
 import {createLandmarks} from './landmarks.js';
+import {createBuildings} from './buildings/index.js';
 import {rideFrame,railCamera} from './rail.js';
 import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
 
@@ -35,6 +36,8 @@ function resize(){
 orbit.addEventListener('change',render);
 addEventListener('resize',resize);
 let animation=0;
+/** @type {any} */
+let detailedBuildings=null;
 function show(label,target,eye,detail=true) {
   cancelAnimationFrame(animation);
   if(animation) {
@@ -46,6 +49,9 @@ function show(label,target,eye,detail=true) {
   streetScene.visible=false;
   models.visible=detail;
   catalog.visible=!detail;
+  if(detail && detailedBuildings) {
+    detailedBuildings.update(0.016,{x:target[0],y:target[1],z:target[2]},{streetlampIntensity:0.35});
+  }
   $('output').textContent=label;
   const lat=WORLD_ORIGIN.lat-eye[2]/WORLD_ORIGIN.metersPerLatDegree;
   const lon=WORLD_ORIGIN.lon+eye[0]/WORLD_ORIGIN.metersPerLonDegree;
@@ -58,6 +64,7 @@ function show(label,target,eye,detail=true) {
 }
 try {
   createLandmarks(models,terrain,null);
+  detailedBuildings=createBuildings(models,terrain,null);
   const station=CAMPUS_LANDMARKS.AMTRAK_DEPOT;
   const {x,z}=latLonToWorld(station.lat,station.lon);
   async function downtown(label,target,eye) {

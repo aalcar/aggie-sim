@@ -947,9 +947,11 @@ export function createPlayerController({
   let jumpStartZ = spawn.z;
   let rampLaunchCooldown = 0;
 
-  // Boost Pads, Tokens & Bell state
+  // Boost Pads, Speed Surges, Tokens & Bell state
   let boostPadTimer = 0;
   let boostPadCooldown = 0;
+  let surgeTimer = 0;
+  let surgeBonusSpeed = 0;
   let tokensCollected = 0;
   let bellCooldown = 0;
 
@@ -1365,6 +1367,98 @@ export function createPlayerController({
     const fz = -Math.cos(yaw);
     vx += fx * 4.5;
     vz += fz * 4.5;
+  }
+
+  /**
+   * Grant a temporary flat bonus speed surge (from campus espresso bars, repair docks, etc.).
+   * @param {number} [bonusSpeed]
+   * @param {number} [durationS]
+   */
+  function applySpeedSurge(bonusSpeed = 12, durationS = 8) {
+    const safeBonus = Number.isFinite(bonusSpeed) ? clamp(bonusSpeed, 0, 28) : 12;
+    const safeDur = Number.isFinite(durationS) ? clamp(durationS, 0.5, 30) : 8;
+    surgeBonusSpeed = Math.max(surgeTimer > 0 ? surgeBonusSpeed : 0, safeBonus);
+    surgeTimer = Math.max(surgeTimer, safeDur);
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const curSpd = Math.hypot(vx, vz);
+    const kickSpd = Math.min(58, Math.max(curSpd + 4, (isBiking ? getActiveBikeBaseSpeed() : TUNING.sprintSpeed) + safeBonus * 0.5));
+    if (curSpd > 0.25) {
+      vx = (vx / curSpd) * kickSpd;
+      vz = (vz / curSpd) * kickSpd;
+    } else {
+      vx = fx * kickSpd * 0.5;
+      vz = fz * kickSpd * 0.5;
+    }
+    spawnBurst(
+      x,
+      y + 0.85,
+      z,
+      12,
+      [P.aggieGold, 0x00e5ff, 0xffffff],
+      [2.4, 5.5],
+      [1.2, 3.6],
+      [0.45, 0.85],
+      [0.3, 0.58],
+      true,
+    );
+  }
+
+  /**
+   * Teleport player smoothly to a world coordinate (including elevated walkable roofs).
+   * @param {number} nx
+   * @param {number} ny
+   * @param {number} nz
+   * @param {number} [nextYaw]
+   */
+  function teleportTo(nx, ny, nz, nextYaw) {
+    if (ride || isBusted) return false;
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) return false;
+    x = nx;
+    z = nz;
+    groundY = sampleGround(x, z);
+    y = Number.isFinite(ny) ? ny : groundY;
+    if (Number.isFinite(nextYaw)) yaw = wrapAngle(/** @type {number} */ (nextYaw));
+    vx = 0;
+    vy = 0;
+    vz = 0;
+    isGrounded = true;
+    isDrifting = false;
+    resetDriftState(true);
+    resetAirStunt();
+    visualSpin = 0;
+    visualFlip = 0;
+    ragdollTimer = 0;
+    launch = null;
+    ragdollCooldown = 0;
+    ragdollAngleX = 0;
+    ragdollAngleZ = 0;
+    currentLean = 0;
+    wheeliePitch = 0;
+    visuals.root.position.set(x, y, z);
+    visuals.root.rotation.y = yaw;
+    spawnBurst(
+      x,
+      y + 0.9,
+      z,
+      16,
+      [P.aggieGold, 0x00e5ff, 0xffffff],
+      [2.5, 6.2],
+      [1.4, 4.2],
+      [0.5, 0.95],
+      [0.35, 0.65],
+      true,
+    );
+    bus.emit('player:move', {
+      x,
+      y,
+      z,
+      yaw,
+      isBiking,
+      carryingRegisterId,
+      heatStars,
+    });
+    return true;
   }
 
   function setVirtualInput(dx, dz) {
@@ -2042,7 +2136,7 @@ export function createPlayerController({
       driftSparkAccum = 0;
     }
 
-    const hasFlameTrail = (nitroActive || methaneTimer > 0 || driftBoostTimer > 0 || boostPadTimer > 0) && speed > 1.2;
+    const hasFlameTrail = (nitroActive || methaneTimer > 0 || driftBoostTimer > 0 || boostPadTimer > 0 || surgeTimer > 0) && speed > 1.2;
     if (hasFlameTrail) {
       trailSpawnAccum += dt * 32;
       while (trailSpawnAccum >= 1) {
@@ -2168,6 +2262,10 @@ export function createPlayerController({
       if (driftBoostTimer === 0) driftBoostMult = 1;
     }
     if (boostPadTimer > 0) boostPadTimer = Math.max(0, boostPadTimer - dt);
+    if (surgeTimer > 0) {
+      surgeTimer = Math.max(0, surgeTimer - dt);
+      if (surgeTimer === 0) surgeBonusSpeed = 0;
+    }
     if (boostPadCooldown > 0) boostPadCooldown = Math.max(0, boostPadCooldown - dt);
     if (rampLaunchCooldown > 0) rampLaunchCooldown = Math.max(0, rampLaunchCooldown - dt);
     if (bellCooldown > 0) bellCooldown = Math.max(0, bellCooldown - dt);
@@ -2234,7 +2332,7 @@ export function createPlayerController({
         (methaneTimer > 0 ? TUNING.methaneMult : 1) *
         (driftBoostTimer > 0 ? driftBoostMult : 1);
       const waterMult = isInWater ? TUNING.waterSpeedMult : 1;
-      const padBonus = boostPadTimer > 0 ? 16.0 : 0;
+      const padBonus = (boostPadTimer > 0 ? 16.0 : 0) + (surgeTimer > 0 ? surgeBonusSpeed : 0);
       const maxSpeed = (baseSpeed * crimeSpeedMult * localBoostMult * adminSpeedMult + padBonus) * waterMult;
 
       if (isBiking) {
@@ -2743,6 +2841,8 @@ export function createPlayerController({
     ringBell,
     applyCaffeineBoost,
     applyMethaneBoost,
+    applySpeedSurge,
+    teleportTo,
     getMesh: () => visuals.root,
     dispose,
   };

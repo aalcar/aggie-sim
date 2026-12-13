@@ -12,6 +12,7 @@ import { createLighting } from './lighting.js';
 import { createTerrain } from '../world/terrain.js';
 import { createChunkManager } from '../world/chunks.js';
 import { createLandmarks } from '../world/landmarks.js';
+import { createBuildings } from '../world/buildings/index.js';
 import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
@@ -65,9 +66,11 @@ export async function createWorld({
   ]);
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
+  const buildings = createBuildings(engine.scene, terrain, lighting, { bus });
   const billboards = createBillboards(engine.scene, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
+  const buildingColliders = buildings.colliders || [];
   /**
    * @param {number} x
    * @param {number} z
@@ -80,6 +83,12 @@ export async function createWorld({
     const r = radius + 24;
     for (let i = 0; i < landmarkColliders.length; i++) {
       const c = landmarkColliders[i];
+      if (c.minX <= x + r && c.maxX >= x - r && c.minZ <= z + r && c.maxZ >= z - r) {
+        chunkCols.push(c);
+      }
+    }
+    for (let i = 0; i < buildingColliders.length; i++) {
+      const c = buildingColliders[i];
       if (c.minX <= x + r && c.maxX >= x - r && c.minZ <= z + r && c.maxZ >= z - r) {
         chunkCols.push(c);
       }
@@ -222,7 +231,10 @@ export async function createWorld({
     player,
     landmarks,
     ambient,
-    billboards, transit,
+    billboards,
+    transit,
+    buildings,
+    engine,
   });
 
   // Prime initial chunk streaming around spawn before first frame
@@ -274,6 +286,7 @@ export async function createWorld({
     const lightState = lighting.getState();
     const camClock = resolveClockT();
     landmarks.update(dt, camClock, lightState);
+    buildings.update(dt, p, lightState);
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
     entities.update(dt);
@@ -294,6 +307,7 @@ export async function createWorld({
     terrain,
     chunks,
     landmarks,
+    buildings,
     billboards,
     ambient,
     entities,
@@ -322,6 +336,7 @@ export async function createWorld({
       entities.dispose();
       ambient.dispose();
       billboards.dispose();
+      buildings.dispose();
       landmarks.dispose();
       chunks.dispose?.();
       terrain.dispose?.();
