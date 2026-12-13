@@ -12,13 +12,13 @@
  * Model convention: forward = -Z, yaw = Math.atan2(-fx, -fz) (matches Three.js rotation.y & minimap).
  */
 import * as THREE from 'three';
-import {
-  CAMPUS_LANDMARKS,
-  PARODY_TARGETS,
-  DavisBus,
-  latLonToWorld,
-} from '../../contracts/WORLD_CONTRACT.js';
+import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import {
+  UNITRANS_STOPS,
+  UNITRANS_ROUTES,
+  roundPolylineCorners,
+} from './unitrans_routes.js';
 
 const P = STYLE_GUIDE.palette;
 const UNITRANS_RED = 0xc8102e;
@@ -243,18 +243,42 @@ function buildRouteMetrics(points, stops) {
     cumLengths.push(totalLength);
   }
 
-  /** @type {Array<{ dist: number, stopId: string }>} */
-  const stopDists = [];
-  for (let i = 0; i < n; i++) {
-    const [px, pz] = points[i];
-    for (let s = 0; s < stops.length; s++) {
-      const st = stops[s];
-      if (Math.hypot(px - st.roadX, pz - st.roadZ) < 6.0) {
-        stopDists.push({ dist: cumLengths[i], stopId: st.id });
-        break;
+  /** @type {Array<{ dist: number, stopId: string, off: number }>} */
+  const matches = [];
+  for (let s = 0; s < stops.length; s++) {
+    const st = stops[s];
+    let bestOff = 6.5;
+    let bestDist = -1;
+    for (let i = 0; i < n; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % n];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const l2 = dx * dx + dz * dz;
+      const u = l2 > 1e-6 ? Math.max(0, Math.min(1, ((st.roadX - a[0]) * dx + (st.roadZ - a[1]) * dz) / l2)) : 0;
+      const px = a[0] + dx * u;
+      const pz = a[1] + dz * u;
+      const d = Math.hypot(px - st.roadX, pz - st.roadZ);
+      if (d <= bestOff) {
+        bestOff = d;
+        bestDist = cumLengths[i] + segLengths[i] * u;
+      }
+    }
+    if (bestDist >= 0) {
+      const normDist = ((bestDist % totalLength) + totalLength) % totalLength;
+      const tooClose = matches.some((m) => {
+        if (m.stopId !== st.id) return false;
+        const delta = Math.abs(m.dist - normDist);
+        return Math.min(delta, totalLength - delta) < 40;
+      });
+      if (!tooClose) {
+        matches.push({ dist: normDist, stopId: st.id, off: bestOff });
       }
     }
   }
+
+  matches.sort((a, b) => a.dist - b.dist);
+  const stopDists = matches.map(({ dist, stopId }) => ({ dist, stopId }));
 
   return { segLengths, cumLengths, totalLength, stopDists };
 }
@@ -305,84 +329,11 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
 
-  // Contract-derived key landmarks
-  const mu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-  const shields = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-  const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-  const crazy = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
-  const depot = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
-
   // =========================================================================
-  // 1. SIX GLOWING UNITRANS BUS STOP SHELTERS (verified >= 11m clear of all buildings)
+  // 1. SIX GLOWING UNITRANS BUS STOP SHELTERS (curb-aligned, road-network verified)
   // =========================================================================
-  const gStX = Math.round(crazy.x - 14); // ~882 (G Street corridor)
-  const siloX = Math.round(silo.x);      // ~-287 (California Ave)
-  const depotX = Math.round(depot.x - 16); // ~1010
-  const depotZ = Math.round(depot.z + 6);  // ~-172
-
   /** @type {BusStopDef[]} */
-  const BUS_STOPS = [
-    {
-      id: 'STOP_MU',
-      name: 'MU Terminal',
-      roadX: Math.round(mu.x),
-      roadZ: -140,
-      shelterX: Math.round(mu.x),
-      shelterZ: -148,
-      shelterYaw: 0,
-      lines: 'A • B • D • G • V • W',
-    },
-    {
-      id: 'STOP_SILO',
-      name: 'Silo Terminal',
-      roadX: siloX,
-      roadZ: 290,
-      shelterX: siloX - 8,
-      shelterZ: 290,
-      shelterYaw: Math.PI * 0.5,
-      lines: 'A • B • V • W',
-    },
-    {
-      id: 'STOP_SHIELDS',
-      name: 'Shields Plaza',
-      roadX: Math.round(shields.x),
-      roadZ: 214,
-      shelterX: Math.round(shields.x) - 9,
-      shelterZ: 214,
-      shelterYaw: Math.PI * 0.5,
-      lines: 'A • B',
-    },
-    {
-      id: 'STOP_TERCERO',
-      name: 'Tercero Stop',
-      roadX: -810,
-      roadZ: 560,
-      shelterX: -818,
-      shelterZ: 560,
-      shelterYaw: Math.PI * 0.5,
-      lines: 'V • W',
-    },
-    {
-      id: 'STOP_DOWNTOWN_G',
-      name: 'Downtown G St.',
-      roadX: gStX,
-      roadZ: -240,
-      shelterX: gStX - 8,
-      shelterZ: -240,
-      shelterYaw: Math.PI * 0.5,
-      lines: 'G • D',
-    },
-    {
-      id: 'STOP_AMTRAK',
-      name: 'Amtrak Depot',
-      roadX: depotX,
-      roadZ: depotZ,
-      shelterX: depotX + 8,
-      shelterZ: depotZ,
-      shelterYaw: -Math.PI * 0.5,
-      lines: 'G • D',
-    },
-  ];
+  const BUS_STOPS = UNITRANS_STOPS;
 
   // Shared shelter geometries & materials
   const matShelterNavy = trackMat(new THREE.MeshStandardMaterial({ color: P.aggieNavy, roughness: 0.55, metalness: 0.25 }));
@@ -488,168 +439,17 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
 
   // =========================================================================
   // 2. SIX MOVING UNITRANS LONDON DOUBLE-DECKER BUSES
-  //    Every loop is surveyed clear of all 1,965 campus buildings, landmarks & water (>= 3.0m clearance)
+  //    Every loop follows real road polylines with Bezier corner rounding
   // =========================================================================
   /** @type {RouteDef[]} */
-  const ROUTE_DEFS = [
-    {
-      id: 'unitrans_A',
-      line: 'A',
-      headsign: 'A • SILO TERMINAL',
-      speed: 16.5,
-      phase: 0.04,
-      points: [
-        [0, -140],        // MU Terminal
-        [-156, 132],
-        [-162, 156],
-        [-168, 192],
-        [-234, 252],
-        [-264, 294],
-        [siloX, 290],     // Silo Terminal
-        [-48, 294],
-        [-12, 228],
-        [0, 214],         // Shields Plaza
-        [114, 42],
-        [234, -84],
-        [222, -156],
-        [204, -174],
-        [18, -150],
-      ],
-    },
-    {
-      id: 'unitrans_V',
-      line: 'V',
-      headsign: 'V • WEST VILLAGE',
-      speed: 18.0,
-      phase: 0.12,
-      points: [
-        [siloX, 290],     // Silo Terminal
-        [-750, 306],
-        [-810, 504],
-        [-810, 560],      // Tercero Stop
-        [-810, 200],
-        [-804, -6],
-        [-756, -60],
-        [-600, -180],
-        [-594, -114],
-        [-570, -96],
-        [-282, -78],
-        [0, -140],        // MU Terminal
-        [-156, 132],
-        [-162, 156],
-        [-168, 192],
-        [-234, 252],
-        [-264, 294],
-      ],
-    },
-    {
-      id: 'unitrans_G',
-      line: 'G',
-      headsign: 'G • DOWNTOWN G ST',
-      speed: 19.0,
-      phase: 0.08,
-      points: [
-        [0, -140],        // MU Terminal
-        [432, -228],
-        [732, -294],
-        [786, -306],
-        [834, -240],
-        [gStX, -240],     // Downtown G St. Stop (Crazy Deeds)
-        [948, -198],
-        [996, -186],
-        [depotX, depotZ], // Amtrak Depot Stop
-        [960, -198],
-        [936, -186],
-        [918, -156],
-        [876, -144],
-        [840, -144],
-        [816, -162],
-        [762, -168],
-        [606, -126],
-        [456, -96],
-        [396, -216],
-      ],
-    },
-    {
-      id: 'unitrans_W',
-      line: 'W',
-      headsign: 'W • TERCERO EXPRESS',
-      speed: 18.0,
-      phase: 0.62, // Opposite phase of V
-      points: [
-        [siloX, 290],     // Silo Terminal
-        [-750, 306],
-        [-810, 504],
-        [-810, 560],      // Tercero Stop
-        [-810, 200],
-        [-804, -6],
-        [-756, -60],
-        [-600, -180],
-        [-594, -114],
-        [-570, -96],
-        [-282, -78],
-        [0, -140],        // MU Terminal
-        [-156, 132],
-        [-162, 156],
-        [-168, 192],
-        [-234, 252],
-        [-264, 294],
-      ],
-    },
-    {
-      id: 'unitrans_B',
-      line: 'B',
-      headsign: 'B • ARBORETUM LOOP',
-      speed: 15.5,
-      phase: 0.3,
-      points: [
-        [0, -140],        // MU Terminal
-        [198, -174],
-        [210, -168],
-        [222, -156],
-        [324, 234],
-        [320, 250],
-        [84, 426],
-        [0, 420],         // North Arboretum Bridgehead
-        [-54, 330],
-        [-204, 324],
-        [siloX, 290],     // Silo Terminal
-        [-48, 294],
-        [-12, 228],
-        [0, 214],         // Shields Plaza
-        [0, 50],          // Quad Spine North
-        [48, -96],
-      ],
-    },
-    {
-      id: 'unitrans_D',
-      line: 'D',
-      headsign: 'D • DAVIS DEPOT',
-      speed: 19.0,
-      phase: 0.58, // Opposite phase of G
-      points: [
-        [0, -140],        // MU Terminal
-        [432, -228],
-        [732, -294],
-        [786, -306],
-        [834, -240],
-        [gStX, -240],     // Downtown G St. Stop
-        [948, -198],
-        [996, -186],
-        [depotX, depotZ], // Amtrak Depot Stop
-        [960, -198],
-        [936, -186],
-        [918, -156],
-        [876, -144],
-        [840, -144],
-        [816, -162],
-        [762, -168],
-        [606, -126],
-        [456, -96],
-        [396, -216],
-      ],
-    },
-  ];
+  const ROUTE_DEFS = UNITRANS_ROUTES.map((route) => ({
+    id: route.id,
+    line: route.line,
+    headsign: route.headsign,
+    speed: route.speed,
+    phase: route.phase,
+    points: roundPolylineCorners(route.points, 5.5, 4),
+  }));
 
   // Shared double-decker bus geometries & materials (minimizes draw calls & memory)
   const matBusRed = trackMat(new THREE.MeshStandardMaterial({ color: UNITRANS_RED, roughness: 0.38, metalness: 0.18 }));
@@ -999,10 +799,17 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
         b.totalLength,
         b.dist,
       );
+      const aheadPose = sampleClosedPolyline(
+        b.points,
+        b.segLengths,
+        b.cumLengths,
+        b.totalLength,
+        b.dist + 0.5,
+      );
 
-      // Smoothly interpolate yaw around corners so double-deckers turn naturally
-      const yawDiff = wrapAngle(pose.yaw - b.yaw);
-      b.yaw = wrapAngle(b.yaw + yawDiff * Math.min(1, safeDt * 6.5));
+      // Tightly track rounded road curves with a short forward lookahead
+      const yawDiff = wrapAngle(aheadPose.yaw - b.yaw);
+      b.yaw = wrapAngle(b.yaw + yawDiff * Math.min(1, safeDt * 12.0));
 
       b.x = pose.x;
       b.z = pose.z;
