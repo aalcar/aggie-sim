@@ -786,7 +786,7 @@ export function createHud({
     audio?.play?.('click');
     state.gpsPin = null;
     if (!state.hasWorldObjective) state.objective = null;
-    bus.emit('gps:pin', null);
+    bus.emit('gps:pin', /** @type {any} */ (null)); // null = clear the pin; contract types detail as an object
     renderObjective();
   };
 
