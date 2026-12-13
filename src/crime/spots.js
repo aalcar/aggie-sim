@@ -96,3 +96,23 @@ export const HIDE_ZONES = Object.values(CAMPUS_LANDMARKS)
   .map((l) => Object.assign({ id: l.id, name: l.name, radius: { DEATH_STAR: 45, ARBORETUM_FENCE: 30, AMTRAK_DEPOT: 35 }[l.id] ?? 30 }, at(l)));
 
 export const RESPAWN = at(CAMPUS_LANDMARKS.MU_SPAWN);
+
+/** Surveyed campus & downtown street choke points for dynamic 4★–5★ TAPS/PD bike roadblocks (clear of buildings & Hide Zones). */
+export const PURSUIT_ROADBLOCK_SITES = Object.freeze([
+  { id: 'rb_gst_north', x: 895, z: -242, yaw: 0.216 },
+  { id: 'rb_gst_south', x: 900, z: -302, yaw: 0.216 },
+  { id: 'rb_2nd_east', x: 815, z: -166, yaw: -1.355 },
+  { id: 'rb_depot_approach', x: 862, z: -180, yaw: -1.355 },
+  { id: 'rb_2nd_mid', x: 625, z: -132, yaw: -1.35 },
+  { id: 'rb_2nd_west', x: 435, z: -72, yaw: -1.35 },
+  { id: 'rb_corridor_entry', x: 255, z: 8, yaw: -1.32 },
+  { id: 'rb_quad_east', x: 84, z: -22, yaw: 0.22 },
+  { id: 'rb_quad_north', x: 15, z: -35, yaw: 0.22 },
+  { id: 'rb_quad_west', x: -32, z: 82, yaw: 0.22 },
+  { id: 'rb_shields_ave', x: -92, z: 198, yaw: -1.35 },
+  { id: 'rb_hutchison_east', x: -145, z: 314, yaw: 1.56 },
+  { id: 'rb_hutchison_silo', x: -295, z: 313, yaw: 1.56 },
+  { id: 'rb_mrak_mall', x: 6, z: 295, yaw: 0.22 },
+  { id: 'rb_arboretum_approach', x: 38, z: 385, yaw: 0.15 },
+  { id: 'rb_arboretum_east', x: 165, z: 505, yaw: -0.35 },
+]);

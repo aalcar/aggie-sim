@@ -15,6 +15,8 @@ import { createLore } from './lore.js';
 
 export const CRIME_TUNING = {
   ripHoldMs: 9000,          // E-hold needed to yank the register (inside the 30s silent alarm)
+  chainRipHoldMs: 5500,     // adrenaline fast-rip when chaining G Street registers before the 30s alarm
+  chainMultipliers: [1, 1, 1.35, 1.75, 2.25], // 1..4 chained registers combo multiplier at Fence
   abandonDistance: 25,      // walk this far from a store mid-rip and the heist is off
   storeCooldownS: 240,
   bathroomHoldMs: 2500, bathroomCooldownS: 120, bathroomDayWitnessChance: 0.5,
@@ -32,7 +34,7 @@ const hourInWindow = (h) => h >= CLOCK_CONFIG.robberyStartHour && h < CLOCK_CONF
 const randInt = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
 
 /**
- * @typedef {{ storeId: string, phase: string, secondsLeft: number, ripMs?: number, alarm?: boolean, lastEmit?: number }} Heist
+ * @typedef {{ storeId: string, phase: string, secondsLeft: number, ripMs?: number, alarm?: boolean, lastEmit?: number, chained?: boolean }} Heist
  * @typedef {{ label: string, holdMs: number, act?: (() => void) | null, rip?: boolean }} Spec
  * @typedef {typeof SPOTS[number]} Spot
  */
@@ -53,6 +55,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
   let caffeine = 0, lastCaffeineEmit = -1, peakStars = 0, lootBonus = 1;
   let godMode = false;
+  let chainWindowLeft = 0;
+  let chainAlarmTripped = false;
+  let spotlightToastCd = 0;
   /** @type {{ amount: number, timeLeft: number } | null} after a crack, until the ad offer expires */
   let doubleHaul = null;
   /** @type {import('./bikes.js').BikeSpec | null} */
@@ -67,12 +72,27 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
   const isNight = () => hourInWindow(hour);
   const carryingRegister = () => carried.find((c) => c.kind === 'REGISTER');
+  const carriedRegisters = () => carried.filter((c) => c.kind === 'REGISTER');
+  const getChainMultiplier = (count) => tuning.chainMultipliers[Math.min(tuning.chainMultipliers.length - 1, Math.max(0, count))] || 1;
+  const getRegisterComboTotal = () => {
+    const regs = carriedRegisters();
+    if (!regs.length) return 0;
+    const raw = regs.reduce((sum, c) => sum + c.value, 0);
+    return regs.length === 1 ? raw : Math.round(raw * getChainMultiplier(regs.length));
+  };
   const bikes = () => carried.filter((c) => c.kind === 'BIKE');
-  const syncLoot = () => wallet.setUnbanked(carried.reduce((s, c) => s + c.value, 0));
+  const syncLoot = () => {
+    const bikeVal = bikes().reduce((sum, b) => sum + b.value, 0);
+    wallet.setUnbanked(getRegisterComboTotal() + bikeVal);
+  };
   const done = (kind, extra = {}) => bus.emit('crime:done', { kind, night: isNight(), ...extra });
   const achieve = (id, name) => { if (!achieved.has(id)) { achieved.add(id); bus.emit('achievement:unlock', { id, name }); } };
   const emitHeist = () => heist && bus.emit('heist:state', {
-    storeId: heist.storeId, phase: heist.phase, secondsLeft: Math.ceil(heist.secondsLeft ?? 0), lootValue: carryingRegister()?.value ?? 0,
+    storeId: heist.storeId,
+    phase: heist.phase,
+    secondsLeft: Math.ceil(heist.secondsLeft ?? 0),
+    lootValue: getRegisterComboTotal(),
+    registerCount: carriedRegisters().length,
   });
 
   const heat = createHeat({ bus, rng, getPlayer: () => player, onBusted });
@@ -93,6 +113,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bust = null;
     peakStars = 0; // a bust is not an escape
     heat.clear();
+    chainWindowLeft = 0;
+    chainAlarmTripped = false;
     if (bailed) {
       toast('Bail posted. Loot intact, heat wiped.', 'good');
       heist = carryingRegister() ? { storeId: carryingRegister().storeId, phase: 'CARRYING', secondsLeft: 0 } : null;
@@ -117,9 +139,26 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     const store = spot.storeId && PARODY_TARGETS[spot.storeId];
     switch (spot.kind) {
       case 'REGISTER': {
-        if (heist?.phase === 'RIPPING' && heist.storeId === spot.storeId) return { label: 'Hold E: Rip the register cord', holdMs: tuning.ripHoldMs, rip: true };
-        if (heist?.phase === 'RIPPING' || carryingRegister()) return null;
+        const regs = carriedRegisters();
+        if (heist?.phase === 'RIPPING' && heist.storeId === spot.storeId) {
+          return {
+            label: regs.length > 0 ? `Hold E: Rip chained register #${regs.length + 1}!` : 'Hold E: Rip the register cord',
+            holdMs: regs.length > 0 ? tuning.chainRipHoldMs : tuning.ripHoldMs,
+            rip: true,
+          };
+        }
+        if (heist?.phase === 'RIPPING') return null;
         if (cooldowns.get(spot.id) > 0) return { label: `${store.displayName}: register already gone`, holdMs: 0, act: null };
+        if (regs.length > 0) {
+          if (!isNight() || chainAlarmTripped || chainWindowLeft <= 0.5 || regs.length >= 4) return null;
+          const nextNum = regs.length + 1;
+          const mult = getChainMultiplier(nextNum);
+          return {
+            label: `Hold E: Chain #${nextNum} — ${store.displayName} (${mult}× Combo · ${Math.ceil(chainWindowLeft)}s left!)`,
+            holdMs: HEIST_TOOLS.BRICK.doorBreachMs,
+            act: () => breachChain(spot, store),
+          };
+        }
         return {
           label: isNight() ? `Hold E: Brick the door — ${store.displayName}` : `Hold E: Brick the door (DAYTIME: instant 3★!)`,
           holdMs: HEIST_TOOLS.BRICK.doorBreachMs, act: () => breach(spot, store),
@@ -141,8 +180,17 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
         if (!cutter) return { label: 'Need bolt cutters (AggiePhone → Shop)', holdMs: 0, act: null };
         return { label: `Hold E: Cut a bike loose (${cutter.name})`, holdMs: cutter.bikeCutMs, act: () => cutBike(spot) };
       }
-      case 'FENCE':
-        return carryingRegister() ? { label: 'Hold E: Crack the register', holdMs: tuning.crackHoldMs, act: crack } : null;
+      case 'FENCE': {
+        const regs = carriedRegisters();
+        if (!regs.length) return null;
+        return {
+          label: regs.length > 1
+            ? `Hold E: Crack ${regs.length} registers (${getChainMultiplier(regs.length)}× Combo!)`
+            : 'Hold E: Crack the register',
+          holdMs: tuning.crackHoldMs,
+          act: crack,
+        };
+      }
       case 'CHOP':
         return bikes().length ? { label: `Hold E: Chop ${bikes().length} stolen bike(s)`, holdMs: tuning.chopHoldMs, act: chop } : null;
       case 'CAMPUS_HEIST':
@@ -152,9 +200,19 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   }
 
   function breach(spot, store) {
-    heist = { storeId: store.id, phase: 'RIPPING', secondsLeft: store.ripDurationSeconds, ripMs: 0, alarm: false, lastEmit: -1 };
+    heist = { storeId: store.id, phase: 'RIPPING', secondsLeft: store.ripDurationSeconds, ripMs: 0, alarm: false, lastEmit: -1, chained: false };
+    chainWindowLeft = isNight() ? store.ripDurationSeconds : 0;
+    chainAlarmTripped = !isNight();
     if (isNight()) toast(`Door's open. ${store.ripDurationSeconds}s before the silent alarm.`);
     else { heat.atLeast(3); toast('Broad-daylight smash! Davis PD rolling.', 'bad'); }
+    emitHeist();
+  }
+
+  function breachChain(spot, store) {
+    const nextNum = carriedRegisters().length + 1;
+    const secs = Math.max(1, chainWindowLeft);
+    heist = { storeId: store.id, phase: 'RIPPING', secondsLeft: secs, ripMs: 0, alarm: false, lastEmit: -1, chained: true };
+    toast(`🔥 CHAIN HEIST #${nextNum}! Rip ${store.displayName} before the ${Math.ceil(secs)}s silent alarm!`);
     emitHeist();
   }
 
@@ -165,10 +223,26 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     carried.push({ kind: 'REGISTER', value, storeId: store.id });
     cooldowns.set(`${store.id}:REGISTER`, tuning.storeCooldownS);
     h.phase = 'CARRYING';
+    const regs = carriedRegisters();
+    if (regs.length >= 3) heat.atLeast(4);
+    else if (regs.length === 2) heat.atLeast(2);
     syncLoot();
     emitHeist();
     done('RIP', { storeId: store.id, value });
-    toast(`Register ripped! ~$${value} inside. Crack it at the Arboretum Fence.`, 'good');
+    if (regs.length >= 2) {
+      const comboTotal = getRegisterComboTotal();
+      const canMore = isNight() && !chainAlarmTripped && chainWindowLeft > 2 && regs.length < 4;
+      toast(
+        canMore
+          ? `🔥 ${regs.length}× G STREET COMBO (~$${comboTotal})! Chain #${regs.length + 1} (${Math.ceil(chainWindowLeft)}s) or Fence at Arboretum!`
+          : `🔥 ${regs.length}× G STREET COMBO (~$${comboTotal})! Sprint to the Arboretum Fence!`,
+        'good',
+      );
+    } else if (isNight() && !chainAlarmTripped && chainWindowLeft > 2) {
+      toast(`Register ripped! ~$${value} inside. Fence at Arboretum, or chain #2 within ${Math.ceil(chainWindowLeft)}s!`, 'good');
+    } else {
+      toast(`Register ripped! ~$${value} inside. Crack it at the Arboretum Fence.`, 'good');
+    }
   }
 
   function raidBathroom(spot, store) {
@@ -191,17 +265,30 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   }
 
   function crack() {
-    const reg = carryingRegister();
-    carried = carried.filter((c) => c !== reg);
-    wallet.add(reg.value); syncLoot();
-    bus.emit('heist:state', { storeId: reg.storeId, phase: 'CRACKED', secondsLeft: 0, lootValue: reg.value });
+    const regs = carriedRegisters();
+    if (!regs.length) return;
+    const count = regs.length;
+    const payout = getRegisterComboTotal();
+    const lastReg = regs[count - 1];
+    carried = carried.filter((c) => c.kind !== 'REGISTER');
+    chainWindowLeft = 0;
+    chainAlarmTripped = false;
+    wallet.add(payout); syncLoot();
+    bus.emit('heist:state', { storeId: lastReg.storeId, phase: 'CRACKED', secondsLeft: 0, lootValue: payout, registerCount: count });
     heist = null; camsTripped.clear();
-    toast(`Cracked! +$${reg.value} AggieBucks.`, 'good');
-    done('CRACK', { storeId: reg.storeId, value: reg.value });
-    doubleHaul = { amount: reg.value, timeLeft: tuning.doubleHaulWindowS };
-    bus.emit('ads:offer', { placementId: EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId, amount: reg.value, expiresInSeconds: tuning.doubleHaulWindowS });
+    toast(
+      count > 1
+        ? `Cracked ${count} registers (${getChainMultiplier(count)}× G St. Combo)! +$${payout} AggieBucks.`
+        : `Cracked! +$${payout} AggieBucks.`,
+      'good',
+    );
+    for (const r of regs) done('CRACK', { storeId: r.storeId, value: r.value });
+    doubleHaul = { amount: payout, timeLeft: tuning.doubleHaulWindowS };
+    bus.emit('ads:offer', { placementId: EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId, amount: payout, expiresInSeconds: tuning.doubleHaulWindowS });
     achieve('FIRST_CRACK', 'Culvert Capitalist');
-    if (reg.value >= 1100) achieve('BIG_REGISTER', 'The $1,100 Register');
+    if (payout >= 1100) achieve('BIG_REGISTER', 'The $1,100 Register');
+    if (count >= 2) achieve('G_STREET_DOUBLE', 'G Street Double-Dipper');
+    if (count >= 3) achieve('G_STREET_SWEEP', 'Midnight G Street Kingpin');
   }
 
   function chop() {
@@ -281,10 +368,14 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   }
 
   function refreshSpeed() {
-    const reg = carryingRegister();
+    const regs = carriedRegisters();
     let multiplier = 1, reason = 'normal';
     if (nitro > 0) { multiplier = tuning.nitroMultiplier; reason = 'nitro'; }
-    else if (reg && !wallet.has('CARGO_EBIKE') && !equippedBikeSpec?.negatesRegisterSlowdown) { multiplier = PARODY_TARGETS[reg.storeId].carrySpeedMultiplier; reason = 'register'; }
+    else if (regs.length > 0 && !wallet.has('CARGO_EBIKE') && !equippedBikeSpec?.negatesRegisterSlowdown) {
+      const baseCarry = PARODY_TARGETS[regs[0].storeId].carrySpeedMultiplier;
+      multiplier = regs.length === 1 ? baseCarry : regs.length === 2 ? Math.min(baseCarry, 0.70) : Math.min(baseCarry, 0.65);
+      reason = 'register';
+    }
     if (caffeine > 0) { multiplier = Math.round(multiplier * tuning.caffeineMultiplier * 1000) / 1000; reason += '+caffeine'; }
     if (multiplier !== lastMult) { lastMult = multiplier; bus.emit('player:speedMultiplier', { multiplier, reason }); }
   }
@@ -316,6 +407,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       if (s !== lastCaffeineEmit) { lastCaffeineEmit = s; bus.emit('buff:caffeine', { active: caffeine > 0, secondsLeft: s }); }
     }
     if (doubleHaul && (doubleHaul.timeLeft -= dt) <= 0) doubleHaul = null;
+    if (spotlightToastCd > 0) spotlightToastCd = Math.max(0, spotlightToastCd - dt);
     refreshSpeed();
 
     if (bust) {
@@ -323,16 +415,38 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       return;
     }
 
+    if (heist?.phase !== 'RIPPING' && chainWindowLeft > 0 && carriedRegisters().length > 0 && !chainAlarmTripped) {
+      chainWindowLeft = Math.max(0, chainWindowLeft - dt);
+    }
+
     if (heist?.phase === 'RIPPING') {
       heist.secondsLeft = Math.max(0, heist.secondsLeft - dt);
-      if (heist.secondsLeft === 0 && !heist.alarm) { heist.alarm = true; heat.add(2); toast('Silent alarm tripped!', 'bad'); }
+      if (isNight()) chainWindowLeft = heist.secondsLeft;
+      if (heist.secondsLeft === 0 && !heist.alarm) {
+        heist.alarm = true;
+        chainAlarmTripped = true;
+        chainWindowLeft = 0;
+        const alarmStars = heist.chained ? 3 : 2;
+        heat.add(alarmStars);
+        toast(heist.chained ? 'Multi-store silent alarm tripped! +3★' : 'Silent alarm tripped!', 'bad');
+      }
       const store = PARODY_TARGETS[heist.storeId];
       const s = SPOTS.find((p) => p.id === `${store.id}:REGISTER`);
       if (Math.hypot(player.x - s.x, player.z - s.z) > tuning.abandonDistance) {
         cooldowns.set(s.id, tuning.storeCooldownS);
-        bus.emit('heist:state', { storeId: store.id, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
-        heist = null;
-        toast('Heist abandoned.');
+        const prevRegs = carriedRegisters();
+        if (prevRegs.length > 0) {
+          heist = { storeId: prevRegs[prevRegs.length - 1].storeId, phase: 'CARRYING', secondsLeft: 0 };
+          chainWindowLeft = 0;
+          emitHeist();
+          toast('Chain target abandoned — get your registers to the Fence!');
+        } else {
+          bus.emit('heist:state', { storeId: store.id, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
+          heist = null;
+          chainWindowLeft = 0;
+          chainAlarmTripped = false;
+          toast('Heist abandoned.');
+        }
       } else if (Math.ceil(heist.secondsLeft) !== heist.lastEmit) { heist.lastEmit = Math.ceil(heist.secondsLeft); emitHeist(); }
     }
 
@@ -389,6 +503,19 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.on('time:tick', (d) => { if (Number.isFinite(d?.hourFloat)) hour = d.hourFloat; }),
     bus.on('input:interact', (d) => { eDown = Boolean(d?.down); }),
     bus.on('input:spray', spray),
+    bus.on('pursuit:spotlight', (d) => {
+      if (bust || godMode || heat.stars < 4) return;
+      heat.spotlightLock(Number(d?.x) || player.x, Number(d?.z) || player.z);
+      if (spotlightToastCd <= 0) {
+        spotlightToastCd = 14;
+        toast(
+          d?.source === 'CHOPPER'
+            ? '🔦 Chopper searchlight locked on! Duck into a Hide Zone!'
+            : '🔦 PD Cruiser spotlight pinned you! Break line of sight!',
+          'bad',
+        );
+      }
+    }),
     bus.on('shop:buy', buy),
     bus.on('bust:accept', () => bust && resolveBust(false)),
     bus.on('ads:watch', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = true; }),

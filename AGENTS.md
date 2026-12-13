@@ -78,6 +78,8 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `egghead:defeated` | world (entities) | `{ x, z, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
 | `perf:quality` | UI (HUD) | `{ tier: 'low'\|'medium'\|'high', notify?: boolean }` — switch live graphics/performance preset |
 | `perf:qualityState` | world (engine) | `{ tier: 'low'\|'medium'\|'high', label }` — confirms active graphics preset |
+| `pursuit:spotlight` | world (entities) | `{ source: 'CHOPPER'\|'PD_CRUISER', x, z }` — player illuminated by 4★–5★ searchlight outside hide zones |
+| `pursuit:roadblockClear` | world (entities) | `{ id, x, z }` — player bunny-hopped cleanly over a 4★–5★ TAPS bike roadblock |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

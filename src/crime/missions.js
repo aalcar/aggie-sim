@@ -32,7 +32,7 @@ export const MISSION_POOL = [
   { id: 'NIGHT_RIP', label: 'Rip a register in the 2 AM window', kind: 'RIP', goal: 1, when: (d) => d.night, reward: 200 },
   { id: 'CRACK_1000', label: 'Crack $1,000 of registers', kind: 'CRACK', goal: 1000, sum: true, reward: 250 },
   { id: 'BATHROOM_3', label: 'Raid 3 bathrooms', kind: 'BATHROOM', goal: 3, reward: 100 },
-  { id: 'BIKES_3', label: 'Cut 3 Shields bikes', kind: 'BIKE_CUT', goal: 3, reward: 150 },
+  { id: 'BIKES_3', label: 'Cut 3 campus bikes', kind: 'BIKE_CUT', goal: 3, reward: 150 },
   { id: 'CHOP_300', label: 'Chop $300 of bikes', kind: 'CHOP', goal: 300, sum: true, reward: 150 },
   { id: 'ESCAPE_3', label: 'Escape a 3★+ chase', kind: 'ESCAPE', goal: 1, when: (d) => d.stars >= 3, reward: 400 },
   { id: 'COWS_5', label: 'Tip 5 Tercero cows', kind: 'COW_TIP', goal: 5, reward: 120 },

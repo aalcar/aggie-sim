@@ -356,6 +356,95 @@ export const LORE_PLAQUE_SPECS = [
   { id: 'LORE_UNITRANS', title: '1967 Vintage London Double-Deckers', x: depotWorld.x - 26, z: depotWorld.z + 16 },
 ];
 
+/**
+ * 14 surveyed grindable campus & downtown rails, brick planter ledges, stair handrails & bus-island curbs.
+ * Every coordinate stays clear of solid building footprints so street/Quad travel remains unobstructed.
+ */
+export const GRIND_RAIL_SPECS = Object.freeze([
+  { id: 'quad_planter_nw', name: 'Quad Brick Planter (NW)', kind: 'ledge', ax: 3.7, az: 65.1, bx: 7.4, bz: 81.7, startOffset: 0.64, endOffset: 0.64 },
+  { id: 'quad_planter_ne', name: 'Quad Brick Planter (NE)', kind: 'ledge', ax: 15.1, az: 62.6, bx: 18.8, bz: 79.2, startOffset: 0.64, endOffset: 0.64 },
+  { id: 'quad_planter_sw', name: 'Quad Brick Planter (SW)', kind: 'ledge', ax: 10.5, az: 95.4, bx: 14.6, bz: 113.9, startOffset: 0.64, endOffset: 0.64 },
+  { id: 'quad_planter_se', name: 'Quad Brick Planter (SE)', kind: 'ledge', ax: 21.8, az: 92.9, bx: 25.9, bz: 111.4, startOffset: 0.64, endOffset: 0.64 },
+  { id: 'death_star_stair_west', name: 'Death Star Concrete Stair Rail', kind: 'rail', ax: 64.5, az: -108.0, bx: 64.5, bz: -80.0, startOffset: 1.15, endOffset: 0.66 },
+  { id: 'death_star_courtyard_rail', name: 'Death Star Escher Stair Rail', kind: 'rail', ax: 115.5, az: -83.0, bx: 124.5, bz: -75.5, startOffset: 1.08, endOffset: 0.62 },
+  { id: 'death_star_north_ledge', name: 'Death Star Brutalist Ledge', kind: 'ledge', ax: 24.0, az: -135.5, bx: 52.0, bz: -129.2, startOffset: 0.68, endOffset: 0.68 },
+  { id: 'arboretum_spafford_rail', name: 'Lake Spafford Bridge Rail', kind: 'rail', ax: 194.2, az: 368.1, bx: 210.3, bz: 374.8, startOffset: 0.92, endOffset: 0.92 },
+  { id: 'arboretum_mrak_rail_w', name: 'Mrak Mall Creek Bridge Rail', kind: 'rail', ax: 61.2, az: 684.8, bx: 66.7, bz: 709.0, startOffset: 0.92, endOffset: 0.92 },
+  { id: 'arboretum_east_rail', name: 'Arboretum East Footbridge Rail', kind: 'rail', ax: 332.8, az: 248.0, bx: 337.2, bz: 268.2, startOffset: 0.92, endOffset: 0.92 },
+  { id: 'silo_terminal_curb', name: 'Silo Hutchison Island Curb', kind: 'curb', ax: -350.0, az: 303.6, bx: -310.0, bz: 303.6, startOffset: 0.46, endOffset: 0.46 },
+  { id: 'silo_circle_curb', name: 'Silo Courtyard Coping Curb', kind: 'curb', ax: -284.0, az: 326.5, bx: -250.0, bz: 326.5, startOffset: 0.48, endOffset: 0.48 },
+  { id: 'mu_island_curb', name: 'MU Bus-Island Coping Curb', kind: 'curb', ax: -39.2, az: -218.0, bx: -33.4, bz: -192.0, startOffset: 0.46, endOffset: 0.46 },
+  { id: 'g_street_patio_rail', name: 'G Street Patio Rail', kind: 'rail', ax: 888.8, az: -312.5, bx: 894.1, bz: -288.5, startOffset: 0.78, endOffset: 0.78 },
+]);
+
+export const SIGNATURE_GAP_SPECS = Object.freeze([
+  { id: 'CENTENNIAL_WALK_MANUAL', title: 'CENTENNIAL WALK MANUAL', points: 550 },
+  { id: 'UNITRANS_BUS_ISLAND_CLEAR', title: 'UNITRANS BUS-ISLAND CLEAR', points: 650 },
+  { id: 'G_STREET_PATIO_HOP', title: 'G STREET PATIO HOP', points: 600 },
+  { id: 'ARBORETUM_CREEK_MEGA_GAP', title: 'ARBORETUM CREEK MEGA GAP', points: 850 },
+  { id: 'DEATH_STAR_STAIR_SET', title: 'DEATH STAR STAIR SET', points: 550 },
+  { id: 'SILO_BIKE_CIRCLE_TRANSFER', title: 'SILO BIKE CIRCLE TRANSFER', points: 600 },
+]);
+
+const QUAD_WALK_ORIGIN_X = 12.6;
+const QUAD_WALK_ORIGIN_Z = 87.3;
+const QUAD_WALK_COS = Math.cos(0.2189);
+const QUAD_WALK_SIN = Math.sin(0.2189);
+
+/**
+ * True while the rider is holding a line along Main Quad's Centennial Walk promenade.
+ * @param {number} x
+ * @param {number} z
+ */
+export function checkCentennialManualCorridor(x, z) {
+  const dx = x - QUAD_WALK_ORIGIN_X;
+  const dz = z - QUAD_WALK_ORIGIN_Z;
+  const localX = dx * QUAD_WALK_COS - dz * QUAD_WALK_SIN;
+  const localZ = dx * QUAD_WALK_SIN + dz * QUAD_WALK_COS;
+  return Math.abs(localX) <= 9.5 && Math.abs(localZ) <= 54.0;
+}
+
+/**
+ * Evaluate signature campus & downtown air gap bonuses between takeoff and landing.
+ * @param {number} startX
+ * @param {number} startZ
+ * @param {number} endX
+ * @param {number} endZ
+ * @param {number} dist
+ * @returns {{ id: string, title: string, points: number }[]}
+ */
+export function evaluateSignatureAirGaps(startX, startZ, endX, endZ, dist) {
+  /** @type {{ id: string, title: string, points: number }[]} */
+  const gaps = [];
+  if (!Number.isFinite(dist) || dist < 7.5) return gaps;
+  const midX = (startX + endX) * 0.5;
+  const midZ = (startZ + endZ) * 0.5;
+
+  const nearMuIsland = Math.hypot(midX - (-27), midZ - (-199)) <= 28;
+  const nearSiloIsland = Math.hypot(midX - (-330), midZ - 300) <= 28;
+  if ((nearMuIsland || nearSiloIsland) && dist >= 8.5) {
+    gaps.push({ id: 'UNITRANS_BUS_ISLAND_CLEAR', title: 'UNITRANS BUS-ISLAND CLEAR', points: 650 });
+  }
+
+  if (midX >= 880 && midX <= 924 && midZ >= -324 && midZ <= -254) {
+    gaps.push({ id: 'G_STREET_PATIO_HOP', title: 'G STREET PATIO HOP', points: 600 });
+  }
+
+  if (dist >= 26 && midX >= 0 && midX <= 85 && (startZ - 457) * (endZ - 457) < 0) {
+    gaps.push({ id: 'ARBORETUM_CREEK_MEGA_GAP', title: 'ARBORETUM CREEK MEGA GAP', points: 850 });
+  }
+
+  if (dist >= 10.5 && Math.hypot(midX - 82, midZ - (-92)) <= 48) {
+    gaps.push({ id: 'DEATH_STAR_STAIR_SET', title: 'DEATH STAR STAIR SET', points: 550 });
+  }
+
+  if (dist >= 11.5 && Math.hypot(midX - (-245), midZ - 315) <= 36) {
+    gaps.push({ id: 'SILO_BIKE_CIRCLE_TRANSFER', title: 'SILO BIKE CIRCLE TRANSFER', points: 600 });
+  }
+
+  return gaps;
+}
+
 // 28 ground-trail coins + 32 midair ramp-arc coins (8 ramps x 4) = 60 Golden Aggie Tokens
 const GROUND_TOKEN_COORDS = [
   // MU Spawn -> Boost Strip -> Quad South Ramp (5 coins right in front of spawn!)
@@ -705,6 +794,104 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   // =========================================================================
+  // C3. 14 SURVEYED GRINDABLE RAILS, BRICK PLANTER LEDGES & BUS CURBS (2 InstancedMeshes)
+  // =========================================================================
+  /** @type {{ id: string, name: string, kind: string, ax: number, ay: number, az: number, bx: number, by: number, bz: number, ux: number, uz: number, len2D: number, len3D: number, slopeY: number }[]} */
+  const grindRails = [];
+  /** @type {{ x: number, y: number, z: number, height: number }[]} */
+  const stanchions = [];
+  for (let i = 0; i < GRIND_RAIL_SPECS.length; i++) {
+    const spec = GRIND_RAIL_SPECS[i];
+    const gA = safeGroundY(terrain, spec.ax, spec.az);
+    const gB = safeGroundY(terrain, spec.bx, spec.bz);
+    const ay = gA + spec.startOffset;
+    const by = gB + spec.endOffset;
+    const dx = spec.bx - spec.ax;
+    const dz = spec.bz - spec.az;
+    const len2D = Math.max(0.5, Math.hypot(dx, dz));
+    const len3D = Math.max(0.5, Math.hypot(dx, by - ay, dz));
+    grindRails.push({
+      id: spec.id,
+      name: spec.name,
+      kind: spec.kind,
+      ax: spec.ax,
+      ay,
+      az: spec.az,
+      bx: spec.bx,
+      by,
+      bz: spec.bz,
+      ux: dx / len2D,
+      uz: dz / len2D,
+      len2D,
+      len3D,
+      slopeY: (by - ay) / len2D,
+    });
+    const postCount = spec.kind === 'curb' ? 3 : Math.max(2, Math.round(len2D / 7.5) + 1);
+    for (let k = 0; k < postCount; k++) {
+      const t = k / Math.max(1, postCount - 1);
+      const px = spec.ax + dx * t;
+      const pz = spec.az + dz * t;
+      const gPost = safeGroundY(terrain, px, pz);
+      const topY = ay + (by - ay) * t;
+      const h = Math.max(0.25, topY - gPost);
+      stanchions.push({ x: px, y: gPost + h * 0.5, z: pz, height: h });
+    }
+  }
+
+  const grindCopingGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.11, 1));
+  const grindCopingMat = trackMat(new THREE.MeshStandardMaterial({
+    color: P.aggieGold,
+    emissive: new THREE.Color(P.aggieGold),
+    emissiveIntensity: 0.22,
+    roughness: 0.24,
+    metalness: 0.78,
+  }));
+  const grindCopingInst = new THREE.InstancedMesh(grindCopingGeo, grindCopingMat, grindRails.length);
+  grindCopingInst.castShadow = true;
+  grindCopingInst.receiveShadow = true;
+
+  const railForwardAxis = new THREE.Vector3(0, 0, 1);
+  const railDirVec = new THREE.Vector3();
+  const colRail = new THREE.Color(0xcbd5e1);
+  const colLedge = new THREE.Color(P.aggieGold);
+  const colCurb = new THREE.Color(0xfbbf24);
+
+  for (let i = 0; i < grindRails.length; i++) {
+    const r = grindRails[i];
+    railDirVec.set(r.bx - r.ax, r.by - r.ay, r.bz - r.az).normalize();
+    dummy.position.set((r.ax + r.bx) * 0.5, (r.ay + r.by) * 0.5, (r.az + r.bz) * 0.5);
+    dummy.quaternion.setFromUnitVectors(railForwardAxis, railDirVec);
+    dummy.scale.set(r.kind === 'curb' ? 1.4 : 1.0, 1.0, r.len3D);
+    dummy.updateMatrix();
+    grindCopingInst.setMatrixAt(i, dummy.matrix);
+    grindCopingInst.setColorAt(i, r.kind === 'rail' ? colRail : r.kind === 'curb' ? colCurb : colLedge);
+  }
+  grindCopingInst.instanceMatrix.needsUpdate = true;
+  if (grindCopingInst.instanceColor) grindCopingInst.instanceColor.needsUpdate = true;
+  grindCopingInst.frustumCulled = false;
+  root.add(grindCopingInst);
+
+  const grindPostGeo = trackGeo(new THREE.BoxGeometry(0.12, 1, 0.12));
+  const grindPostMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.55,
+    metalness: 0.55,
+  }));
+  const grindPostInst = new THREE.InstancedMesh(grindPostGeo, grindPostMat, stanchions.length);
+  grindPostInst.castShadow = true;
+  for (let i = 0; i < stanchions.length; i++) {
+    const st = stanchions[i];
+    dummy.position.set(st.x, st.y, st.z);
+    dummy.quaternion.identity();
+    dummy.scale.set(1, st.height, 1);
+    dummy.updateMatrix();
+    grindPostInst.setMatrixAt(i, dummy.matrix);
+  }
+  grindPostInst.instanceMatrix.needsUpdate = true;
+  grindPostInst.frustumCulled = false;
+  root.add(grindPostInst);
+
+  // =========================================================================
   // D. TOWERING VERTICAL DESTINATION SKY-BEAMS (Radius 2.2m, Height 130m)
   // =========================================================================
   const crazyDeedsPos = STORE_PLACEMENTS.CRAZY_DEEDS;
@@ -1003,6 +1190,108 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     return null;
   }
 
+  /**
+   * Locate a nearby grindable rail, brick planter ledge, or curb aligned with velocity.
+   * @param {number} x
+   * @param {number} y
+   * @param {number} z
+   * @param {number} vx
+   * @param {number} vz
+   * @param {{ snapRadius?: number, minUpTol?: number, maxUpTol?: number, excludeRailId?: string | null }} [opts]
+   */
+  function findGrindRail(x, y, z, vx, vz, opts = {}) {
+    const spd = Math.hypot(vx, vz);
+    if (!Number.isFinite(spd) || spd < 3.2) return null;
+    const snapRadius = opts.snapRadius ?? 1.5;
+    const minUpTol = opts.minUpTol ?? -0.65;
+    const maxUpTol = opts.maxUpTol ?? 1.15;
+    const excludeRailId = opts.excludeRailId ?? null;
+
+    /** @type {any} */
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < grindRails.length; i++) {
+      const r = grindRails[i];
+      if (excludeRailId && r.id === excludeRailId) continue;
+      const dx = x - r.ax;
+      const dz = z - r.az;
+      const tRaw = (dx * r.ux + dz * r.uz) / r.len2D;
+      if (tRaw < 0.02 || tRaw > 0.98) continue;
+
+      const rx = r.ax + r.ux * (tRaw * r.len2D);
+      const rz = r.az + r.uz * (tRaw * r.len2D);
+      const ry = r.ay + (r.by - r.ay) * tRaw;
+      const horizDist = Math.hypot(x - rx, z - rz);
+      if (horizDist > snapRadius) continue;
+
+      const dy = y - ry;
+      if (dy < minUpTol || dy > maxUpTol) continue;
+
+      const align = (vx * r.ux + vz * r.uz) / spd;
+      if (Math.abs(align) < 0.36) continue;
+      const dir = align >= 0 ? 1 : -1;
+      // Avoid snapping into the very last 0.6m of the exit end.
+      const sAlong = tRaw * r.len2D;
+      if ((dir > 0 && sAlong > r.len2D - 0.6) || (dir < 0 && sAlong < 0.6)) continue;
+
+      const score = horizDist + Math.abs(dy) * 0.7;
+      if (score < bestScore) {
+        bestScore = score;
+        const tx = r.ux * dir;
+        const tz = r.uz * dir;
+        best = {
+          railId: r.id,
+          railName: r.name,
+          kind: r.kind,
+          s: sAlong,
+          len2D: r.len2D,
+          dir,
+          x: rx,
+          y: ry + 0.08,
+          z: rz,
+          tx,
+          ty: r.slopeY * dir,
+          tz,
+          yaw: Math.atan2(-tx, -tz),
+        };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Sample world transform & exit status along a grind rail at parameter distance `s`.
+   * @param {string | null} railId
+   * @param {number} s
+   * @param {number} dir
+   */
+  function sampleGrindRail(railId, s, dir) {
+    if (!railId) return null;
+    for (let i = 0; i < grindRails.length; i++) {
+      const r = grindRails[i];
+      if (r.id !== railId) continue;
+      const ended = s < 0 || s > r.len2D;
+      const clampedS = Math.max(0, Math.min(r.len2D, s));
+      const t = clampedS / r.len2D;
+      const tx = r.ux * dir;
+      const tz = r.uz * dir;
+      return {
+        ended,
+        railName: r.name,
+        kind: r.kind,
+        x: r.ax + (r.bx - r.ax) * t,
+        y: r.ay + (r.by - r.ay) * t + 0.08,
+        z: r.az + (r.bz - r.az) * t,
+        tx,
+        ty: r.slopeY * dir,
+        tz,
+        yaw: Math.atan2(-tx, -tz),
+      };
+    }
+    return null;
+  }
+
   function collectTokensNear(x, y, z, magnetRadius = 3.2) {
     const r = Math.max(0.5, Number(magnetRadius) || 3.2);
     const py = Number.isFinite(y) ? y + 0.9 : 0.9; // Bias toward player chest/bike center
@@ -1272,6 +1561,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     update,
     checkRampLaunch,
     checkBoostPad,
+    findGrindRail,
+    sampleGrindRail,
     collectTokensNear,
     setPinnedTarget,
     getObjective,

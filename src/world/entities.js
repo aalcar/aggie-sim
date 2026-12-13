@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CAMPUS_LANDMARKS, DavisBus, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import { HIDE_ZONES, PURSUIT_ROADBLOCK_SITES } from '../crime/spots.js';
 
 const P = STYLE_GUIDE.palette;
 const MAX_PEERS = 30;
@@ -163,6 +164,19 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       side: THREE.DoubleSide,
       depthWrite: false,
     })),
+    barricadeOrange: trackMat(new THREE.MeshStandardMaterial({
+      color: 0xff6b00,
+      emissive: new THREE.Color(0xff4500),
+      emissiveIntensity: 0.28,
+      roughness: 0.45,
+    })),
+    flareGlow: trackMat(new THREE.MeshBasicMaterial({
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })),
   };
 
   function addBox(parent, w, h, d, x, y, z, mat) {
@@ -208,8 +222,18 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       flashers: [],
       /** @type {{ mesh: any, axis: string, speed: number }[]} */
       rotors: [],
+      /** @type {any} */
+      spotlightPivot: null,
+      /** @type {any} */
       spotlightCone: null,
+      /** @type {any} */
       spotlightDisc: null,
+      /** @type {any} */
+      spotlightConeMat: null,
+      /** @type {any} */
+      spotlightDiscMat: null,
+      spotlightSweepOffset: 0,
+      /** @type {any} */
       stunHalo: null,
     };
 
@@ -327,6 +351,35 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         { mat: redMat, onIntensity: 2.8, offIntensity: 0.12, offset: 0 },
         { mat: blueMat, onIntensity: 2.8, offIntensity: 0.12, offset: Math.PI },
       );
+
+      // Sweeping forward Cruiser searchlight cone & ground disc (visible at 4★–5★)
+      const cruiserConeMat = mats.spotlightCone.clone();
+      const cruiserDiscMat = mats.spotlightDisc.clone();
+      trackMat(cruiserConeMat);
+      trackMat(cruiserDiscMat);
+      const beamPivot = new THREE.Group();
+      beamPivot.position.set(0, 1.82, -0.2);
+      const cruiserLen = Math.hypot(12.0, 1.82);
+      const cruiserConeGeo = trackGeo(new THREE.ConeGeometry(2.9, cruiserLen, 14, 1, true));
+      cruiserConeGeo.translate(0, -cruiserLen * 0.5, 0);
+      const beamCone = new THREE.Mesh(cruiserConeGeo, cruiserConeMat);
+      beamCone.rotation.x = Math.atan2(12.0, 1.82);
+      beamCone.renderOrder = 4;
+      beamPivot.add(beamCone);
+      const beamDiscGeo = trackGeo(new THREE.CircleGeometry(3.4, 16));
+      beamDiscGeo.rotateX(-Math.PI / 2);
+      const beamDisc = new THREE.Mesh(beamDiscGeo, cruiserDiscMat);
+      beamDisc.position.set(0, -1.7, -12.0);
+      beamDisc.renderOrder = 3;
+      beamPivot.add(beamDisc);
+      container.add(beamPivot);
+      meta.spotlightPivot = beamPivot;
+      meta.spotlightCone = beamCone;
+      meta.spotlightDisc = beamDisc;
+      meta.spotlightConeMat = cruiserConeMat;
+      meta.spotlightDiscMat = cruiserDiscMat;
+      meta.spotlightSweepOffset = Math.random() * Math.PI * 2;
+
       meta.stunHalo = buildStunHalo(2.35);
       container.add(meta.stunHalo);
     } else if (type === 'CHOPPER') {
@@ -368,22 +421,28 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       meta.flashers.push({ mat: redMat, onIntensity: 2.6, offIntensity: 0.1, offset: 0 });
 
       // Volumetric Spotlight Cone projected 22m down onto ground below helicopter
-      const coneHeight = 22;
+      const chopperConeMat = mats.spotlightCone.clone();
+      const chopperDiscMat = mats.spotlightDisc.clone();
+      trackMat(chopperConeMat);
+      trackMat(chopperDiscMat);
+      const coneHeight = 22.8;
       const coneGeo = trackGeo(new THREE.ConeGeometry(5.6, coneHeight, 20, 1, true));
       coneGeo.translate(0, -coneHeight * 0.5, 0);
-      const spotlightCone = new THREE.Mesh(coneGeo, mats.spotlightCone);
+      const spotlightCone = new THREE.Mesh(coneGeo, chopperConeMat);
       spotlightCone.position.set(0, -0.8, -1.6);
       spotlightCone.renderOrder = 5;
       container.add(spotlightCone);
       meta.spotlightCone = spotlightCone;
+      meta.spotlightConeMat = chopperConeMat;
 
       const discGeo = trackGeo(new THREE.CircleGeometry(5.6, 20));
       discGeo.rotateX(-Math.PI / 2);
-      const spotlightDisc = new THREE.Mesh(discGeo, mats.spotlightDisc);
-      spotlightDisc.position.set(0, -coneHeight + 0.12, -1.6);
+      const spotlightDisc = new THREE.Mesh(discGeo, chopperDiscMat);
+      spotlightDisc.position.set(0, -22 + 0.12, -1.6);
       spotlightDisc.renderOrder = 4;
       container.add(spotlightDisc);
       meta.spotlightDisc = spotlightDisc;
+      meta.spotlightDiscMat = chopperDiscMat;
 
       meta.stunHalo = buildStunHalo(1.8);
       container.add(meta.stunHalo);
@@ -1058,6 +1117,222 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
   const lastPlayer = { x: 0, y: 1.5, z: 0, valid: false };
+  let playerVelX = 0;
+  let playerVelZ = 0;
+  let currentHeatStars = 0;
+  let isPlayerBusted = false;
+  let spotlightEmitCooldown = 0;
+  const colSpotNormalCone = new THREE.Color(0xfff5d6);
+  const colSpotNormalDisc = new THREE.Color(0xfff2c2);
+  const colSpotAlert = new THREE.Color(0xff6b3d);
+
+  // =========================================================================
+  // DYNAMIC 4★–5★ TAPS / DAVIS PD BIKE ROADBLOCKS (2 Pooled Reusable Rigs)
+  // =========================================================================
+  const flareGeo = trackGeo(new THREE.CircleGeometry(0.45, 12));
+  flareGeo.rotateX(-Math.PI / 2);
+
+  function buildRoadblockRig() {
+    const group = new THREE.Group();
+    group.visible = false;
+    /** @type {{ mat: any, onIntensity: number, offIntensity: number, offset: number }[]} */
+    const flashers = [];
+
+    // Two A-frame striped barricades spanning ~6.8m across the getaway lane
+    for (const bx of [-1.75, 1.75]) {
+      addBox(group, 3.1, 0.28, 0.14, bx, 0.82, 0, mats.barricadeOrange);
+      addBox(group, 3.1, 0.22, 0.14, bx, 0.44, 0, mats.white);
+      for (const lx of [-1.35, 1.35]) {
+        addBox(group, 0.14, 0.96, 0.12, bx + lx, 0.48, -0.22, mats.darkMetal).rotation.x = 0.22;
+        addBox(group, 0.14, 0.96, 0.12, bx + lx, 0.48, 0.22, mats.darkMetal).rotation.x = -0.22;
+      }
+    }
+
+    // Two parked flanking TAPS patrol e-bikes + standing neon-vest officers
+    for (const side of [-1, 1]) {
+      const unit = new THREE.Group();
+      unit.position.set(side * 3.15, 0, side > 0 ? 0.85 : -0.85);
+      unit.rotation.y = side * 0.65;
+      const wF = new THREE.Mesh(wheelGeo, mats.black);
+      wF.position.set(0, 0.34, -0.58);
+      const wR = new THREE.Mesh(wheelGeo, mats.black);
+      wR.position.set(0, 0.34, 0.58);
+      unit.add(wF, wR);
+      addBox(unit, 0.18, 0.42, 1.35, 0, 0.62, 0, mats.darkMetal);
+      addBox(unit, 0.56, 0.08, 0.08, 0, 1.05, -0.46, mats.steel);
+      addBox(unit, 0.48, 0.72, 0.34, side * 0.55, 1.08, 0.15, mats.tapsVest);
+      const head = new THREE.Mesh(headGeo, mats.skin);
+      head.position.set(side * 0.55, 1.62, 0.15);
+      unit.add(head);
+      addBox(unit, 0.36, 0.14, 0.42, side * 0.55, 1.8, 0.15, mats.tapsVest);
+
+      const beaconMat = (side < 0 ? mats.beaconRed : mats.beaconBlue).clone();
+      trackMat(beaconMat);
+      const beacon = new THREE.Mesh(unitCyl, beaconMat);
+      beacon.scale.set(0.22, 0.26, 0.22);
+      beacon.position.set(0, 1.08, 0.66);
+      unit.add(beacon);
+      flashers.push({ mat: beaconMat, onIntensity: 2.6, offIntensity: 0.14, offset: side < 0 ? 0 : Math.PI });
+      group.add(unit);
+    }
+
+    // Center amber strobe + 3 ground road flares
+    const amberMat = mats.beaconAmber.clone();
+    trackMat(amberMat);
+    const centerBeacon = new THREE.Mesh(unitCyl, amberMat);
+    centerBeacon.scale.set(0.24, 0.24, 0.24);
+    centerBeacon.position.set(0, 1.06, 0);
+    group.add(centerBeacon);
+    flashers.push({ mat: amberMat, onIntensity: 2.8, offIntensity: 0.12, offset: 1.5 });
+
+    for (const fx of [-2.4, 0, 2.4]) {
+      const flare = new THREE.Mesh(flareGeo, mats.flareGlow);
+      flare.position.set(fx, 0.05, 1.35);
+      group.add(flare);
+    }
+
+    const stunHalo = buildStunHalo(2.15);
+    group.add(stunHalo);
+    root.add(group);
+
+    return {
+      group,
+      flashers,
+      stunHalo,
+      active: false,
+      siteId: '',
+      x: 0,
+      z: 0,
+      groundY: 0,
+      yaw: 0,
+      hitCooldown: 0,
+      clearCooldown: 0,
+      stunTimer: 0,
+    };
+  }
+
+  const roadblocks = [buildRoadblockRig(), buildRoadblockRig()];
+  let roadblockPickAccum = 0;
+
+  function clearRoadblocks() {
+    for (const rb of roadblocks) {
+      rb.active = false;
+      rb.siteId = '';
+      rb.group.visible = false;
+      rb.stunHalo.visible = false;
+    }
+  }
+
+  function updateRoadblocks(dt) {
+    if (currentHeatStars < 4 || isPlayerBusted || !lastPlayer.valid) {
+      clearRoadblocks();
+      return;
+    }
+
+    roadblockPickAccum -= dt;
+    const spd = Math.hypot(playerVelX, playerVelZ);
+    const fwdX = spd > 1.2 ? playerVelX / spd : 0;
+    const fwdZ = spd > 1.2 ? playerVelZ / spd : 0;
+
+    for (const rb of roadblocks) {
+      if (rb.hitCooldown > 0) rb.hitCooldown = Math.max(0, rb.hitCooldown - dt);
+      if (rb.clearCooldown > 0) rb.clearCooldown = Math.max(0, rb.clearCooldown - dt);
+      if (rb.stunTimer > 0) rb.stunTimer = Math.max(0, rb.stunTimer - dt);
+
+      if (rb.active && Math.hypot(rb.x - lastPlayer.x, rb.z - lastPlayer.z) > 150) {
+        rb.active = false;
+        rb.siteId = '';
+        rb.group.visible = false;
+      }
+    }
+
+    if (roadblockPickAccum <= 0) {
+      roadblockPickAccum = 0.65;
+      for (const rb of roadblocks) {
+        if (rb.active) continue;
+        /** @type {(typeof PURSUIT_ROADBLOCK_SITES)[number] | null} */
+        let bestSite = null;
+        let bestScore = Infinity;
+        for (let i = 0; i < PURSUIT_ROADBLOCK_SITES.length; i++) {
+          const site = PURSUIT_ROADBLOCK_SITES[i];
+          if (roadblocks.some((other) => other.active && other.siteId === site.id)) continue;
+          const dx = site.x - lastPlayer.x;
+          const dz = site.z - lastPlayer.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 34 || d > 140) continue;
+          const align = spd > 1.2 ? (dx * fwdX + dz * fwdZ) / d : 0;
+          const score = Math.abs(d - 68) - align * 48;
+          if (score < bestScore) {
+            bestScore = score;
+            bestSite = site;
+          }
+        }
+        if (bestSite) {
+          rb.active = true;
+          rb.siteId = bestSite.id;
+          rb.x = bestSite.x;
+          rb.z = bestSite.z;
+          rb.yaw = bestSite.yaw;
+          rb.groundY = safeGroundY(terrain, rb.x, rb.z);
+          rb.hitCooldown = 0;
+          rb.clearCooldown = 0;
+          rb.stunTimer = 0;
+          rb.group.position.set(rb.x, rb.groundY, rb.z);
+          rb.group.rotation.y = rb.yaw;
+          rb.group.visible = true;
+        }
+      }
+    }
+
+    for (const rb of roadblocks) {
+      if (!rb.active) continue;
+      for (const fl of rb.flashers) {
+        const on = Math.sin(animT * 14 + fl.offset) > 0;
+        fl.mat.emissiveIntensity = on ? fl.onIntensity : fl.offIntensity;
+      }
+      if (rb.stunTimer > 0) {
+        rb.stunHalo.visible = true;
+        rb.stunHalo.rotation.y = animT * 6.5;
+        rb.group.rotation.z = Math.sin(animT * 15) * 0.08;
+      } else {
+        rb.stunHalo.visible = false;
+        rb.group.rotation.z = 0;
+      }
+
+      const dx = lastPlayer.x - rb.x;
+      const dz = lastPlayer.z - rb.z;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || rb.stunTimer > 0) continue;
+
+      const sinY = Math.sin(rb.yaw);
+      const cosY = Math.cos(rb.yaw);
+      const localRight = dx * cosY - dz * sinY;
+      const localForward = -dx * sinY - dz * cosY;
+
+      if (Math.abs(localRight) <= 3.6 && Math.abs(localForward) <= 1.45) {
+        const clearanceY = lastPlayer.y - rb.groundY;
+        if (clearanceY >= 0.78) {
+          if (rb.clearCooldown <= 0) {
+            rb.clearCooldown = 3.5;
+            rb.hitCooldown = 3.5;
+            spawnConfetti(rb.x, rb.groundY + 1.8, rb.z, 34);
+            bus.emit('pursuit:roadblockClear', { id: rb.siteId, x: rb.x, z: rb.z });
+          }
+        } else if (rb.hitCooldown <= 0) {
+          rb.hitCooldown = 3.5;
+          const l = Math.hypot(dx, dz) || 1;
+          bus.emit('player:knockback', {
+            dirX: dx / l,
+            dirZ: dz / l,
+            force: 22,
+            lift: 6.5,
+            duration: 0.7,
+            message: '🚧 Crashed into a TAPS Bike Roadblock! Bunny-hop (Space) over barricades!',
+          });
+        }
+      }
+    }
+  }
+
   const unsubs = [];
 
   const eggheadBoss = {
@@ -1558,11 +1833,29 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     unsubs.push(bus.on('cops:update', (detail) => {
       syncCops(detail?.cops);
     }));
+    unsubs.push(bus.on('heat:change', (detail) => {
+      if (Number.isFinite(detail?.stars)) {
+        currentHeatStars = detail.stars;
+        if (currentHeatStars < 4) clearRoadblocks();
+      }
+    }));
+    unsubs.push(bus.on('heist:state', (detail) => {
+      isPlayerBusted = detail?.phase === 'BUSTED';
+      if (isPlayerBusted) clearRoadblocks();
+    }));
     unsubs.push(bus.on('net:peers', (detail) => {
       syncPeers(detail?.peers ?? detail);
     }));
     unsubs.push(bus.on('player:move', (detail) => {
       if (detail && Number.isFinite(detail.x) && Number.isFinite(detail.z)) {
+        if (lastPlayer.valid) {
+          const dvx = detail.x - lastPlayer.x;
+          const dvz = detail.z - lastPlayer.z;
+          if (Math.hypot(dvx, dvz) > 0.05) {
+            playerVelX = dvx * 30;
+            playerVelZ = dvz * 30;
+          }
+        }
         lastPlayer.x = detail.x;
         lastPlayer.y = Number.isFinite(detail.y) ? detail.y : safeGroundY(terrain, detail.x, detail.z);
         lastPlayer.z = detail.z;
@@ -1609,6 +1902,13 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       damageBoss(10, 'bell');
     }));
     unsubs.push(bus.on('input:spray', () => {
+      if (currentHeatStars >= 4 && lastPlayer.valid) {
+        for (const rb of roadblocks) {
+          if (rb.active && Math.hypot(rb.x - lastPlayer.x, rb.z - lastPlayer.z) <= 12) {
+            rb.stunTimer = 5.0;
+          }
+        }
+      }
       if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
       if (eggheadBoss.sprayCooldown > 0) return;
       if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 15) return;
@@ -1639,8 +1939,13 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     animT += safeDt;
     const posLerp = Math.min(1, safeDt * 12);
     const yawLerp = Math.min(1, safeDt * 10);
+    if (spotlightEmitCooldown > 0) spotlightEmitCooldown = Math.max(0, spotlightEmitCooldown - safeDt);
 
-    // 1. Update Cops
+    const playerHidden = lastPlayer.valid && HIDE_ZONES.some((h) => Math.hypot(lastPlayer.x - h.x, lastPlayer.z - h.z) <= h.radius);
+    let anySpotlightLocked = false;
+    let lockedSource = '';
+
+    // 1. Update Cops & 4★–5★ Spotlight Beams
     for (const entry of activeCops.values()) {
       entry.x = THREE.MathUtils.lerp(entry.x, entry.targetX, posLerp);
       entry.z = THREE.MathUtils.lerp(entry.z, entry.targetZ, posLerp);
@@ -1653,9 +1958,50 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       entry.visual.container.position.set(entry.x, y, entry.z);
       entry.visual.container.rotation.y = entry.yaw;
 
-      // Keep chopper spotlight disc flush on ground even over uneven terrain
-      if (isChopper && entry.visual.spotlightDisc) {
-        entry.visual.spotlightDisc.position.y = -(y - gY) + 0.12;
+      let unitLocked = false;
+      if (isChopper && entry.visual.spotlightDisc && entry.visual.spotlightCone) {
+        const lx = Math.sin(animT * 2.1) * 3.6;
+        const lz = -1.6 + Math.cos(animT * 1.7) * 3.6;
+        const dropY = y - gY;
+        entry.visual.spotlightDisc.position.set(lx, -dropY + 0.12, lz);
+        entry.visual.spotlightCone.rotation.z = Math.atan2(lx, dropY - 0.8);
+        entry.visual.spotlightCone.rotation.x = Math.atan2(-(lz + 1.6), dropY - 0.8);
+
+        if (currentHeatStars >= 4 && !isPlayerBusted && lastPlayer.valid && !playerHidden) {
+          const sinY = Math.sin(entry.yaw);
+          const cosY = Math.cos(entry.yaw);
+          const spotWorldX = entry.x + lx * cosY + lz * sinY;
+          const spotWorldZ = entry.z - lx * sinY + lz * cosY;
+          if (Math.hypot(lastPlayer.x - spotWorldX, lastPlayer.z - spotWorldZ) <= 5.8) {
+            unitLocked = true;
+            anySpotlightLocked = true;
+            lockedSource = 'CHOPPER';
+          }
+        }
+      } else if (entry.visual.type === 'PD_CRUISER' && entry.visual.spotlightPivot) {
+        const showBeam = currentHeatStars >= 4 && !entry.stunned && !isPlayerBusted;
+        entry.visual.spotlightPivot.visible = showBeam;
+        if (showBeam) {
+          const sweep = Math.sin(animT * 2.4 + (entry.visual.spotlightSweepOffset || 0)) * 0.28;
+          entry.visual.spotlightPivot.rotation.y = sweep;
+          if (lastPlayer.valid && !playerHidden) {
+            const beamYaw = entry.yaw + sweep;
+            const spotWorldX = entry.x - Math.sin(beamYaw) * 12.0;
+            const spotWorldZ = entry.z - Math.cos(beamYaw) * 12.0;
+            if (Math.hypot(lastPlayer.x - spotWorldX, lastPlayer.z - spotWorldZ) <= 4.0) {
+              unitLocked = true;
+              anySpotlightLocked = true;
+              if (!lockedSource) lockedSource = 'PD_CRUISER';
+            }
+          }
+        }
+      }
+
+      if (entry.visual.spotlightConeMat && entry.visual.spotlightDiscMat) {
+        entry.visual.spotlightConeMat.color.copy(unitLocked ? colSpotAlert : colSpotNormalCone);
+        entry.visual.spotlightConeMat.opacity = unitLocked ? 0.24 : 0.14;
+        entry.visual.spotlightDiscMat.color.copy(unitLocked ? colSpotAlert : colSpotNormalDisc);
+        entry.visual.spotlightDiscMat.opacity = unitLocked ? 0.52 : 0.34;
       }
 
       // Flashing police beacons & lightbars
@@ -1686,6 +2032,16 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       }
     }
 
+    if (anySpotlightLocked && spotlightEmitCooldown <= 0 && bus && typeof bus.emit === 'function') {
+      spotlightEmitCooldown = 0.5;
+      bus.emit('pursuit:spotlight', {
+        source: lockedSource || 'PD_CRUISER',
+        x: lastPlayer.x,
+        z: lastPlayer.z,
+      });
+    }
+
+    updateRoadblocks(safeDt);
     updateEnforcer(safeDt);
     updateEggheadBoss(safeDt);
 
