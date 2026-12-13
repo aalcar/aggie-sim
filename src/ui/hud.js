@@ -102,6 +102,7 @@ const KNOWN_ADMIN_COMMANDS = new Set([
   'noclip', 'ghost',
   'god', 'godmode',
   'nitro', 'caffeine', 'coffee', 'methane', 'cowboost',
+  'cow', 'cows', 'spawncow', 'herd', 'stampede', 'tipcow', 'tipcows', 'goldencow', 'moo', 'dairy', 'milk',
 ]);
 
 const ADMIN_HELP_ITEMS = Object.freeze([
@@ -117,9 +118,30 @@ const ADMIN_HELP_ITEMS = Object.freeze([
   Object.freeze({ syntax: '/jump <0.5-5>', sample: '/jump 2.5', desc: 'Super-jump onto roofs (/superjump toggles)' }),
   Object.freeze({ syntax: '/rank <1-7>', sample: '/rank 7', desc: 'Set notoriety rank (/xp 5000, /missions, /lore, /tools)' }),
   Object.freeze({ syntax: '/jackpot <amt>', sample: '/jackpot 100000', desc: 'Set Tercero Cow progressive jackpot & /cooldowns' }),
-  Object.freeze({ syntax: '/nitro | /methane', sample: '/nitro', desc: 'Trigger Turbo Nitro, /caffeine, or /methane flame boost' }),
+  Object.freeze({ syntax: '/nitro | /methane', sample: '/methane', desc: 'Trigger Turbo Nitro, /caffeine, or Tercero Cow /methane flame boost' }),
+  Object.freeze({ syntax: '/tp cows | /moo', sample: '/tp cows', desc: 'Warp to Tercero Dairy Cows, /moo herd chorus, or /cows' }),
   Object.freeze({ syntax: '/time <preset>', sample: '/time 2am', desc: 'day, golden, dusk, 2am, 14:30, or sync' }),
 ]);
+
+/**
+ * @param {number | string} rawTier
+ * @param {number} charge
+ */
+function resolveDriftTier(rawTier, charge) {
+  if (typeof rawTier === 'string') {
+    const t = rawTier.toLowerCase();
+    if (t === 'gold' || t === 'max' || t === 'super' || t === '3') return 3;
+    if (t === 'orange' || t === 'amber' || t === 'turbo' || t === '2') return 2;
+    if (t === 'cyan' || t === 'blue' || t === 'spark' || t === '1') return 1;
+    return 0;
+  }
+  const num = Math.max(0, Math.min(3, Math.round(Number(rawTier) || 0)));
+  if (num > 0) return num;
+  if (charge >= 0.85) return 3;
+  if (charge >= 0.45) return 2;
+  if (charge >= 0.05) return 1;
+  return 0;
+}
 
 /**
  * @param {string} raw
@@ -181,7 +203,9 @@ export function createHud({
     isBiking: false,
     hasCargoEbike: false,
     busNitroSeconds: 0,
-    worldBoostSeconds: 0,
+    worldNitroSeconds: 0,
+    busMethaneSeconds: 0,
+    worldMethaneSeconds: 0,
     busCaffeineSeconds: 0,
     worldCaffeineSeconds: 0,
     rank: { rank: 0, name: 'Freshman', xp: 0, nextXp: 500, lootMultiplier: 1 },
@@ -193,6 +217,10 @@ export function createHud({
     driftCharge: 0,
     driftTier: /** @type {number | string} */ (0),
     tokensCollected: 0,
+    cowsTipped: 0,
+    cowCombo: 0,
+    lastCowTipMs: 0,
+    splashOpen: true,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
     objective: /** @type {{ label: string, targetName: string, distance: number | null, tone: string, isPinned: boolean, pinned?: boolean, customPin?: boolean } | null} */ (null),
     hasWorldObjective: false,
@@ -210,20 +238,32 @@ export function createHud({
   splashEl.className = 'splash-overlay';
   splashEl.innerHTML = `
     <div class="splash-card">
-      <div class="splash-eyebrow">UC Davis • Open World Sandbox</div>
+      <div class="splash-eyebrow">🐄 UC Davis • Open World Sandbox</div>
       <h1 class="splash-title">${escapeHtml(GAME_TITLE)}</h1>
       <p class="splash-tagline">
-        UC Davis Open World • 2 AM G Street Heists • Silo Speakeasy Slots
+        Tercero Dairy Cows • Bike Drifts &amp; Stunts • 2 AM G St. Heists • Silo Speakeasy Slots
       </p>
+      <div class="splash-highlights" aria-hidden="true">
+        <span class="splash-pill">🐄 Tip Cows &amp; Methane Boost</span>
+        <span class="splash-pill">🚲 Roundabout Pileups</span>
+        <span class="splash-pill">🌶️ 30s Register Heists</span>
+        <span class="splash-pill">🎰 P2P Cow Jackpot</span>
+      </div>
       <div class="splash-controls">
         <span class="splash-badge"><kbd>WASD</kbd> Move</span>
-        <span class="splash-badge"><kbd>E</kbd> Interact / Rip</span>
+        <span class="splash-badge"><kbd>Space</kbd> Jump</span>
+        <span class="splash-badge"><kbd>Shift</kbd> Drift</span>
         <span class="splash-badge"><kbd>B</kbd> Bike</span>
-        <span class="splash-badge"><kbd>Q</kbd> Pepper Spray</span>
-        <span class="splash-badge"><kbd>N</kbd> AggiePhone</span>
+        <span class="splash-badge"><kbd>E</kbd> Interact / Tip Cow</span>
+        <span class="splash-badge"><kbd>H</kbd> Bell</span>
+        <span class="splash-badge"><kbd>L</kbd> Lights</span>
+        <span class="splash-badge"><kbd>G</kbd> Moo</span>
+        <span class="splash-badge"><kbd>Q</kbd> Spray</span>
+        <span class="splash-badge"><kbd>R</kbd> KDVS</span>
+        <span class="splash-badge"><kbd>N</kbd> Phone</span>
         <span class="splash-badge"><kbd>M</kbd> Map</span>
-        <span class="splash-badge"><kbd>T</kbd> Jump to 2 AM</span>
-        <span class="splash-badge"><kbd>/</kbd> Admin Console</span>
+        <span class="splash-badge"><kbd>T</kbd> 2 AM</span>
+        <span class="splash-badge"><kbd>/</kbd> Admin</span>
       </div>
       <button type="button" id="hud-play-btn" class="glass-btn glass-btn--gold splash-cta">
         Play ${escapeHtml(GAME_TITLE)}
@@ -273,6 +313,10 @@ export function createHud({
           <span>⚡ Nitro</span>
           <span id="hud-nitro-time">0:00</span>
         </div>
+        <div class="hud-chip hud-chip--methane hidden" id="hud-methane">
+          <span>🐄🔥 Methane</span>
+          <span id="hud-methane-time">0:00</span>
+        </div>
         <div class="hud-chip hud-chip--caffeine hidden" id="hud-caffeine">
           <span>☕ CoHo</span>
           <span id="hud-caffeine-time">0:00</span>
@@ -315,6 +359,9 @@ export function createHud({
           <button type="button" class="hud-cmd-pill" data-cmd-hour="20">🌆 Dusk</button>
           <button type="button" class="hud-cmd-pill" data-cmd-hour="1.92">🌙 2 AM</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--sync" data-cmd-sync="1">🌐 Sync</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/tp cows">🐄 Cows</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/methane">🐄🔥 Methane</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/moo">🔊 Moo!</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/hitboxes">📦 Hitboxes</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/cash 10000">💰 +$10k</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/unlockall">👑 Unlock All</button>
@@ -421,8 +468,13 @@ export function createHud({
           <span class="hud-speedo-mph" id="hud-speedo-mph">0</span>
           <span class="hud-speedo-unit">MPH</span>
         </div>
-        <div class="hud-token-badge" id="hud-token-badge" title="Golden Campus Tokens">
-          <span>🪙</span><span id="hud-token-count">x0</span>
+        <div class="hud-speedo-badges">
+          <div class="hud-cow-badge" id="hud-cow-badge" title="Tercero Cows Tipped">
+            <span>🐄</span><span id="hud-cow-count">x0</span>
+          </div>
+          <div class="hud-token-badge" id="hud-token-badge" title="Golden Campus Tokens">
+            <span>🪙</span><span id="hud-token-count">x0</span>
+          </div>
         </div>
       </div>
       <div class="hud-drift-section">
@@ -437,6 +489,9 @@ export function createHud({
     </div>
 
     <div class="hud-action-bar" id="hud-action-bar">
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-moo" title="Moo & Send Cow Emote to Lobby (G)">
+        🐄 Moo <span class="key-hint">(G)</span>
+      </button>
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-lights" title="Toggle Bike Headlights (L)">
         💡 Lights <span class="key-hint">(L)</span>
       </button>
@@ -480,6 +535,8 @@ export function createHud({
   const modeLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode-label'));
   const nitroEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro'));
   const nitroTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro-time'));
+  const methaneEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-methane'));
+  const methaneTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-methane-time'));
   const caffeineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine'));
   const caffeineTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine-time'));
   const peersLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-peers-label'));
@@ -523,6 +580,7 @@ export function createHud({
   const btnRadio = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-radio'));
   const btnBell = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bell'));
   const btnLights = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-lights'));
+  const btnMoo = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-moo'));
 
   const speedlinesEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedlines'));
   const objectiveEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective'));
@@ -532,6 +590,8 @@ export function createHud({
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
   const speedoEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo'));
   const speedoMphEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo-mph'));
+  const cowBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cow-badge'));
+  const cowCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cow-count'));
   const tokenBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-badge'));
   const tokenCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-count'));
   const driftLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-drift-label'));
@@ -541,13 +601,20 @@ export function createHud({
 
   /** @type {number | null} */
   let moneyPopTimer = null;
+  /** @type {number | null} */
   let tokenPopTimer = null;
+  /** @type {number | null} */
+  let cowPopTimer = null;
+  /** @type {number | null} */
   let bellRingTimer = null;
+  /** @type {number | null} */
+  let mooBtnTimer = null;
   let lastRenderedMph = -1;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
   let lastDriftTier = -1;
   let lastRenderedTokens = -1;
+  let lastRenderedCows = -1;
   const activeTimers = new Set();
 
   function trackTimer(id) {
@@ -585,7 +652,8 @@ export function createHud({
   }
 
   function renderMode() {
-    const nitroSecs = Math.max(state.busNitroSeconds, state.worldBoostSeconds);
+    const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
+    const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
     const caffeineSecs = Math.max(state.busCaffeineSeconds, state.worldCaffeineSeconds);
 
     let label = 'On Foot';
@@ -608,6 +676,13 @@ export function createHud({
       nitroEl.classList.add('hidden');
     }
 
+    if (methaneSecs > 0) {
+      methaneTimeEl.textContent = formatTimer(methaneSecs);
+      methaneEl.classList.remove('hidden');
+    } else {
+      methaneEl.classList.add('hidden');
+    }
+
     if (caffeineSecs > 0) {
       caffeineTimeEl.textContent = formatTimer(caffeineSecs);
       caffeineEl.classList.remove('hidden');
@@ -617,7 +692,7 @@ export function createHud({
   }
 
   function renderMuteBtn() {
-    const muted = !!audio?.isMuted?.();
+    const muted = Boolean(audio?.isMuted?.());
     btnMute.textContent = muted ? 'Muted' : 'Sound';
     btnMute.classList.toggle('is-muted', muted);
   }
@@ -719,25 +794,37 @@ export function createHud({
       return;
     }
     audio?.unlock?.();
-    audio?.play?.('click');
+    if (parsed.payload.cmd === 'moo') {
+      audio?.play?.('cowStampede');
+      bus.emit('emote:send', { emoji: '🐄' });
+      pushStuntCallout({
+        title: '🐄 TERCERO DAIRY CHORUS!',
+        subtitle: 'MOOOOO across UC Davis!',
+        tone: 'cow',
+      });
+    } else {
+      audio?.play?.('click');
+    }
     bus.emit('admin:command', parsed.payload);
     closeCmdBar();
   }
 
-  function resolveDriftTier(rawTier, charge) {
-    if (typeof rawTier === 'string') {
-      const t = rawTier.toLowerCase();
-      if (t === 'gold' || t === 'max' || t === 'super' || t === '3') return 3;
-      if (t === 'orange' || t === 'amber' || t === 'turbo' || t === '2') return 2;
-      if (t === 'cyan' || t === 'blue' || t === 'spark' || t === '1') return 1;
-      return 0;
+  function renderCowBadge({ popCow = false } = {}) {
+    const cows = Math.max(0, Math.round(Number(state.cowsTipped) || 0));
+    if (cows !== lastRenderedCows) {
+      const increased = lastRenderedCows >= 0 && cows > lastRenderedCows;
+      lastRenderedCows = cows;
+      cowCountEl.textContent = `x${cows}`;
+      cowBadgeEl.classList.toggle('has-cows', cows > 0);
+      if (popCow || increased) {
+        cowBadgeEl.classList.add('pop');
+        if (cowPopTimer) window.clearTimeout(cowPopTimer);
+        cowPopTimer = trackTimer(window.setTimeout(() => {
+          activeTimers.delete(cowPopTimer);
+          cowBadgeEl.classList.remove('pop');
+        }, 280));
+      }
     }
-    const num = Math.max(0, Math.min(3, Math.round(Number(rawTier) || 0)));
-    if (num > 0) return num;
-    if (charge >= 0.85) return 3;
-    if (charge >= 0.45) return 2;
-    if (charge >= 0.05) return 1;
-    return 0;
   }
 
   function renderSpeedo({ popToken = false } = {}) {
@@ -748,8 +835,9 @@ export function createHud({
       speedoMphEl.textContent = String(mph);
     }
 
-    const nitroSecs = Math.max(state.busNitroSeconds, state.worldBoostSeconds);
-    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0);
+    const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
+    const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
+    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0 || methaneSecs > 0);
 
     // Radial arcade speed lines: 0 below 30 m/s, scales smoothly up to 0.55 at 48+ m/s
     const op = speed <= 30 ? 0 : Math.min(0.55, ((speed - 30) / 18) * 0.55);
@@ -864,7 +952,7 @@ export function createHud({
   function pushStuntCallout({ title, subtitle = '', tone = 'gold' } = {}) {
     if (!title) return;
     const item = document.createElement('div');
-    const toneClass = tone === 'cyan' || tone === 'orange' ? ` hud-stunt--${tone}` : '';
+    const toneClass = tone === 'cyan' || tone === 'orange' || tone === 'cow' ? ` hud-stunt--${tone}` : '';
     item.className = `hud-stunt-callout${toneClass}`;
     item.innerHTML = `
       <div class="hud-stunt-title">${escapeHtml(title)}</div>
@@ -979,7 +1067,8 @@ export function createHud({
   // ---------- Interactive Button Handlers ----------
 
   function setSplashVisible(visible) {
-    splashEl.classList.toggle('is-hidden', !visible);
+    state.splashOpen = Boolean(visible);
+    splashEl.classList.toggle('is-hidden', !state.splashOpen);
   }
 
   const onPlayClick = () => {
@@ -1049,6 +1138,17 @@ export function createHud({
   const onLightsClick = () => {
     audio?.unlock?.();
     bus.emit('input:lights', {});
+  };
+
+  const onMooClick = () => {
+    audio?.unlock?.();
+    bus.emit('emote:send', { emoji: '🐄' });
+    btnMoo.classList.add('is-moo-active');
+    if (mooBtnTimer) window.clearTimeout(mooBtnTimer);
+    mooBtnTimer = trackTimer(window.setTimeout(() => {
+      activeTimers.delete(mooBtnTimer);
+      btnMoo.classList.remove('is-moo-active');
+    }, 320));
   };
 
   const onClockClick = () => {
@@ -1133,6 +1233,11 @@ export function createHud({
   };
 
   const onGlobalKeyDown = (e) => {
+    if (state.splashOpen && (e.key === 'Enter' || e.code === 'Space') && !e.repeat) {
+      e.preventDefault();
+      onPlayClick();
+      return;
+    }
     if (state.cmdBarOpen) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1177,6 +1282,7 @@ export function createHud({
   btnRadio.addEventListener('click', onRadioClick);
   btnBell.addEventListener('click', onBellClick);
   btnLights.addEventListener('click', onLightsClick);
+  btnMoo.addEventListener('click', onMooClick);
   clockTimeEl.addEventListener('click', onClockClick);
   clockTimeEl.addEventListener('keydown', onClockKeyDown);
   adminBtn.addEventListener('click', onAdminBtnClick);
@@ -1230,6 +1336,11 @@ export function createHud({
 
     bus.on('buff:nitro', (d) => {
       state.busNitroSeconds = d?.active ? Math.max(0, Number(d?.secondsLeft) || 0) : 0;
+      renderMode();
+    }),
+
+    bus.on('buff:methane', (d) => {
+      state.busMethaneSeconds = d?.active ? Math.max(0, Number(d?.secondsLeft) || 0) : 0;
       renderMode();
     }),
 
@@ -1482,6 +1593,68 @@ export function createHud({
       state.lightsOn = Boolean(d?.on);
       renderLightsBtn();
     }),
+
+    bus.on('cow:tipped', () => {
+      const now = performance.now();
+      state.cowCombo = now - state.lastCowTipMs <= 25000 ? state.cowCombo + 1 : 1;
+      state.lastCowTipMs = now;
+      state.cowsTipped += 1;
+      renderCowBadge({ popCow: true });
+      pushStuntCallout({
+        title: state.cowCombo > 1
+          ? `🐄 COW TIPPING SPREE x${state.cowCombo}!`
+          : '🐄 TERCERO COW TIPPED!',
+        subtitle: state.cowsTipped === 5
+          ? '🏆 5 Cows Tipped • Methane Flame Boost! 🔥'
+          : 'Dairy Barn Chaos • Methane Flame Boost! 🔥',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:pet', () => {
+      pushStuntCallout({
+        title: '🐄 HAPPY TERCERO COW!',
+        subtitle: 'UC Davis Aggie Dairy Pride!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:milk', (d) => {
+      const val = Number(d?.value) || 0;
+      pushStuntCallout({
+        title: '🥛 FRESH TERCERO MILK!',
+        subtitle: val > 0 ? `+$${Math.round(val)} Aggie Dairy Bonus!` : 'Aggie Dairy Boost!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:stampede', () => {
+      pushStuntCallout({
+        title: '🐄 TERCERO COW STAMPEDE!',
+        subtitle: 'Watch out for the herd!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('player:bell', (d) => {
+      const cowsMooed = Number(d?.cowsMooed) || 0;
+      const turkeys = Number(d?.turkeysScattered) || 0;
+      if (cowsMooed > 0 && turkeys === 0) {
+        pushToast(
+          `🔔 MOO! ${cowsMooed} Tercero ${cowsMooed === 1 ? 'cow' : 'cows'} mooed back at you! 🐄`,
+          'info',
+        );
+      }
+    }),
+
+    bus.on('net:emote', (d) => {
+      if (!d?.emoji) return;
+      const who = d.peerId === 'local' ? 'You' : (d.name || 'Aggie');
+      const label = d.emoji === '🐄'
+        ? `${d.emoji} ${who} mooed across Davis!`
+        : `${d.emoji} ${who}`;
+      pushToast(label, 'info');
+    }),
   ];
 
   renderWallet();
@@ -1490,16 +1663,19 @@ export function createHud({
   renderMuteBtn();
   renderRadioBtn();
   renderLightsBtn();
+  renderCowBadge();
   renderSpeedo();
   renderObjective();
 
   return {
     setSplashVisible,
-    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
+    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, nitroSeconds?: number, methaneSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
     updateMode({
       isBiking,
       hasCargoEbike,
       boostSeconds,
+      nitroSeconds,
+      methaneSeconds,
       caffeineSeconds,
       speed,
       driftCharge,
@@ -1515,12 +1691,22 @@ export function createHud({
         state.hasCargoEbike = hasCargoEbike;
         modeDirty = true;
       }
-      if (typeof boostSeconds === 'number' && Number.isFinite(boostSeconds)) {
-        const nextBoost = Math.max(0, boostSeconds);
-        if (Math.ceil(nextBoost) !== Math.ceil(state.worldBoostSeconds) || (nextBoost === 0) !== (state.worldBoostSeconds === 0)) {
+      const rawNitro = typeof nitroSeconds === 'number' && Number.isFinite(nitroSeconds)
+        ? nitroSeconds
+        : boostSeconds;
+      if (typeof rawNitro === 'number' && Number.isFinite(rawNitro)) {
+        const nextNitro = Math.max(0, rawNitro);
+        if (Math.ceil(nextNitro) !== Math.ceil(state.worldNitroSeconds) || (nextNitro === 0) !== (state.worldNitroSeconds === 0)) {
           modeDirty = true;
         }
-        state.worldBoostSeconds = nextBoost;
+        state.worldNitroSeconds = nextNitro;
+      }
+      if (typeof methaneSeconds === 'number' && Number.isFinite(methaneSeconds)) {
+        const nextMethane = Math.max(0, methaneSeconds);
+        if (Math.ceil(nextMethane) !== Math.ceil(state.worldMethaneSeconds) || (nextMethane === 0) !== (state.worldMethaneSeconds === 0)) {
+          modeDirty = true;
+        }
+        state.worldMethaneSeconds = nextMethane;
       }
       if (typeof caffeineSeconds === 'number' && Number.isFinite(caffeineSeconds)) {
         const nextCaf = Math.max(0, caffeineSeconds);
@@ -1559,6 +1745,7 @@ export function createHud({
       btnRadio.removeEventListener('click', onRadioClick);
       btnBell.removeEventListener('click', onBellClick);
       btnLights.removeEventListener('click', onLightsClick);
+      btnMoo.removeEventListener('click', onMooClick);
       clockTimeEl.removeEventListener('click', onClockClick);
       clockTimeEl.removeEventListener('keydown', onClockKeyDown);
       adminBtn.removeEventListener('click', onAdminBtnClick);

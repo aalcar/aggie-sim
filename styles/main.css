@@ -248,8 +248,8 @@ select {
 }
 
 .splash-tagline {
-  margin: 12px auto 24px;
-  max-width: 440px;
+  margin: 12px auto 16px;
+  max-width: 470px;
   font-size: 14px;
   font-weight: var(--weight-light);
   color: var(--muted);
@@ -257,12 +257,33 @@ select {
   letter-spacing: 0.01em;
 }
 
+.splash-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.splash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 191, 0, 0.11);
+  border: 1px solid rgba(255, 191, 0, 0.3);
+  color: rgba(255, 240, 196, 0.94);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+}
+
 .splash-controls {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 28px;
+  gap: 7px;
+  margin-bottom: 24px;
 }
 
 .splash-badge {
@@ -484,6 +505,16 @@ select {
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
   animation: pulseSoft 1.8s ease-in-out infinite;
+}
+
+.hud-chip--methane {
+  background: linear-gradient(135deg, rgba(48, 209, 88, 0.24), rgba(255, 191, 0, 0.2));
+  border-color: rgba(110, 231, 183, 0.6);
+  color: #bbf7d0;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 14px rgba(48, 209, 88, 0.28);
+  animation: pulseSoft 1.5s ease-in-out infinite;
 }
 
 .hud-chip--caffeine {
@@ -1234,9 +1265,11 @@ body.has-touch-controls .hud-offer-wrap {
   right: calc(16px + var(--safe-right));
   bottom: calc(212px + var(--safe-bottom));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
+  max-width: min(620px, calc(100vw - 32px));
   z-index: 20;
 }
 
@@ -1277,6 +1310,14 @@ body.has-touch-controls .hud-offer-wrap {
   border-color: var(--gold-border);
   color: var(--gold);
   box-shadow: 0 0 14px rgba(255, 191, 0, 0.3);
+}
+
+.hud-action-btn.is-moo-active {
+  background: rgba(244, 241, 234, 0.22);
+  border-color: rgba(255, 191, 0, 0.72);
+  color: #fff6d1;
+  transform: scale(1.08);
+  box-shadow: 0 0 16px rgba(255, 191, 0, 0.36);
 }
 
 /* ==========================================================================
@@ -1503,19 +1544,32 @@ body.has-touch-controls .hud-offer-wrap {
   color: var(--muted);
 }
 
+.hud-speedo-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-cow-badge,
 .hud-token-badge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 3px 8px;
+  padding: 3px 7px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   transition: transform 0.18s ease, border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.hud-cow-badge.has-cows {
+  background: rgba(244, 241, 234, 0.16);
+  border-color: rgba(244, 241, 234, 0.48);
+  color: #f7f4ec;
 }
 
 .hud-token-badge.has-tokens {
@@ -1524,6 +1578,7 @@ body.has-touch-controls .hud-offer-wrap {
   color: var(--gold);
 }
 
+.hud-cow-badge.pop,
 .hud-token-badge.pop {
   transform: scale(1.18);
   box-shadow: 0 0 14px rgba(255, 191, 0, 0.5);
@@ -1635,6 +1690,15 @@ body.has-touch-controls .hud-offer-wrap {
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 159, 10, 0.4);
 }
 
+.hud-stunt-callout.hud-stunt--cow {
+  background:
+    radial-gradient(circle at 12% 24%, rgba(244, 241, 234, 0.16) 0 12px, transparent 13px),
+    radial-gradient(circle at 88% 76%, rgba(244, 241, 234, 0.14) 0 14px, transparent 15px),
+    linear-gradient(135deg, rgba(16, 30, 26, 0.94), rgba(28, 24, 14, 0.92));
+  border-color: rgba(244, 241, 234, 0.72);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 26px rgba(48, 209, 88, 0.38);
+}
+
 .hud-stunt-callout.is-leaving {
   opacity: 0;
   transform: translateY(-10px) scale(0.94);
@@ -1658,6 +1722,11 @@ body.has-touch-controls .hud-offer-wrap {
 .hud-stunt-callout.hud-stunt--orange .hud-stunt-title {
   color: #ffc266;
   text-shadow: 0 0 14px rgba(255, 159, 10, 0.55);
+}
+
+.hud-stunt-callout.hud-stunt--cow .hud-stunt-title {
+  color: #fef9e7;
+  text-shadow: 0 0 14px rgba(48, 209, 88, 0.55);
 }
 
 .hud-stunt-sub {
@@ -1795,6 +1864,21 @@ body.has-touch-controls .hud-offer-wrap {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.fullmap-tooltip {
+  position: absolute;
+  z-index: 8;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: rgba(9, 15, 27, 0.92);
+  border: 1px solid rgba(255, 191, 0, 0.52);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .fullmap-legend {

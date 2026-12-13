@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#022851">
+  <meta name="description" content="Aggie Simulator — UC Davis 3D Open-World Sandbox: Tercero Dairy Cows, Bike Drifts &amp; Stunts, 2 AM G Street Heists &amp; Silo Speakeasy Slots.">
   <title>Aggie Simulator</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23022851'/%3E%3Ccircle cx='32' cy='34' r='17' fill='%23f7f4ec' stroke='%23ffbf00' stroke-width='3'/%3E%3Ccircle cx='25' cy='28' r='5' fill='%231e2229'/%3E%3Ccircle cx='39' cy='38' r='4.5' fill='%231e2229'/%3E%3Cellipse cx='32' cy='43' rx='7' ry='4' fill='%23f4a4b0'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -41,7 +43,13 @@
       console.error('[Aggie Simulator] Boot error:', err);
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;inset:24px;margin:auto;max-width:480px;height:fit-content;padding:24px;border-radius:16px;background:rgba(13,19,33,.92);color:#fff;border:1px solid rgba(255,69,58,.6);font:300 14px/1.5 Inter,sans-serif;z-index:9999;';
-      box.innerHTML = `<h2 style="margin:0 0 8px;color:#FFBF00;font-weight:500;">Aggie Simulator failed to boot</h2><p style="margin:0;color:rgba(255,255,255,.78);">${String(err?.message || err)}</p>`;
+      const h2 = document.createElement('h2');
+      h2.style.cssText = 'margin:0 0 8px;color:#FFBF00;font-weight:500;';
+      h2.textContent = 'Aggie Simulator failed to boot';
+      const p = document.createElement('p');
+      p.style.cssText = 'margin:0;color:rgba(255,255,255,.78);';
+      p.textContent = String(err?.message || err);
+      box.append(h2, p);
       document.body.appendChild(box);
     }
   </script>

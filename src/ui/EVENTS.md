@@ -12,7 +12,12 @@ Extra `DavisBus` events owned by Carbon (`src/ui/`, `src/net/`) on top of the ta
 | `ui:modalOpen` | UI (`modals.js`, `slots_ui.js`) | `{ open: boolean }` — true whenever any fullscreen modal is open; pauses world movement & hotkeys | `controller.js`, `world_interact.js` |
 | `audio:mute` | UI (`hud.js`, `phone.js`) | `{ muted: boolean }` — keeps mute state buttons synced across HUD and AggiePhone | `hud.js`, `phone.js` |
 | `net:peers` | `multiplayer.js` | `{ peers: [{ id, name, x, y, z, yaw, isBiking, carryingRegisterId, heatStars, lastSeen, emote, emoteAt }], peerCount, roomId, localName, status }` | `hud.js`, `minimap.js`, `phone.js`, `entities.js` |
-| `net:emote` | `multiplayer.js` | `{ peerId, name, emoji, ts }` — local or remote P2P emote burst | UI / world emote bubbles |
+| `net:emote` | `multiplayer.js` | `{ peerId, name, emoji, ts }` — local or remote P2P emote burst | `hud.js`, `audio.js`, world emote bubbles |
+| `emote:send` | UI (`hud.js`, `phone.js`, `app.js`) | `{ emoji }` — broadcasts an emote (`🐄`, `🚲`, `🔥`, `🎰`, `🚓`, `🦃`) to the local HUD & P2P room (`G` hotkey sends `🐄`) | `multiplayer.js` |
+| `cow:remoteTipped` | `multiplayer.js` | `{ peerId, by, spotId, x, z }` — remote P2P peer tipped a Tercero dairy cow | `minimap.js`, `audio.js`, `hud.js` |
+| `cows:update` | world (optional) | `{ cows: [{ id?, x, z, tipped?, golden? }] }` — live cow herd positions for spotted Holstein map markers | `minimap.js` |
+| `cow:moo` / `cow:pet` / `cow:milk` / `cow:stampede` | world / crime (optional) | `{ pitchScale?, duration?, value? }` — extra cow interaction feedback | `hud.js`, `audio.js` |
+| `buff:methane` | world / crime (optional) | `{ active, secondsLeft }` — Tercero Cow Methane Flame Boost status | `hud.js`, `phone.js`, `audio.js` |
 | `phone:toggle` | UI / external | `{}` — toggles AggiePhone drawer open/closed | `phone.js` |
 | `phone:open` | UI / external | `{ tab?: 'slots'\|'garage'\|'shop'\|'lore'\|'boosts'\|'davis' }` — opens AggiePhone on a specific tab | `phone.js` |
 | `stunt:trick` | `controller.js` / stunts | `{ title, subtitle?, points?, distance?, airTime?, tone? }` — bike airtime, spin, or trick landed | `hud.js`, `phone.js`, `audio.js` |
@@ -26,6 +31,7 @@ Extra `DavisBus` events owned by Carbon (`src/ui/`, `src/net/`) on top of the ta
 | `gps:pin` | UI (`phone.js`, `minimap.js`, `hud.js`) | `{ id, name, x, z }` or `null` — sets or clears the active custom GPS waypoint pin | `hud.js`, `minimap.js`, `phone.js`, `toys.js` |
 | `world:objective` | `toys.js` | `{ label, targetName, distance, tone, x?, z?, isPinned? }` or `null` — drives the Crazy-Taxi live objective pill under the clock | `hud.js` |
 | `radio:toggle` | UI (`hud.js`, `phone.js`, `app.js`) | `{ enabled?: boolean }` — toggles or sets the KDVS 90.3 FM procedural campus radio on/off (`R` hotkey) | `radio.js` |
+| `radio:cycle` | UI (`phone.js`) | `{}` — cycles KDVS 90.3 FM station mode (`AUTO` → `CHILL` → `SYNTHWAVE` → `CHASE`) | `radio.js` |
 | `radio:state` | `radio.js` | `{ enabled, mode, activeMode, trackName, station, bpm }` — broadcasts current KDVS 90.3 FM playback state and active track name | `hud.js`, `phone.js` |
 | `time:command` | UI (`hud.js`, `app.js`) | `{ hourFloat?: number, syncGlobal?: boolean }` — player ran `/time` command bar, preset pill, or `2 AM (T)` jump; sets synced Davis clock | `lighting.js` |
 | `time:broadcast` | `lighting.js` | `{ offsetSeconds, hourFloat }` — local clock offset change to relay over P2P | `multiplayer.js` |
