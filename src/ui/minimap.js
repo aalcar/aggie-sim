@@ -122,8 +122,6 @@ export function createMinimap({
   let peers = [];
   /** @type {{ id?: string, line?: string, x: number, z: number, yaw?: number, stopped?: boolean }[]} */
   let unitransBuses = [];
-  /** @type {{ id?: string, x: number, z: number, yaw?: number, aggro?: boolean, stunned?: boolean }[]} */
-  let scooters = [];
   /** @type {Set<string>} */
   let unlockedLoreIds = new Set();
   /** @type {{ id: string, name: string, x: number, z: number } | null} */
@@ -198,7 +196,6 @@ export function createMinimap({
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#d97706"></span>CoHo Coffee</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f43f5e"></span>Campus Heists</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#dc2626"></span>Unitrans</span>
-        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#a3e635"></span>E-Scooter Opps</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#38bdf8;border:1px solid #FFBF00"></span>Lore Plaques</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA;border:1px solid #FFBF00"></span>GPS Pin</span>
       </div>
@@ -566,32 +563,6 @@ export function createMinimap({
         const routeChar = String(busObj.line || 'U').slice(0, 2).toUpperCase();
         ctx.fillStyle = '#ffffff';
         ctx.fillText(routeChar, p.x, p.y + 0.5);
-      }
-      ctx.restore();
-    }
-
-    // 7c. Live E-Scooter Opps (neon-lime dots, pulsing crimson ring when aggro)
-    if (scooters.length > 0) {
-      const oppPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
-      ctx.save();
-      for (const sc of scooters) {
-        if (!Number.isFinite(sc.x) || !Number.isFinite(sc.z)) continue;
-        const p = toCanvas(sc.x, sc.z);
-        if (p.x < -16 || p.x > w + 16 || p.y < -16 || p.y > h + 16) continue;
-        if (sc.aggro) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, (isFull ? 7.5 : 6) + oppPulse * 3.5, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(255, 69, 58, ${(0.95 - oppPulse * 0.45).toFixed(2)})`;
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, isFull ? 3.8 : 3, 0, Math.PI * 2);
-        ctx.fillStyle = sc.stunned ? '#FF9F0A' : '#a3e635';
-        ctx.fill();
-        ctx.strokeStyle = sc.aggro ? '#FF453A' : '#09101d';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
       }
       ctx.restore();
     }
@@ -970,9 +941,6 @@ export function createMinimap({
     }),
     bus.on('unitrans:update', (d) => {
       unitransBuses = Array.isArray(d?.buses) ? d.buses : [];
-    }),
-    bus.on('scooters:update', (d) => {
-      scooters = Array.isArray(d?.scooters) ? d.scooters : [];
     }),
     bus.on('lore:update', (d) => {
       unlockedLoreIds = new Set(Array.isArray(d?.unlockedIds) ? d.unlockedIds : []);

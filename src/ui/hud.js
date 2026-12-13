@@ -122,9 +122,6 @@ export function createHud({
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
     lightsOn: false,
-    hp: 3,
-    maxHp: 3,
-    oppAggro: { active: false, count: 0 },
     cmdBarOpen: false,
   };
 
@@ -193,15 +190,6 @@ export function createHud({
           <span class="dot"></span>
           <span id="hud-mode-label">On Foot</span>
         </div>
-        <div class="hud-chip hud-chip--hp" id="hud-hp" title="Bike Integrity (HP)">
-          <span class="hud-hp-icon">🛡️</span>
-          <span class="hud-hp-pips" id="hud-hp-pips">
-            <span class="hud-hp-pip is-full"></span>
-            <span class="hud-hp-pip is-full"></span>
-            <span class="hud-hp-pip is-full"></span>
-          </span>
-          <span class="hud-hp-text" id="hud-hp-text">3/3</span>
-        </div>
         <div class="hud-chip hud-chip--nitro hidden" id="hud-nitro">
           <span>⚡ Nitro</span>
           <span id="hud-nitro-time">0:00</span>
@@ -252,10 +240,6 @@ export function createHud({
         <span class="hud-objective-icon" id="hud-objective-icon">🎯</span>
         <span class="hud-objective-text" id="hud-objective-text"></span>
         <button type="button" class="hud-objective-clear hidden" id="hud-objective-clear" title="Clear GPS Pin" aria-label="Clear GPS Pin">✕</button>
-      </div>
-
-      <div class="hud-opp-alert hidden" id="hud-opp-alert" role="status">
-        <span class="hud-opp-alert-text" id="hud-opp-alert-text">⚡ E-SCOOTER OPP INCOMING! Boost &gt;41 m/s or Q Spray!</span>
       </div>
 
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
@@ -392,9 +376,6 @@ export function createHud({
   const rankBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-rank-bar'));
   const modeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode'));
   const modeLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode-label'));
-  const hpEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp'));
-  const hpPipsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp-pips'));
-  const hpTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-hp-text'));
   const nitroEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro'));
   const nitroTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro-time'));
   const caffeineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine'));
@@ -409,8 +390,6 @@ export function createHud({
   const cmdInputEl = /** @type {HTMLInputElement} */ (hudEl.querySelector('#hud-cmdbar-input'));
   const cmdCloseBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-close'));
   const cmdPresetsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-presets'));
-  const oppAlertEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-opp-alert'));
-  const oppAlertTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-opp-alert-text'));
 
   const heistRingEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-ring'));
   const heistProgressEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-progress'));
@@ -460,8 +439,6 @@ export function createHud({
   let moneyPopTimer = null;
   let tokenPopTimer = null;
   let bellRingTimer = null;
-  /** @type {number | null} */
-  let hpDamageTimer = null;
   let lastRenderedMph = -1;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
@@ -555,38 +532,6 @@ export function createHud({
     const on = Boolean(state.lightsOn);
     btnLights.classList.toggle('is-lights-on', on);
     btnLights.title = on ? 'Bike Headlights ON (L)' : 'Toggle Bike Headlights (L)';
-  }
-
-  function renderHp({ flashDamage = false } = {}) {
-    const maxHp = Math.max(1, Math.min(6, Math.round(Number(state.maxHp) || 3)));
-    const hp = Math.max(0, Math.min(maxHp, Math.round(Number(state.hp) || 0)));
-    hpTextEl.textContent = `${hp}/${maxHp}`;
-    hpEl.classList.toggle('is-low', hp <= 1);
-    const pips = [];
-    for (let i = 0; i < maxHp; i++) {
-      pips.push(`<span class="hud-hp-pip${i < hp ? ' is-full' : ''}"></span>`);
-    }
-    hpPipsEl.innerHTML = pips.join('');
-    if (flashDamage) {
-      hpEl.classList.add('is-damaged');
-      if (hpDamageTimer) window.clearTimeout(hpDamageTimer);
-      hpDamageTimer = trackTimer(window.setTimeout(() => {
-        activeTimers.delete(hpDamageTimer);
-        hpDamageTimer = null;
-        hpEl.classList.remove('is-damaged');
-      }, 450));
-    }
-  }
-
-  function renderOppAlert() {
-    const active = Boolean(state.oppAggro.active);
-    const count = Math.max(1, Number(state.oppAggro.count) || 1);
-    oppAlertEl.classList.toggle('hidden', !active);
-    if (active) {
-      oppAlertTextEl.textContent = count > 1
-        ? `⚡ ${count} E-SCOOTER OPPS INCOMING! Boost >41 m/s or Q Spray!`
-        : '⚡ E-SCOOTER OPP INCOMING! Boost >41 m/s or Q Spray!';
-    }
   }
 
   function openCmdBar(initialValue = '') {
@@ -1343,34 +1288,14 @@ export function createHud({
       state.lightsOn = Boolean(d?.on);
       renderLightsBtn();
     }),
-
-    bus.on('player:hp', (d) => {
-      if (!d) return;
-      const nextMax = Number.isFinite(Number(d.maxHp)) ? Number(d.maxHp) : state.maxHp;
-      const nextHp = Number.isFinite(Number(d.hp)) ? Number(d.hp) : state.hp;
-      const damaged = nextHp < state.hp;
-      state.maxHp = nextMax;
-      state.hp = nextHp;
-      renderHp({ flashDamage: damaged });
-    }),
-
-    bus.on('scooter:aggro', (d) => {
-      state.oppAggro = {
-        active: Boolean(d?.active),
-        count: Math.max(0, Math.round(Number(d?.count) || 0)),
-      };
-      renderOppAlert();
-    }),
   ];
 
   renderWallet();
   renderRank();
   renderMode();
-  renderHp();
   renderMuteBtn();
   renderRadioBtn();
   renderLightsBtn();
-  renderOppAlert();
   renderSpeedo();
   renderObjective();
 

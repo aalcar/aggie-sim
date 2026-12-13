@@ -482,24 +482,6 @@ export function createAudio({ bus = DavisBus } = {}) {
       tone({ type: 'triangle', freq: 760, endFreq: 340, start: 0.13, duration: 0.09, gain: 0.12, attack: 0.002 });
     },
 
-    scooterAggro() {
-      // Zippy electric e-scooter hub-motor whine + double alert chirp
-      tone({ type: 'sawtooth', freq: 320, endFreq: 1180, start: 0, duration: 0.34, gain: 0.12, attack: 0.015 });
-      tone({ type: 'triangle', freq: 640, endFreq: 2360, start: 0.02, duration: 0.32, gain: 0.09, attack: 0.015 });
-      tone({ type: 'square', freq: 1320, start: 0.24, duration: 0.06, gain: 0.09, attack: 0.003 });
-      tone({ type: 'square', freq: 1760, start: 0.32, duration: 0.08, gain: 0.1, attack: 0.003 });
-    },
-
-    scooterKO() {
-      // Crunchy electric zap + bright coin chime
-      noise({ start: 0, duration: 0.18, gain: 0.28, filterType: 'bandpass', freq: 3200, endFreq: 680, q: 2.0 });
-      tone({ type: 'sawtooth', freq: 880, endFreq: 110, start: 0, duration: 0.2, gain: 0.18, attack: 0.002 });
-      tone({ type: 'square', freq: 1440, endFreq: 240, start: 0.03, duration: 0.14, gain: 0.12, attack: 0.002 });
-      tone({ type: 'sine', freq: 987.77, start: 0.14, duration: 0.11, gain: 0.2, attack: 0.003 });
-      tone({ type: 'sine', freq: 1318.51, start: 0.21, duration: 0.26, gain: 0.22, attack: 0.003 });
-      tone({ type: 'triangle', freq: 2637.02, start: 0.21, duration: 0.18, gain: 0.08, attack: 0.003 });
-    },
-
     busHorn() {
       // Deep 2-note Unitrans double-decker bus air horn
       tone({ type: 'sawtooth', freq: 146.83, endFreq: 145, start: 0, duration: 0.26, gain: 0.14, attack: 0.015 });
@@ -699,12 +681,6 @@ export function createAudio({ bus = DavisBus } = {}) {
     }),
     bus.on('turkey:splat', () => {
       playDebounced('turkeySplat', 160);
-    }),
-    bus.on('scooter:aggro', (d) => {
-      if (d?.active) playDebounced('scooterAggro', 4000);
-    }),
-    bus.on('scooter:ko', () => {
-      playDebounced('scooterKO', 180);
     }),
     bus.on('unitrans:honk', () => {
       playDebounced('busHorn', 500);
