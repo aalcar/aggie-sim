@@ -1,7 +1,13 @@
 name: prod-smoke
-# Vercel posts deployment statuses to GitHub. After a successful Production deploy,
-# smoke the live URL; if it fails and VERCEL_TOKEN is set, roll production back.
-on: deployment_status
+# Vercel reports deploys as a "Vercel" check run (not GitHub deployments). When that check
+# succeeds on main, smoke the live URL; if it fails and VERCEL_TOKEN is set, roll production back.
+# Also runs every 6h as an uptime probe (no rollback on scheduled runs) and on demand.
+on:
+  check_run:
+    types: [completed]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -9,11 +15,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prod-smoke:
-    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    if: >-
+      github.event_name != 'check_run' ||
+      (github.event.check_run.name == 'Vercel' && github.event.check_run.conclusion == 'success' &&
+       github.event.check_run.check_suite.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      URL: https://aggie-sim.vercel.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,9 +31,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Smoke production
         id: smoke
-        run: node .github/scripts/smoke.mjs "$URL"
+        run: sleep 20 && node .github/scripts/smoke.mjs "$URL"  # let the production alias settle
       - name: Roll back production
-        if: failure() && steps.smoke.conclusion == 'failure'
+        if: failure() && steps.smoke.conclusion == 'failure' && github.event_name == 'check_run'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
