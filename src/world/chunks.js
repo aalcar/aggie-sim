@@ -216,7 +216,7 @@ function normalizeBuilding(raw) {
     sumZ += z;
   }
 
-  const height = Math.max(3.2, Number(raw.height ?? raw.h ?? raw.levels * 3.5 ?? 8));
+  const height = Math.max(3.2, Number(raw.height ?? raw.h ?? (raw.levels != null ? raw.levels * 3.5 : 8)));
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
@@ -318,7 +318,8 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       targetBuilder.col.push(col.r, col.g, col.b);
     }
     for (let t = 0; t < tris.length; t++) {
-      let [ia, ib, ic] = tris[t];
+      const [ia, second, third] = tris[t];
+      let ib = second, ic = third;
       const ax = roof[ia][0], az = roof[ia][1];
       const bx = roof[ib][0], bz = roof[ib][1];
       const cx = roof[ic][0], cz = roof[ic][1];

@@ -1,0 +1,161 @@
+/**
+ * Carbon App Bootstrapper for Aggie Simulator.
+ * Mounts Astra's pure 3D world (`createWorld`) and wires Carbon's HUD, Minimap,
+ * AggiePhone, Slots UI, Modals, Touch Controls, WebAudio, and Trystero P2P Multiplayer.
+ */
+import { DavisBus, GAME_TITLE } from '../../contracts/WORLD_CONTRACT.js';
+import { createWorld } from '../core/world.js';
+import { createAudio } from './audio.js';
+import { createHud } from './hud.js';
+import { createMinimap } from './minimap.js';
+import { createTouchControls } from './touch.js';
+import { createPhone } from './phone.js';
+import { createSlotsUI } from './slots_ui.js';
+import { createModals } from './modals.js';
+import { startMultiplayer } from '../net/multiplayer.js';
+
+const isTyping = (el) =>
+  !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+
+export async function bootApp({ getCrimeClockT = null } = {}) {
+  document.title = GAME_TITLE;
+
+  const audio = createAudio({ bus: DavisBus });
+
+  const world = await createWorld({
+    container: document.getElementById('game-root') || document.body,
+    bus: DavisBus,
+    getCrimeClockT,
+    onBillboardClick: () => audio.play('click'),
+  });
+
+  let fallbackClockT = 0;
+  let currentCrimeGetter = getCrimeClockT;
+  const resolveClockT = () => {
+    const ext = typeof currentCrimeGetter === 'function' ? currentCrimeGetter() : null;
+    return Number.isFinite(ext) ? ext : fallbackClockT;
+  };
+
+  function setCrimeClockGetter(fn) {
+    currentCrimeGetter = fn;
+    world.setCrimeClockGetter?.(fn);
+  }
+
+  function jumpTo2AM(hourFloat = 1.92) {
+    const target = Number.isFinite(hourFloat) ? hourFloat : 1.92;
+    world.lighting.setHour(target);
+    audio.play('click');
+    DavisBus.emit('toast', {
+      text: 'Jumped to 1:55 AM — Downtown G St. 2:00 AM Heist Window starts in ~2s!',
+      tone: 'info',
+    });
+  }
+
+  let phone = null;
+  let minimap = null;
+
+  const hud = createHud({
+    bus: DavisBus,
+    audio,
+    onJumpTo2AM: () => jumpTo2AM(1.92),
+    onTogglePhone: () => phone?.toggle(),
+    onToggleMap: () => minimap?.toggleFullMap(),
+    onToggleBike: () => world.player.toggleBike(),
+  });
+
+  minimap = createMinimap({
+    bus: DavisBus,
+    getRoadSegments: () => world.chunks.getRoadSegments(),
+    getClockT: resolveClockT,
+  });
+
+  phone = createPhone({
+    bus: DavisBus,
+    audio,
+  });
+
+  const slotsUI = createSlotsUI({ bus: DavisBus, audio });
+  const modals = createModals({ bus: DavisBus, audio });
+
+  const touch = createTouchControls({
+    bus: DavisBus,
+    onMove: (dx, dz) => world.player.setVirtualInput(dx, dz),
+    onToggleBike: () => {
+      world.player.toggleBike();
+      audio.play('bikeBell');
+    },
+    onTogglePhone: () => phone.toggle(),
+    onToggleMap: () => minimap.toggleFullMap(),
+  });
+
+  const net = startMultiplayer({
+    bus: DavisBus,
+    getPlayerState: () => world.player.getState(),
+  });
+
+  const offJump = DavisBus.on('time:jumpTo2AM', (d) => {
+    jumpTo2AM(d?.hourFloat ?? 1.92);
+  });
+
+  function onKeyDown(e) {
+    if (e.repeat || isTyping(e.target)) return;
+    if (document.querySelector('[data-aggie-modal="open"]')) return;
+    if (e.code === 'KeyT') {
+      jumpTo2AM(1.92);
+    } else if (e.code === 'KeyB') {
+      audio.play('bikeBell');
+    }
+  }
+  window.addEventListener('keydown', onKeyDown);
+
+  const removeFrameListener = world.addFrameListener((dt, p) => {
+    fallbackClockT += dt;
+    const st = p || world.player.getState();
+    const boostSeconds = Math.max(
+      st.nitroSecondsLeft || 0,
+      st.methaneSecondsLeft || 0,
+    );
+    hud.updateMode({
+      isBiking: st.isBiking,
+      hasCargoEbike: st.hasCargoEbike || st.nitroActive,
+      boostSeconds,
+      caffeineSeconds: st.caffeineSecondsLeft || 0,
+    });
+    minimap.update();
+  });
+
+  function dispose() {
+    offJump();
+    if (typeof removeFrameListener === 'function') removeFrameListener();
+    window.removeEventListener('keydown', onKeyDown);
+    net.dispose();
+    touch.dispose();
+    modals.dispose();
+    slotsUI.dispose();
+    phone.dispose();
+    minimap.dispose();
+    hud.dispose();
+    audio.dispose();
+    world.dispose();
+  }
+
+  window.__AGGIE_SIM__ = {
+    ...world,
+    audio,
+    hud,
+    minimap,
+    phone,
+    slotsUI,
+    modals,
+    touch,
+    net,
+    setCrimeClockGetter,
+    dispose,
+  };
+
+  return {
+    setCrimeClockGetter,
+    world,
+    dispose,
+  };
+}

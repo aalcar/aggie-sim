@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#022851">
+  <title>Aggie Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles/main.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "trystero": "https://esm.sh/trystero@0.20.1",
+        "trystero/nostr": "https://esm.sh/trystero@0.20.1/nostr"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-root" aria-label="Aggie Simulator 3D Viewport"></div>
+  <div id="ui-root"></div>
+
+  <script type="module">
+    import { bootApp } from './src/ui/app.js';
+    import { startAds } from './src/ads/ad_manager.js';
+    import { startCrime } from './src/crime/crime.js';
+    import { startCasino } from './src/casino/casino.js';
+
+    try {
+      const app = await bootApp();
+      startAds();
+      const crime = startCrime();
+      startCasino();
+      if (crime) {
+        app.setCrimeClockGetter(() => crime.clockT);
+      }
+    } catch (err) {
+      console.error('[Aggie Simulator] Boot error:', err);
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:24px;margin:auto;max-width:480px;height:fit-content;padding:24px;border-radius:16px;background:rgba(13,19,33,.92);color:#fff;border:1px solid rgba(255,69,58,.6);font:300 14px/1.5 Inter,sans-serif;z-index:9999;';
+      box.innerHTML = `<h2 style="margin:0 0 8px;color:#FFBF00;font-weight:500;">Aggie Simulator failed to boot</h2><p style="margin:0;color:rgba(255,255,255,.78);">${String(err?.message || err)}</p>`;
+      document.body.appendChild(box);
+    }
+  </script>
+</body>
+</html>

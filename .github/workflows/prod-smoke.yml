@@ -1,10 +1,9 @@
 name: prod-smoke
-# Vercel reports deploys as a "Vercel" check run (not GitHub deployments). When that check
-# succeeds on main, smoke the live URL; if it fails and VERCEL_TOKEN is set, roll production back.
+# Vercel reports deploys as a "Vercel" commit status (not check runs or GitHub deployments).
+# When that status succeeds on main, smoke the live URL; if it fails, roll production back.
 # Also runs every 6h as an uptime probe (no rollback on scheduled runs) and on demand.
 on:
-  check_run:
-    types: [completed]
+  status:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -16,9 +15,9 @@ concurrency:
 jobs:
   prod-smoke:
     if: >-
-      github.event_name != 'check_run' ||
-      (github.event.check_run.name == 'Vercel' && github.event.check_run.conclusion == 'success' &&
-       github.event.check_run.check_suite.head_branch == 'main')
+      github.event_name != 'status' ||
+      (github.event.context == 'Vercel' && github.event.state == 'success' &&
+       contains(github.event.branches.*.name, 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -33,7 +32,7 @@ jobs:
         id: smoke
         run: sleep 20 && node .github/scripts/smoke.mjs "$URL"  # let the production alias settle
       - name: Roll back production
-        if: failure() && steps.smoke.conclusion == 'failure' && github.event_name == 'check_run'
+        if: failure() && steps.smoke.conclusion == 'failure' && github.event_name == 'status'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
