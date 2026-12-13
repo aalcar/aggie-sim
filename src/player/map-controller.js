@@ -13,14 +13,15 @@ export function controller(blocked, bus=DavisBus) {
     state.carryingRegisterId=d.phase==='CARRYING' ? d.storeId : null;
   });
   addEventListener('keydown',e=>{
-    if (e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName) || e.target?.isContentEditable) return;
+    const t=/** @type {HTMLElement | null} */ (e.target);
+    if (e.repeat || /INPUT|TEXTAREA|SELECT/.test(t?.tagName ?? '') || t?.isContentEditable) return;
     if (e.code==='KeyB' && !paused && !busted) state.isBiking=!state.isBiking;
     keys.add(e.code);
   });
   addEventListener('keyup',e=>keys.delete(e.code));
   addEventListener('blur',()=>keys.clear());
   return function update(dt) {
-    const dx=keys.has('KeyD')-keys.has('KeyA'), dz=keys.has('KeyS')-keys.has('KeyW');
+    const dx=Number(keys.has('KeyD'))-Number(keys.has('KeyA')), dz=Number(keys.has('KeyS'))-Number(keys.has('KeyW'));
     const moving=!!(dx || dz) && !paused && !busted;
     if (moving) {
       state.yaw=Math.atan2(dx,dz);

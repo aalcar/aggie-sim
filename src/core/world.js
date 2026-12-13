@@ -27,6 +27,9 @@ function findBillboardId(obj) {
   return null;
 }
 
+/**
+ * @param {{ container?: HTMLElement | null, bus?: any, getCrimeClockT?: (() => number) | null, onBillboardClick?: ((billboardId: string) => void) | null }} [options]
+ */
 export async function createWorld({
   container = null,
   bus = DavisBus,
@@ -43,7 +46,8 @@ export async function createWorld({
       ? document.getElementById('game-root') || document.body
       : null);
 
-  const engine = createEngine({ container: gameRoot });
+  // any: engine.js infers container's type from its `= null` default; type it there once PR #22 lands.
+  const engine = createEngine({ container: /** @type {any} */ (gameRoot) });
   const lighting = createLighting(engine.scene, { bus });
   const terrain = createTerrain(engine.scene);
   engine.setLighting(lighting);

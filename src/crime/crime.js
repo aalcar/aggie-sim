@@ -29,17 +29,29 @@ export const CRIME_TUNING = {
 const hourInWindow = (h) => h >= CLOCK_CONFIG.robberyStartHour && h < CLOCK_CONFIG.robberyEndHour;
 const randInt = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
 
+/**
+ * @typedef {{ storeId: string, phase: string, secondsLeft: number, ripMs?: number, alarm?: boolean, lastEmit?: number }} Heist
+ * @typedef {{ label: string, holdMs: number, act?: (() => void) | null, rip?: boolean }} Spec
+ * @typedef {typeof SPOTS[number]} Spot
+ */
+
+/**
+ * @param {{ bus?: import('./wallet.js').Bus, rng?: () => number, wallet?: ReturnType<typeof sharedWallet>, tuning?: typeof CRIME_TUNING }} [opts]
+ */
 export function createCrime({ bus = DavisBus, rng = Math.random, wallet = sharedWallet(), tuning = CRIME_TUNING } = {}) {
   const player = { x: RESPAWN.x, z: RESPAWN.z };
   let hour = CLOCK_CONFIG.startingHour, clockT = 0;
   let eDown = false, eLatch = false;
   let hold = { id: null, ms: 0 };
-  let heist = null;      // { storeId, phase, secondsLeft, ripMs, alarm, lastEmit }
+  /** @type {Heist | null} */
+  let heist = null;
   let carried = [];      // { kind: 'REGISTER'|'BIKE', value, storeId? }
-  let bust = null;       // { stars, timeLeft, adPlaying }
+  /** @type {{ stars: number, timeLeft: number, adPlaying: boolean } | null} */
+  let bust = null;
   let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
   let caffeine = 0, lastCaffeineEmit = -1, peakStars = 0, lootBonus = 1;
-  let doubleHaul = null; // { amount, timeLeft } after a crack, until the ad offer expires
+  /** @type {{ amount: number, timeLeft: number } | null} after a crack, until the ad offer expires */
+  let doubleHaul = null;
   const cooldowns = new Map();
   const camsTripped = new Set();
   const achieved = new Set();
@@ -65,7 +77,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     toast(`BUSTED by ${stars >= 4 ? 'Davis PD' : stars === 3 ? 'Davis PD Bike Patrol' : stars === 2 ? 'an Aggie Host' : 'TAPS'}!`, 'bad');
   }
 
+  /** @param {boolean} bailed */
   function resolveBust(bailed) {
+    if (!bust) return;
     const stars = bust.stars;
     bust = null;
     peakStars = 0; // a bust is not an escape
@@ -88,6 +102,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   }
 
   /** What E does at a spot right now: { label, holdMs, act } (act null = info only) or null. */
+  /** @param {Spot} spot @returns {Spec | null} */
   function specFor(spot) {
     if (cooldowns.get(spot.id) > 0 && spot.kind !== 'REGISTER') return null;
     const store = spot.storeId && PARODY_TARGETS[spot.storeId];
@@ -132,12 +147,13 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     emitHeist();
   }
 
-  function completeRip() {
-    const store = PARODY_TARGETS[heist.storeId];
+  /** @param {Heist} h the heist being ripped */
+  function completeRip(h) {
+    const store = PARODY_TARGETS[/** @type {keyof typeof PARODY_TARGETS} */ (h.storeId)];
     const value = Math.round(randInt(rng, store.lootMin, store.lootMax) * lootBonus);
     carried.push({ kind: 'REGISTER', value, storeId: store.id });
     cooldowns.set(`${store.id}:REGISTER`, tuning.storeCooldownS);
-    heist.phase = 'CARRYING';
+    h.phase = 'CARRYING';
     syncLoot();
     emitHeist();
     done('RIP', { storeId: store.id, value });
@@ -215,8 +231,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     done('COFFEE');
   }
 
+  /** @param {{ toolId?: string }} [req] */
   function buy({ toolId } = {}) {
-    const tool = HEIST_TOOLS[toolId];
+    const tool = toolId ? HEIST_TOOLS[/** @type {keyof typeof HEIST_TOOLS} */ (toolId)] : undefined; // untrusted bus input
     if (!tool) return;
     if (wallet.has(toolId)) return toast(`You already own ${tool.name}.`);
     if (!wallet.spend(tool.cost)) return toast(`Need $${tool.cost} for ${tool.name}.`, 'bad');
@@ -242,7 +259,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   }
 
   function nearest() {
-    let best = null, bestD = Infinity;
+    /** @type {{ spot: Spot, spec: Spec } | null} */
+    let best = null;
+    let bestD = Infinity;
     for (const s of SPOTS) {
       const d = Math.hypot(player.x - s.x, player.z - s.z);
       if (d <= s.radius && d < bestD) { const spec = specFor(s); if (spec) { best = { spot: s, spec }; bestD = d; } }
@@ -308,16 +327,16 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     if (canAct) {
       if (hold.id !== near.spot.id) hold = { id: near.spot.id, ms: 0 };
       let progress;
-      if (near.spec.rip) {
-        heist.ripMs += dt * 1000;
+      if (near.spec.rip && heist) {
+        heist.ripMs = (heist.ripMs ?? 0) + dt * 1000;
         progress = Math.min(1, heist.ripMs / near.spec.holdMs);
         bus.emit('interact:progress', { targetId: near.spot.id, progress });
-        if (progress >= 1) { completeRip(); hold = { id: null, ms: 0 }; eLatch = true; }
+        if (progress >= 1) { completeRip(heist); hold = { id: null, ms: 0 }; eLatch = true; }
       } else {
         hold.ms += dt * 1000;
         progress = Math.min(1, hold.ms / near.spec.holdMs);
         bus.emit('interact:progress', { targetId: near.spot.id, progress });
-        if (progress >= 1) { near.spec.act(); hold = { id: null, ms: 0 }; eLatch = true; }
+        if (progress >= 1) { near.spec.act?.(); hold = { id: null, ms: 0 }; eLatch = true; }
       }
     } else if (hold.id) {
       bus.emit('interact:progress', { targetId: hold.id, progress: 0 });

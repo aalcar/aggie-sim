@@ -97,10 +97,15 @@ const CHASE_STABS = [
   [N.B2, N.Eb3, N.A3, N.D4],
 ];
 
+/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> | null }} [opts] */
 export function createRadio({ bus = DavisBus, audio = null } = {}) {
+  /** @type {AudioContext | null} */
   let ctx = null;
+  /** @type {DynamicsCompressorNode | null} */
   let busOut = null;
+  /** @type {GainNode | null} */
   let masterGain = null;
+  /** @type {AudioBuffer | null} */
   let noiseBuffer = null;
 
   let enabled = false;
@@ -113,12 +118,13 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   let muted = Boolean(audio?.isMuted?.());
   let disposed = false;
 
+  /** @type {ReturnType<typeof setInterval> | null} */
   let timerId = null;
   let nextNoteTime = 0;
   let currentStep = 0;
 
   const AudioCtx = (typeof window !== 'undefined')
-    ? (window.AudioContext || window.webkitAudioContext)
+    ? (window.AudioContext || /** @type {Window & { webkitAudioContext?: typeof AudioContext }} */ (window).webkitAudioContext)
     : null;
 
   function resolveActiveTrackId() {
@@ -152,19 +158,21 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   function ensureContext() {
     if (disposed || !AudioCtx) return null;
     if (!ctx) {
-      ctx = new AudioCtx();
-      const comp = ctx.createDynamicsCompressor();
+      const ac = new AudioCtx();
+      ctx = ac;
+      const comp = ac.createDynamicsCompressor();
       comp.threshold.value = -16;
       comp.knee.value = 18;
       comp.ratio.value = 3.5;
       comp.attack.value = 0.008;
       comp.release.value = 0.16;
 
-      masterGain = ctx.createGain();
-      masterGain.gain.value = 0;
+      const gain = ac.createGain();
+      gain.gain.value = 0;
+      masterGain = gain;
 
-      comp.connect(masterGain);
-      masterGain.connect(ctx.destination);
+      comp.connect(gain);
+      gain.connect(ac.destination);
       busOut = comp;
     }
     return ctx;
@@ -254,8 +262,11 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   // ---------- Procedural Instrument Voices ----------
 
   function playKick(t, { pitchStart = 135, pitchEnd = 42, decay = 0.22, gain = 0.62 } = {}) {
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(pitchStart, t);
     osc.frequency.exponentialRampToValueAtTime(pitchEnd, t + 0.075);
@@ -265,34 +276,37 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
 
     osc.connect(g);
-    g.connect(busOut);
+    g.connect(out);
     osc.start(t);
     osc.stop(t + decay + 0.02);
   }
 
   function playSnare(t, { toneFreq = 190, filterFreq = 1800, decay = 0.16, gain = 0.32 } = {}) {
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
     // Filtered noise burst
-    const src = ctx.createBufferSource();
-    src.buffer = getNoiseBuffer(ctx);
-    const filter = ctx.createBiquadFilter();
+    const src = ac.createBufferSource();
+    src.buffer = getNoiseBuffer(ac);
+    const filter = ac.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(filterFreq, t);
     filter.Q.value = 1.1;
 
-    const ng = ctx.createGain();
+    const ng = ac.createGain();
     ng.gain.setValueAtTime(0.0001, t);
     ng.gain.linearRampToValueAtTime(gain, t + 0.003);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + decay);
 
     src.connect(filter);
     filter.connect(ng);
-    ng.connect(busOut);
+    ng.connect(out);
     src.start(t);
     src.stop(t + decay + 0.02);
 
     // Body thump
-    const osc = ctx.createOscillator();
-    const og = ctx.createGain();
+    const osc = ac.createOscillator();
+    const og = ac.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(toneFreq, t);
     osc.frequency.exponentialRampToValueAtTime(toneFreq * 0.55, t + 0.06);
@@ -300,44 +314,50 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     og.gain.linearRampToValueAtTime(gain * 0.55, t + 0.002);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
     osc.connect(og);
-    og.connect(busOut);
+    og.connect(out);
     osc.start(t);
     osc.stop(t + 0.1);
   }
 
   function playHiHat(t, { open = false, gain = 0.12, cutoff = 7200 } = {}) {
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
     const dur = open ? 0.18 : 0.045;
-    const src = ctx.createBufferSource();
-    src.buffer = getNoiseBuffer(ctx);
-    const hp = ctx.createBiquadFilter();
+    const src = ac.createBufferSource();
+    src.buffer = getNoiseBuffer(ac);
+    const hp = ac.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.setValueAtTime(cutoff, t);
 
-    const g = ctx.createGain();
+    const g = ac.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(gain, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     src.connect(hp);
     hp.connect(g);
-    g.connect(busOut);
+    g.connect(out);
     src.start(t);
     src.stop(t + dur + 0.015);
   }
 
   function playRhodesChord(t, freqs, duration, gain = 0.15) {
-    const lp = ctx.createBiquadFilter();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const lp = ac.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(2100, t);
     lp.frequency.exponentialRampToValueAtTime(950, t + duration);
     lp.Q.value = 0.8;
-    lp.connect(busOut);
+    lp.connect(out);
 
     const perVoice = gain / Math.max(1, freqs.length * 0.72);
     freqs.forEach((f, idx) => {
       // Warm Rhodes body
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, t);
       osc.detune.value = (idx % 2 === 0 ? -3 : 3);
@@ -353,8 +373,8 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
       osc.stop(t + duration + 0.03);
 
       // Soft Rhodes bell tine overtone
-      const tine = ctx.createOscillator();
-      const tg = ctx.createGain();
+      const tine = ac.createOscillator();
+      const tg = ac.createGain();
       tine.type = 'triangle';
       tine.frequency.setValueAtTime(f * 2, t);
       tg.gain.setValueAtTime(0.0001, t);
@@ -367,10 +387,14 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     });
   }
 
+  /** @param {number} t @param {number} freq @param {number} duration @param {{ type?: OscillatorType, cutoff?: number, cutoffEnd?: number, gain?: number, q?: number }} [opts] */
   function playBass(t, freq, duration, { type = 'triangle', cutoff = 520, cutoffEnd = 220, gain = 0.34, q = 1.6 } = {}) {
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const g = ctx.createGain();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const osc = ac.createOscillator();
+    const lp = ac.createBiquadFilter();
+    const g = ac.createGain();
 
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
@@ -386,15 +410,18 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
 
     osc.connect(lp);
     lp.connect(g);
-    g.connect(busOut);
+    g.connect(out);
     osc.start(t);
     osc.stop(t + duration + 0.02);
   }
 
   function playSynthArp(t, freq, duration, gain = 0.16) {
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const g = ctx.createGain();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const osc = ac.createOscillator();
+    const lp = ac.createBiquadFilter();
+    const g = ac.createGain();
 
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(freq, t);
@@ -410,21 +437,24 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
 
     osc.connect(lp);
     lp.connect(g);
-    g.connect(busOut);
+    g.connect(out);
     osc.start(t);
     osc.stop(t + duration + 0.02);
   }
 
   function playPad(t, freqs, duration, gain = 0.11) {
-    const lp = ctx.createBiquadFilter();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const lp = ac.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(980, t);
-    lp.connect(busOut);
+    lp.connect(out);
 
     const perVoice = gain / Math.max(1, freqs.length);
     freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(f, t);
       osc.detune.value = idx % 2 === 0 ? -7 : 7;
@@ -442,17 +472,20 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   }
 
   function playTensionStab(t, freqs, duration, gain = 0.18) {
-    const bp = ctx.createBiquadFilter();
+    if (!ctx || !busOut) return;
+    const ac = ctx;
+    const out = busOut;
+    const bp = ac.createBiquadFilter();
     bp.type = 'lowpass';
     bp.frequency.setValueAtTime(3200, t);
     bp.frequency.exponentialRampToValueAtTime(700, t + duration);
     bp.Q.value = 2.4;
-    bp.connect(busOut);
+    bp.connect(out);
 
     const perVoice = gain / Math.max(1, freqs.length * 0.8);
     freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(f, t);
       osc.detune.value = (idx - 1.5) * 6;

@@ -22,12 +22,21 @@ export const EXTRA_PLACEMENTS = Object.freeze({
 /** Interstitial ('next' break) after a bust respawn: never in the first 2 min, at most every 3 min. No house fallback. */
 export const INTERSTITIAL = Object.freeze({ name: 'bust_respawn', graceSeconds: 120, minGapSeconds: 180 });
 
+/** @typedef {{ placementId: string, durationSeconds: number, ctaLabel: string }} Placement */
+/** @typedef {(o: Record<string, any>) => void} AdBreakFn */
+
+/** @type {Record<string, Placement>} */
 const PLACEMENTS = Object.fromEntries(
-  [...Object.values(AD_PLACEMENTS), ...Object.values(EXTRA_PLACEMENTS)].filter((p) => p.placementId).map((p) => [p.placementId, p]),
+  [...Object.values(AD_PLACEMENTS), ...Object.values(EXTRA_PLACEMENTS)].flatMap((p) => ('placementId' in p ? [[p.placementId, p]] : [])),
 );
 
+/**
+ * @param {{ bus?: typeof DavisBus, adBreak?: AdBreakFn | null, setTimeoutFn?: (fn: () => void, ms: number) => any,
+ *   clearTimeoutFn?: (id: any) => void, now?: () => number }} [opts]
+ */
 export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, now = Date.now } = {}) {
-  let busy = null; // { placementId, timer, done }
+  /** @type {{ placementId: string, timer: any, done: boolean } | null} */
+  let busy = null;
 
   const finish = (ok, reason) => {
     if (!busy || busy.done) return;
@@ -48,15 +57,16 @@ export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globa
     busy.timer = setTimeoutFn(() => finish(true), p.durationSeconds * 1000);
   };
 
+  /** @param {{ placementId?: string }} [req] */
   function watch({ placementId } = {}) {
-    const p = PLACEMENTS[placementId];
+    const p = placementId ? PLACEMENTS[placementId] : undefined;
     if (!p) return bus.emit('ads:failed', { placementId, reason: 'unknown_placement' });
     if (busy) return bus.emit('ads:failed', { placementId, reason: 'busy' });
-    busy = { placementId, timer: null, done: false };
+    const job = (busy = { placementId: p.placementId, timer: null, done: false });
     if (!adBreak) return houseAd(p);
 
     let heard = false;
-    busy.timer = setTimeoutFn(() => { if (!heard) houseAd(p); }, ADBREAK_SILENCE_MS);
+    job.timer = setTimeoutFn(() => { if (!heard) houseAd(p); }, ADBREAK_SILENCE_MS);
     try {
       adBreak({
         type: 'reward',
@@ -101,6 +111,7 @@ export function createAds({ bus = DavisBus, adBreak = null, setTimeoutFn = globa
 
 /** Browser boot: loads the H5 Games Ads script when a client id is set. */
 export function startAds() {
+  /** @type {AdBreakFn | null} */
   let adBreak = null;
   if (ADSENSE_CLIENT && typeof document !== 'undefined') {
     const s = document.createElement('script');
@@ -109,8 +120,8 @@ export function startAds() {
     s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT}`;
     if (ADBREAK_TEST === 'on') s.dataset.adbreakTest = 'on';
     document.head.appendChild(s);
-    window.adsbygoogle = window.adsbygoogle || [];
-    window.adBreak = window.adConfig = (o) => window.adsbygoogle.push(o);
+    const queue = (window.adsbygoogle = window.adsbygoogle || []);
+    window.adBreak = window.adConfig = (o) => { queue.push(o); };
     window.adConfig({ preloadAdBreaks: 'on', sound: 'on' });
     adBreak = window.adBreak;
   }

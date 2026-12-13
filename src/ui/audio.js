@@ -6,14 +6,18 @@
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 
 export function createAudio({ bus = DavisBus } = {}) {
+  /** @type {AudioContext | null} */
   let ctx = null;
+  /** @type {GainNode | null} */
   let master = null;
+  /** @type {AudioBuffer | null} */
   let noiseBuffer = null;
   let muted = false;
   let adShowing = false;
   let disposed = false;
 
   // State tracking for bus-driven SFX transitions
+  /** @type {number | null} */
   let lastBucks = null;
   let lastStars = 0;
   let lastHeistPhase = 'IDLE';
@@ -24,7 +28,7 @@ export function createAudio({ bus = DavisBus } = {}) {
   const pendingTimers = new Set();
 
   const AudioCtx = (typeof window !== 'undefined')
-    ? (window.AudioContext || window.webkitAudioContext)
+    ? (window.AudioContext || /** @type {Window & { webkitAudioContext?: typeof AudioContext }} */ (window).webkitAudioContext)
     : null;
 
   function ensureContext() {
@@ -90,6 +94,7 @@ export function createAudio({ bus = DavisBus } = {}) {
 
   // ---------- Low-level Synth Helpers ----------
 
+  /** @param {{ type?: OscillatorType, freq?: number, endFreq?: number | null, start?: number, duration?: number, gain?: number, attack?: number, dest?: AudioNode | null }} opts */
   function tone({
     type = 'sine',
     freq = 440,
@@ -100,7 +105,7 @@ export function createAudio({ bus = DavisBus } = {}) {
     attack = 0.005,
     dest = master,
   }) {
-    const ac = ctx;
+    const ac = /** @type {AudioContext} */ (ctx); // callers run after ensureContext()
     const t0 = ac.currentTime + start;
     const osc = ac.createOscillator();
     const g = ac.createGain();
@@ -113,11 +118,12 @@ export function createAudio({ bus = DavisBus } = {}) {
     g.gain.linearRampToValueAtTime(gain, t0 + Math.min(attack, duration * 0.4));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
     osc.connect(g);
-    g.connect(dest);
+    g.connect(/** @type {AudioNode} */ (dest));
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
   }
 
+  /** @param {{ start?: number, duration?: number, gain?: number, filterType?: BiquadFilterType, freq?: number, endFreq?: number | null, q?: number }} opts */
   function noise({
     start = 0,
     duration = 0.15,
@@ -127,7 +133,7 @@ export function createAudio({ bus = DavisBus } = {}) {
     endFreq = null,
     q = 1.5,
   }) {
-    const ac = ctx;
+    const ac = /** @type {AudioContext} */ (ctx); // callers run after ensureContext()
     const t0 = ac.currentTime + start;
     const src = ac.createBufferSource();
     src.buffer = getNoiseBuffer(ac);
@@ -144,13 +150,13 @@ export function createAudio({ bus = DavisBus } = {}) {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
     src.connect(filter);
     filter.connect(g);
-    g.connect(master);
+    g.connect(/** @type {GainNode} */ (master));
     src.start(t0);
     src.stop(t0 + duration + 0.02);
   }
 
   function playCowMoo(offset = 0.35, { duration = 0.95, pitchScale = 1 } = {}) {
-    const ac = ctx;
+    const ac = /** @type {AudioContext} */ (ctx); // callers run after ensureContext()
     const t0 = ac.currentTime + offset;
     const dur = duration;
 
@@ -194,7 +200,7 @@ export function createAudio({ bus = DavisBus } = {}) {
     osc.connect(f2);
     f1.connect(env);
     f2.connect(env);
-    env.connect(master);
+    env.connect(/** @type {GainNode} */ (master));
 
     osc.start(t0);
     lfo.start(t0);
@@ -333,7 +339,7 @@ export function createAudio({ bus = DavisBus } = {}) {
 
     rampLaunch() {
       // Spring boing bounce
-      const ac = ctx;
+      const ac = /** @type {AudioContext} */ (ctx);
       const t0 = ac.currentTime;
       const boing = ac.createOscillator();
       const bg = ac.createGain();
@@ -346,7 +352,7 @@ export function createAudio({ bus = DavisBus } = {}) {
       bg.gain.linearRampToValueAtTime(0.24, t0 + 0.012);
       bg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
       boing.connect(bg);
-      bg.connect(master);
+      bg.connect(/** @type {GainNode} */ (master));
       boing.start(t0);
       boing.stop(t0 + 0.4);
 
@@ -398,7 +404,7 @@ export function createAudio({ bus = DavisBus } = {}) {
 
     turkeyGobble() {
       // Hilarious warbling pitched FM wild UC Davis turkey gobble ("gub-gub-gub-gub!")
-      const ac = ctx;
+      const ac = /** @type {AudioContext} */ (ctx);
       const baseT = ac.currentTime;
       const pulses = [
         { offset: 0.0, freq: 455, dur: 0.082 },
@@ -436,7 +442,7 @@ export function createAudio({ bus = DavisBus } = {}) {
         modGain.connect(carrier.frequency);
         carrier.connect(formant);
         formant.connect(env);
-        env.connect(master);
+        env.connect(/** @type {GainNode} */ (master));
 
         carrier.start(t0);
         mod.start(t0);

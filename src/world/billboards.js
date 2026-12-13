@@ -131,6 +131,7 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
 
   const clickableMeshes = [];
   const entries = new Map(); // id -> { spec, canvas, ctx, texture, faceMat, data, bulbs }
+  /** @type {{ geometries: any[], materials: any[], textures: any[] }} three objects (shimmed as any) */
   const disposables = { geometries: [], materials: [], textures: [] };
 
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };

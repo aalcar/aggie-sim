@@ -4,9 +4,13 @@
  */
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 
+/** Minimal localStorage surface the game uses (tests pass an in-memory one). @typedef {{ getItem(k: string): string | null, setItem(k: string, v: string): unknown }} KV */
+/** @typedef {typeof import('../../contracts/WORLD_CONTRACT.js').DavisBus} Bus */
+
 const KEY = 'davisSim.wallet.v1';
 export const STARTING_BUCKS = 20;
 
+/** @param {{ bus?: Bus, storage?: KV | null }} [opts] */
 export function createWallet({ bus = DavisBus, storage = globalThis.localStorage } = {}) {
   let saved = {};
   try { saved = JSON.parse(storage?.getItem(KEY) || '{}'); } catch { /* corrupt save: start fresh */ }
