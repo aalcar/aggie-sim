@@ -1,0 +1,21 @@
+name: automerge
+# Every PR from a branch in this repo (collaborators, Dependabot) gets GitHub auto-merge:
+# it merges itself the moment the required checks (verify, guard, smoke) pass, and main
+# auto-deploys to production. PRs from forks (strangers) never auto-merge. Drafts wait.
+# Runs base-branch code only (pull_request_target) and never checks out PR code.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  automerge:
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh pr merge "$PR" --auto --merge --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
