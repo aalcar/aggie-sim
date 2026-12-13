@@ -14,7 +14,7 @@ export function buildSacramento(root,{box,cyl,mats:m,geo,material,collide,sign,d
   const glass=material(new THREE.MeshStandardMaterial({color:0x294354,roughness:.24,emissive:0x392914}));
   function solid(x,z,w,d,h,mat) {
     box(group,w,h,d,x,h/2,z,mat);
-    collide(SAC.x+x,SAC.z+z,w,d,'SAC_STATION');
+    collide(SAC.x+x,SAC.z+z,w,d,'SAC_STATION',h);
   }
   box(group,360,.2,240,0,-.12,0,m.concrete);
   box(group,162,.1,44,0,.01,21,stone);

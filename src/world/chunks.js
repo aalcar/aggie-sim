@@ -225,6 +225,27 @@ function cleanRing(rawRing, wantPositiveArea) {
   while (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.05) {
     pts.pop();
   }
+  // Strip zero-area hairline spikes (A -> B -> A where prev & next vertices coincide within 8cm)
+  let strippedSpike = true;
+  while (strippedSpike && pts.length > 3) {
+    strippedSpike = false;
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[(i - 1 + pts.length) % pts.length];
+      const next = pts[(i + 1) % pts.length];
+      if (Math.hypot(prev[0] - next[0], prev[1] - next[1]) < 0.08) {
+        pts.splice(i, 1);
+        if (pts.length > 3) {
+          const idx = i % pts.length;
+          const prev2 = pts[(idx - 1 + pts.length) % pts.length];
+          if (Math.hypot(pts[idx][0] - prev2[0], pts[idx][1] - prev2[1]) < 0.08) {
+            pts.splice(idx, 1);
+          }
+        }
+        strippedSpike = true;
+        break;
+      }
+    }
+  }
   if (pts.length < 3) return null;
 
   let area2 = 0;
@@ -889,7 +910,14 @@ export function createChunkManager(scene, terrain, lighting) {
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
         (!usingFallbackData || !overlapsAnyRoadCenterline(b.aabb))
       ) {
-        colliders.push({ ...b.aabb, footprint: b.footprint, holes: b.holes });
+        colliders.push({
+          ...b.aabb,
+          footprint: b.footprint,
+          holes: b.holes,
+          baseY,
+          topY: baseY + b.height,
+          height: b.height,
+        });
       }
       totalBuildings++;
     }

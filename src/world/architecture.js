@@ -12,13 +12,13 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
   for (const side of [-1,1]) {
     const x=side*9;
     box(group,10,.5,1.4,x,.26,10.6,plaster);
-    collide(x,10.6,10,1.4);
+    collide(x,10.6,10,1.4,.95);
     for (let i=-5;i<=5;i++) {
       mount(group,shrub,x+i*.85,.8+.08*Math.cos(i),10.6,m.canopyGreen);
     }
     const trunk=side*18;
     box(group,.45,10,.45,trunk,5,7,wood);
-    collide(trunk,7,.45,.45);
+    collide(trunk,7,.45,.45,10);
     for(let i=0;i<14;i++) {
       const a=i*2.4, pitch=1.12+.74*(i%2);
       const dir=new THREE.Vector3(Math.sin(a)*Math.sin(pitch),Math.cos(pitch),Math.cos(a)*Math.sin(pitch));
@@ -54,6 +54,19 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
     profile.lineTo(span/2,4.9);
     profile.lineTo(-span/2,4.9);
     const arch=extrusion(profile,.52);
+    const cosA=Math.cos(angle), sinA=Math.sin(angle), horiz=Math.abs(cosA)>.5;
+    const addPierCollider=(localX,pierW)=>{
+      collide(
+        side.position.x+cosA*localX,
+        side.position.z-sinA*localX,
+        horiz ? pierW : .52,
+        horiz ? .52 : pierW,
+        4.9,
+      );
+    };
+    const endLegW=span*.5-r;
+    addPierCollider(-width*.5+endLegW*.5,endLegW);
+    addPierCollider(width*.5-endLegW*.5,endLegW);
     for(let i=0;i<count;i++) {
       const x=(i-(count-1)/2)*span;
       mount(side,arch,x,0,-.26,plaster);
@@ -62,8 +75,7 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
         const pier=x-span/2;
         box(side,.64,.38,.6,pier,5.14,0,plaster);
         box(side,.27,.29,.11,pier,4.2,.3,wood);
-        collide(side.position.x+Math.cos(angle)*pier,side.position.z-Math.sin(angle)*pier,
-          Math.abs(Math.cos(angle))>.5 ? span-2*r : .52,Math.abs(Math.cos(angle))>.5 ? .52 : span-2*r);
+        addPierCollider(pier,span-2*r);
       }
     }
     box(side,width,.22,3,0,4.27,-1.45,plaster);
@@ -106,9 +118,9 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
 
 // Open south entry, central lounge and southwest Coffee House.
 export function union(group,{box,cyl,mats:m,collide,sign}) {
-  const solid=(x,z,w,d,h,mat)=>{
+  const solid=(x,z,w,d,h,mat,colH=h)=>{
     box(group,w,h,d,x,h/2,z,mat);
-    collide(x,z,w,d);
+    collide(x,z,w,d,colH);
   };
   box(group,34,.1,16,0,.025,0,m.stuccoTrim);
   box(group,37,.1,12,0,-.02,14,m.concrete);
@@ -120,14 +132,14 @@ export function union(group,{box,cyl,mats:m,collide,sign}) {
     box(group,14,.16,6,x,5.31,11,m.stuccoTrim);
     box(group,14,.25,.22,x,4.95,13,m.stuccoTrim);
   }
-  solid(0,-7.88,34,.24,6,m.stucco);
+  solid(0,-7.88,34,.24,6,m.stucco,10.4);
   for(const s of [-1,1]) {
-    solid(16.88*s,0,.24,16,6,m.stucco);
-    solid(10*s,7.87,14,.26,5.7,m.darkMetal);
+    solid(16.88*s,0,.24,16,6,m.stucco,10.4);
+    solid(10*s,7.87,14,.26,5.7,m.darkMetal,10.4);
     for(let i=0;i<5;i++) {
       box(group,2.52,4.95,.34,s*(4.42+i*2.8),2.85,7.87,m.windowWarm);
     }
-    box(group,.38,5.8,.38,3*s,2.9,8.6,m.steel);
+    solid(3*s,8.6,.38,.38,5.8,m.steel);
     for(let i=0;i<3;i++) {
       const z=i*4.2-4;
       cyl(group,.26,.26,1.1,s*3.2,5.04,z,m.windowWarm);
@@ -159,7 +171,7 @@ export function union(group,{box,cyl,mats:m,collide,sign}) {
       box(group,.57,.46,.59,x+dx,.3,z,m.navy);
       box(group,.09,.51,.59,x+dx*1.18,.77,z,m.gold);
     }
-    collide(x,z,3.1,1.35);
+    collide(x,z,3.05,1.88,.95);
   }
   for(const x of [-14,-11,-8]) {
     box(group,2.65,.92,.1,x,2.18,-7.67,m.darkMetal);
