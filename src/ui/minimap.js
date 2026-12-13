@@ -81,7 +81,8 @@ const LANDMARKS = Object.values(CAMPUS_LANDMARKS).map((l) => {
 });
 
 const TARGETS = Object.values(PARODY_TARGETS).map((t) => {
-  const pos = latLonToWorld(t.lat, t.lon);
+  const reg = SPOTS.find((s) => s.kind === 'REGISTER' && s.storeId === t.id);
+  const pos = reg ? { x: reg.x, z: reg.z } : latLonToWorld(t.lat, t.lon);
   return {
     id: t.id,
     displayName: t.displayName,
@@ -161,6 +162,21 @@ function drawCowMarker(ctx, px, py, { isFull = false, tipped = false, golden = f
   ctx.restore();
 }
 
+const ATLAS_ICONS = [
+  { id: 'POI_VARSITY', name: 'Varsity Theatre', shortName: 'Varsity', x: 793.3, z: -151.8, kind: 'atlas' },
+  { id: 'POI_FARMERS_MKT', name: 'Farmers Market Pavilion', shortName: 'Farmers Mkt', x: 470.7, z: -319.4, kind: 'atlas' },
+  { id: 'POI_EGGHEADS', name: 'Arneson Eggheads (Quad)', shortName: 'Eggheads', x: 26.5, z: 166.5, kind: 'atlas' },
+  { id: 'POI_QUAD_COMPASS', name: 'Quad Centennial Walk', shortName: 'Centennial Walk', x: 12.6, z: 87.3, kind: 'atlas' },
+  { id: 'POI_SPAFFORD_GAZEBO', name: 'Lake Spafford Gazebo', shortName: 'Spafford Deck', x: 165.0, z: 472.0, kind: 'atlas' },
+  { id: 'POI_WATER_TOWER', name: 'UC Davis Water Tower', shortName: 'Water Tower', x: -125.0, z: 748.0, kind: 'atlas' },
+  { id: 'POI_KING_HALL', name: 'King Hall Law School', shortName: 'King Hall', x: -40.6, z: 626.7, kind: 'atlas' },
+  { id: 'POI_BAINER_ENG', name: 'Bainer Hall Engineering', shortName: 'Bainer Hall', x: -334.7, z: 523.0, kind: 'atlas' },
+  { id: 'POI_CHEETO_CAT', name: 'Cheeto @ Roessler Hall', shortName: 'Cheeto Cat', x: -184.2, z: 535.6, kind: 'atlas' },
+  { id: 'POI_UCU_PAVILION', name: 'UCU Center (Pavilion)', shortName: 'The Pavilion', x: -843.7, z: 9.7, kind: 'atlas' },
+  { id: 'POI_GATEWAY_ARCH', name: 'South Gateway Monument', shortName: 'Gateway Arch', x: 25.8, z: 932.1, kind: 'atlas' },
+  { id: 'POI_E_STREET_PLAZA', name: 'E Street Festoon Plaza', shortName: 'E St. Plaza', x: 736.5, z: -222.5, kind: 'atlas' },
+];
+
 const MAP_POIS = [
   ...LANDMARKS.map((l) => ({
     id: l.id,
@@ -178,6 +194,7 @@ const MAP_POIS = [
     z: t.z,
     kind: 'target',
   })),
+  ...ATLAS_ICONS,
 ];
 
 function normalizePeers(detail) {
@@ -233,6 +250,9 @@ export function createMinimap({
   let fullCssH = 0;
   let miniDirty = true;
   let lastMiniDrawMs = -Infinity;
+  let lastDrawnX = NaN;
+  let lastDrawnZ = NaN;
+  let lastDrawnYaw = NaN;
   let layer;
   const miniBase=baseCache(), fullBase=baseCache();
   let miniWidth = 120;
@@ -353,6 +373,7 @@ export function createMinimap({
     };
     LANDMARKS.forEach((l) => include(l.x, l.z));
     TARGETS.forEach((t) => include(t.x, t.z));
+    ATLAS_ICONS.forEach((a) => include(a.x, a.z));
     SPOTS.forEach((s) => include(s.x, s.z));
     for (const path of [WATERWAY, ...LAKES]) {
       for (const [x, z] of path) include(x, z);
@@ -605,6 +626,26 @@ export function createMinimap({
       if (scale>1.45) label(t.displayName,p,'#ffd1cd');
       else if (t===TARGETS[0]) label('G Street',p,'#ffd1cd');
     }
+    if (isFull) {
+      const sz = 4.6;
+      for (const poi of ATLAS_ICONS) {
+        const p = toCanvas(poi.x, poi.z);
+        if (p.x < -10 || p.x > w + 10 || p.y < -10 || p.y > h + 10) continue;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - sz);
+        ctx.lineTo(p.x + sz, p.y);
+        ctx.lineTo(p.x, p.y + sz);
+        ctx.lineTo(p.x - sz, p.y);
+        ctx.closePath();
+        ctx.fillStyle = '#38bdf8';
+        ctx.fill();
+        ctx.strokeStyle = '#0a101d';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        label(poi.shortName, p, '#7dd3fc', true);
+      }
+    }
     for (const name of names) {
       if (!isFull && !name.road) continue;
       label(name.name,toCanvas(name.x,name.z),name.road?'#d7f4fa':'#b5c7d7',true);
@@ -844,6 +885,9 @@ export function createMinimap({
   }
 
   function drawMini() {
+    lastDrawnX = player.x;
+    lastDrawnZ = player.z;
+    lastDrawnYaw = player.yaw;
 
     // Keep the player centered independently of the full map camera.
     if (miniCssW <= 0 || miniCssH <= 0) {
@@ -875,7 +919,14 @@ export function createMinimap({
     if (disposed) return;
     if (!fullMapOpen) {
       const now = performance.now();
-      if (miniDirty || now - lastMiniDrawMs >= 33) {
+      const idle = !miniDirty
+        && cops.length === 0
+        && cowTipRipples.length === 0
+        && Math.abs(player.x - lastDrawnX) < 0.06
+        && Math.abs(player.z - lastDrawnZ) < 0.06
+        && Math.abs(player.yaw - lastDrawnYaw) < 0.008;
+      const cadenceMs = idle ? 250 : 33;
+      if (miniDirty || now - lastMiniDrawMs >= cadenceMs) {
         miniDirty = false;
         lastMiniDrawMs = now;
         drawMini();

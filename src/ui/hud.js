@@ -881,19 +881,19 @@ export function createHud({
 
     // Token streak badge
     const tokens = Math.max(0, Math.round(Number(state.tokensCollected) || 0));
+    const tokensIncreased = lastRenderedTokens >= 0 && tokens > lastRenderedTokens;
     if (tokens !== lastRenderedTokens) {
-      const increased = lastRenderedTokens >= 0 && tokens > lastRenderedTokens;
       lastRenderedTokens = tokens;
       tokenCountEl.textContent = `x${tokens}`;
       tokenBadgeEl.classList.toggle('has-tokens', tokens > 0);
-      if (popToken || increased) {
-        tokenBadgeEl.classList.add('pop');
-        if (tokenPopTimer) window.clearTimeout(tokenPopTimer);
-        tokenPopTimer = trackTimer(window.setTimeout(() => {
-          activeTimers.delete(tokenPopTimer);
-          tokenBadgeEl.classList.remove('pop');
-        }, 260));
-      }
+    }
+    if (popToken || tokensIncreased) {
+      tokenBadgeEl.classList.add('pop');
+      if (tokenPopTimer) window.clearTimeout(tokenPopTimer);
+      tokenPopTimer = trackTimer(window.setTimeout(() => {
+        activeTimers.delete(tokenPopTimer);
+        tokenBadgeEl.classList.remove('pop');
+      }, 260));
     }
   }
 

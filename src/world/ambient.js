@@ -3,6 +3,8 @@
  *  - 20 Silo Roundabout & Campus Loop Bikers (scatter & tumble on collision!)
  *  - 12 Tercero Dairy Cows (wandering, head-bob grazing, 6s dramatic tipCow() + spring recovery)
  *  - 12 Wild Davis Turkeys (strutting around Arboretum & Quad, briefly chasing nearby players)
+ *  - 20 Strolling Aggie Backpack Pedestrians along campus walks & malls
+ *  - 16 Mallard Ducks swimming on Lake Spafford & West Arboretum Lake
  */
 import * as THREE from 'three';
 import { wallDistance } from './footprint.js';
@@ -134,16 +136,22 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   const BIKER_COUNT = 20;
   const bikers = [];
 
-  // 10 orbit the painted Silo Bike Circle (silo.x, silo.z - 36); 10 cruise the MU-Shields Quad Loop
+  const QUAD_YAW = 0.2189;
+  const QUAD_COS = Math.cos(QUAD_YAW);
+  const QUAD_SIN = Math.sin(QUAD_YAW);
+
+  // 10 orbit the painted Silo Bike Circle (silo.x, silo.z - 36); 10 cruise the rotated 0.2189 rad Quad Perimeter Loop
   for (let i = 0; i < BIKER_COUNT; i++) {
     const isSilo = i < 10;
     const lane = i % 3;
     bikers.push({
       isSilo,
-      centerX: isSilo ? silo.x : muHome.x,
-      centerZ: isSilo ? silo.z - 36 : muHome.z + 115,
-      radiusX: isSilo ? (7.0 + lane * 1.8) : (48 + lane * 4.5),
-      radiusZ: isSilo ? (7.0 + lane * 1.8) : (88 + lane * 4.5),
+      centerX: isSilo ? silo.x : 11.3,
+      centerZ: isSilo ? silo.z - 36 : 86.2,
+      radiusX: isSilo ? (7.0 + lane * 1.8) : (72 + lane * 2.5),
+      radiusZ: isSilo ? (7.0 + lane * 1.8) : (67 + lane * 2.5),
+      cosTilt: isSilo ? 1 : QUAD_COS,
+      sinTilt: isSilo ? 0 : QUAD_SIN,
       angle: (i / 10) * Math.PI * 2 + rng() * 0.4,
       angSpeed: (isSilo ? 0.46 : 0.14) * (0.85 + rng() * 0.3), // counter-clockwise
       x: 0,
@@ -272,7 +280,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       rotX: 0,
       rotZ: 0,
       spinX: 0,
-      spinZ: 0,
+      renderMode: 0,
     });
   }
 
@@ -366,6 +374,152 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   }
 
   // =========================================================================
+  // 4. STROLLING AGGIE BACKPACK PEDESTRIANS (20 students, 3 InstancedMeshes)
+  // =========================================================================
+  const STUDENT_COUNT = 20;
+  const STUDENT_ROUTES = [
+    { ax: -71.0, az: 39.0, bx: -44.0, bz: 163.0 },   // Route 0: West Quad Walk
+    { ax: 68.5, az: 8.0, bx: 93.5, bz: 135.0 },      // Route 1: East Quad Walk
+    { ax: -282, az: 336, bx: -244, bz: 336 },        // Route 2: Silo / Hutchison Pedestrian Mall
+    { ax: -16.0, az: 330.0, bx: 15.5, bz: 468.0 },   // Route 3: Mrak Mall
+    { ax: 455.0, az: -352.0, bx: 470.0, bz: -284.0 }, // Route 4: Central Park Farmers Market Walk
+  ];
+  const students = [];
+  for (let i = 0; i < STUDENT_COUNT; i++) {
+    const routeIdx = Math.floor(i / 4);
+    const slot = i % 4;
+    const rt = STUDENT_ROUTES[routeIdx];
+    const dx = rt.bx - rt.ax;
+    const dz = rt.bz - rt.az;
+    const segLen = Math.hypot(dx, dz) || 1;
+    const dirX = dx / segLen;
+    const dirZ = dz / segLen;
+    // Right-hand perpendicular vector for gentle lateral sidesteps
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const dir = slot % 2 === 0 ? 1 : -1;
+    const t = Math.min(0.95, Math.max(0.05, (slot + 0.5) / 4 + (rng() - 0.5) * 0.08));
+    students.push({
+      ax: rt.ax,
+      az: rt.az,
+      bx: rt.bx,
+      bz: rt.bz,
+      segLen,
+      dirX,
+      dirZ,
+      perpX,
+      perpZ,
+      t,
+      dir,
+      speed: 1.2 + rng() * 0.5, // 1.2..1.7 m/s
+      walkPhase: rng() * Math.PI * 2,
+      hopTimer: 0,
+      hopDuration: 0.65,
+      sidestepOffset: 0,
+      sidestepTarget: 0,
+      sidestepTimer: 0,
+      x: rt.ax + dx * t,
+      y: 0,
+      z: rt.az + dz * t,
+      yaw: Math.atan2(dirX * dir, dirZ * dir),
+      hopY: 0,
+    });
+  }
+
+  const studentTorsoGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.74, 0.28));
+  const studentHeadGeo = trackGeo(new THREE.SphereGeometry(0.19, 8, 8));
+  const studentPackGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.48, 0.2));
+
+  const studentTorsoMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }));
+  const studentHeadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 }));
+  const studentPackMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
+
+  const studentTorsoInst = new THREE.InstancedMesh(studentTorsoGeo, studentTorsoMat, STUDENT_COUNT);
+  const studentHeadInst = new THREE.InstancedMesh(studentHeadGeo, studentHeadMat, STUDENT_COUNT);
+  const studentPackInst = new THREE.InstancedMesh(studentPackGeo, studentPackMat, STUDENT_COUNT);
+  studentTorsoInst.castShadow = true;
+  studentPackInst.castShadow = true;
+
+  const hoodiePalette = [P.aggieNavy, P.aggieGold, 0x64748b, 0x2f6b47, 0xb91c1c];
+  const packPalette = [0x1e293b, 0xd97706, 0x334155, 0x7c2d12, 0x475569];
+  const skinPalette = [0xf4d8be, 0xe2b895, 0xc68b59, 0x8d5524, 0xf2ccb0];
+  for (let i = 0; i < STUDENT_COUNT; i++) {
+    colorTmp.setHex(hoodiePalette[i % hoodiePalette.length]);
+    studentTorsoInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(packPalette[(i + 2) % packPalette.length]);
+    studentPackInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(skinPalette[(i * 3) % skinPalette.length]);
+    studentHeadInst.setColorAt(i, colorTmp);
+  }
+  studentTorsoInst.instanceColor.needsUpdate = true;
+  studentPackInst.instanceColor.needsUpdate = true;
+  studentHeadInst.instanceColor.needsUpdate = true;
+
+  root.add(studentTorsoInst, studentHeadInst, studentPackInst);
+
+  // =========================================================================
+  // 5. LAKE SPAFFORD & WEST ARBORETUM MALLARD DUCKS (16 ducks, 2 InstancedMeshes)
+  // =========================================================================
+  const DUCK_COUNT = 16;
+  const DUCK_WATER_Y = -1.58; // Floating cleanly on the -1.6m water surface
+  const ducks = [];
+  for (let i = 0; i < DUCK_COUNT; i++) {
+    const isSpafford = i < 12;
+    const figure8 = isSpafford && (i % 3 === 0);
+    const centerX = isSpafford ? (i < 6 ? 144 : 138) : -735;
+    const centerZ = isSpafford ? (i < 6 ? 495 : 504) : 1114;
+    const rx = isSpafford ? (9.0 + (i % 4) * 0.7) : (12 + (i - 12) * 1.0);
+    const rz = isSpafford
+      ? (i < 6 ? (18 + (i % 4) * 2.5) : (22 + (i % 4) * 3.0))
+      : (2.4 + ((i - 12) % 2) * 0.5);
+    const tilt = isSpafford ? (i < 6 ? 0.28 : 0.34) : -0.18;
+    const dir = i % 2 === 0 ? 1 : -1;
+    ducks.push({
+      isSpafford,
+      figure8,
+      centerX,
+      centerZ,
+      rx,
+      rz,
+      cosTilt: Math.cos(tilt),
+      sinTilt: Math.sin(tilt),
+      theta: (i / DUCK_COUNT) * Math.PI * 2 + rng() * 0.5,
+      angSpeed: (isSpafford ? (0.14 + rng() * 0.09) : (0.18 + rng() * 0.08)) * dir,
+      bobPhase: rng() * Math.PI * 2,
+      burstTimer: 0,
+      isMale: i % 2 === 0,
+      x: centerX,
+      y: DUCK_WATER_Y,
+      z: centerZ,
+      yaw: 0,
+      wakePitch: 0,
+    });
+  }
+
+  const duckBodyGeo = trackGeo(new THREE.SphereGeometry(0.24, 8, 7));
+  duckBodyGeo.scale(0.85, 0.72, 1.35);
+  const duckHeadGeo = trackGeo(new THREE.SphereGeometry(0.13, 8, 7));
+  duckHeadGeo.scale(0.88, 0.92, 1.15);
+
+  const duckBodyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }));
+  const duckHeadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
+
+  const duckBodyInst = new THREE.InstancedMesh(duckBodyGeo, duckBodyMat, DUCK_COUNT);
+  const duckHeadInst = new THREE.InstancedMesh(duckHeadGeo, duckHeadMat, DUCK_COUNT);
+
+  for (let i = 0; i < DUCK_COUNT; i++) {
+    const isMale = ducks[i].isMale;
+    colorTmp.setHex(isMale ? 0x6b6761 : 0x8c7355);
+    duckBodyInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(isMale ? 0x1b6b45 : 0x8c7355);
+    duckHeadInst.setColorAt(i, colorTmp);
+  }
+  duckBodyInst.instanceColor.needsUpdate = true;
+  duckHeadInst.instanceColor.needsUpdate = true;
+
+  root.add(duckBodyInst, duckHeadInst);
+
+  // =========================================================================
   // PUBLIC HELPERS: Cow Tipping, Bike-Bell Scatter, Turkey Bowling & Pileup
   // =========================================================================
   let pileupCount = 0;
@@ -401,6 +555,8 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     let turkeysScattered = 0;
     let bikersStartled = 0;
     let cowsMooed = 0;
+    let studentsGreeted = 0;
+    let ducksStartled = 0;
 
     // 1. Wild turkeys squawk & sprint wildly away from (x, z) for 4 seconds!
     for (let i = 0; i < turkeys.length; i++) {
@@ -442,7 +598,35 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
     }
 
-    return { turkeysScattered, bikersStartled, cowsMooed };
+    // 4. Nearby strolling students hop & sidestep playfully!
+    for (let i = 0; i < students.length; i++) {
+      const s = students[i];
+      const dx = s.x - x;
+      const dz = s.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d <= r) {
+        s.hopDuration = 0.65;
+        s.hopTimer = 0.65;
+        const sideDot = dx * s.perpX + dz * s.perpZ;
+        const side = sideDot >= 0 ? 1 : -1;
+        s.sidestepTarget = side * 1.15;
+        s.sidestepTimer = 1.25;
+        studentsGreeted += 1;
+      }
+    }
+
+    // 5. Nearby mallard ducks paddle-burst across the lake for 2.5s!
+    const duckR = Math.max(r, 26);
+    for (let i = 0; i < ducks.length; i++) {
+      const dk = ducks[i];
+      const d = Math.hypot(dk.x - x, dk.z - z);
+      if (d <= duckR) {
+        dk.burstTimer = 2.5;
+        ducksStartled += 1;
+      }
+    }
+
+    return { turkeysScattered, bikersStartled, cowsMooed, studentsGreeted, ducksStartled };
   }
 
   /**
@@ -610,11 +794,35 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   // =========================================================================
   // MAIN ANIMATION UPDATE
   // =========================================================================
-  let clock = 0;
+  const WALL_CHECK_DIST_SQ = 140 * 140;
+  const SHADOW_DIST_SQ = 115 * 115;
+  const NEAR_MATRIX_DIST_SQ = 240 * 240;
+  const FAR_MATRIX_DIST_SQ = 800 * 800;
 
-  function update(dt, playerPos, playerSpeed = 0) {
+  let clock = 0;
+  let frameTick = 0;
+
+  /**
+   * Throttle matrix composition/upload for distant ambient groups while keeping
+   * initial placement, frame 1, and nearby groups at full rate.
+   * @param {number} minDistSq
+   * @param {boolean} hasPlayer
+   */
+  function shouldUpdateMatrices(minDistSq, hasPlayer) {
+    if (!hasPlayer || frameTick <= 2 || minDistSq <= NEAR_MATRIX_DIST_SQ) return true;
+    if (minDistSq > FAR_MATRIX_DIST_SQ) return false;
+    return (frameTick % 4) === 0;
+  }
+
+  /**
+   * @param {number} dt
+   * @param {{ x?: number, z?: number } | null} [playerPos]
+   * @param {number} [playerSpeed]
+   */
+  function update(dt, playerPos = null, playerSpeed = 0) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     clock += safeDt;
+    frameTick += 1;
 
     if (pileupTimer > 0) {
       pileupTimer = Math.max(0, pileupTimer - safeDt);
@@ -626,13 +834,14 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       if (turkeyComboTimer === 0) turkeyCombo = 0;
     }
 
-    const hasPlayer = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
-    const px = hasPlayer ? playerPos.x : 0;
-    const pz = hasPlayer ? playerPos.z : 0;
+    const hasPlayer = Boolean(playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z));
+    const px = hasPlayer ? /** @type {number} */ (playerPos?.x) : 0;
+    const pz = hasPlayer ? /** @type {number} */ (playerPos?.z) : 0;
 
     // -----------------------------------------------------------------------
     // Update 20 Silo & Campus Loop Bikers
     // -----------------------------------------------------------------------
+    let bikerMinDistSq = Infinity;
     for (let i = 0; i < BIKER_COUNT; i++) {
       const b = bikers[i];
       b.pedalPhase += safeDt * 7.5;
@@ -641,7 +850,9 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         b.scatterTimer = Math.max(0, b.scatterTimer - safeDt);
         b.x += b.vx * safeDt;
         b.z += b.vz * safeDt;
-        resolveAmbientWalls(b, 0.7);
+        if (!hasPlayer || (b.x - px) * (b.x - px) + (b.z - pz) * (b.z - pz) <= WALL_CHECK_DIST_SQ) {
+          resolveAmbientWalls(b, 0.7);
+        }
         b.vx *= Math.pow(0.22, safeDt);
         b.vz *= Math.pow(0.22, safeDt);
         b.yaw += b.spinVel * safeDt;
@@ -663,60 +874,79 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
           swerveRad = b.swerveDir * Math.sin((1 - swFrac) * Math.PI) * 2.6;
           swerveRoll = Math.sin(clock * 22 + i * 1.7) * 0.34 * swFrac;
         }
-        const targetX = b.centerX + Math.cos(b.angle) * (b.radiusX + swerveRad);
-        const targetZ = b.centerZ + Math.sin(b.angle) * (b.radiusZ + swerveRad);
+        const lu = Math.cos(b.angle) * (b.radiusX + swerveRad);
+        const lv = Math.sin(b.angle) * (b.radiusZ + swerveRad);
+        const targetX = b.centerX + lu * b.cosTilt + lv * b.sinTilt;
+        const targetZ = b.centerZ - lu * b.sinTilt + lv * b.cosTilt;
         // Smoothly rejoin orbit after a scatter
         b.x = b.x === 0 && b.z === 0 ? targetX : THREE.MathUtils.lerp(b.x, targetX, Math.min(1, safeDt * 4.5));
         b.z = b.z === 0 && b.x === targetX ? targetZ : THREE.MathUtils.lerp(b.z, targetZ, Math.min(1, safeDt * 4.5));
-        // Tangent heading along ellipse
-        const tx = Math.sin(b.angle) * b.radiusX;
-        const tz = -Math.cos(b.angle) * b.radiusZ;
+        // Tangent heading along rotated ellipse
+        const tu = Math.sin(b.angle) * b.radiusX;
+        const tv = -Math.cos(b.angle) * b.radiusZ;
+        const tx = tu * b.cosTilt + tv * b.sinTilt;
+        const tz = -tu * b.sinTilt + tv * b.cosTilt;
         b.yaw = Math.atan2(tx, tz) + swerveRoll * 0.45;
         b.roll = Math.sin(b.pedalPhase) * 0.06 + swerveRoll;
       }
 
       b.y = safeGroundY(terrain, b.x, b.z);
-
-      // Base biker transform
-      dummy.position.set(b.x, b.y + 0.62, b.z);
-      dummy.rotation.set(0, b.yaw, b.roll);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      bikerFrameInst.setMatrixAt(i, dummy.matrix);
-      matA.copy(dummy.matrix);
-
-      // Front & rear wheels
-      subDummy.position.set(0, -0.28, 0.56);
-      subDummy.rotation.set(0, 0, 0);
-      subDummy.scale.set(1, 1, 1);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      bikerWheelInst.setMatrixAt(i * 2, matB);
-
-      subDummy.position.set(0, -0.28, -0.56);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      bikerWheelInst.setMatrixAt(i * 2 + 1, matB);
-
-      // Rider torso leaning slightly forward + pedaling bob
-      const bob = Math.abs(Math.sin(b.pedalPhase)) * 0.06;
-      subDummy.position.set(0, 0.62 + bob, -0.08);
-      subDummy.rotation.set(0.24, 0, 0);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      bikerTorsoInst.setMatrixAt(i, matB);
-
-      // Rider head / helmet
-      subDummy.position.set(0, 1.12 + bob, 0.06);
-      subDummy.rotation.set(0, 0, 0);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      bikerHeadInst.setMatrixAt(i, matB);
+      if (hasPlayer) {
+        const dx = b.x - px;
+        const dz = b.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bikerMinDistSq) bikerMinDistSq = dSq;
+      }
     }
-    bikerFrameInst.instanceMatrix.needsUpdate = true;
-    bikerWheelInst.instanceMatrix.needsUpdate = true;
-    bikerTorsoInst.instanceMatrix.needsUpdate = true;
-    bikerHeadInst.instanceMatrix.needsUpdate = true;
+
+    const bikerShadow = hasPlayer ? bikerMinDistSq < SHADOW_DIST_SQ : true;
+    bikerFrameInst.castShadow = bikerShadow;
+    bikerTorsoInst.castShadow = bikerShadow;
+
+    if (shouldUpdateMatrices(bikerMinDistSq, hasPlayer)) {
+      for (let i = 0; i < BIKER_COUNT; i++) {
+        const b = bikers[i];
+        // Base biker transform
+        dummy.position.set(b.x, b.y + 0.62, b.z);
+        dummy.rotation.set(0, b.yaw, b.roll);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bikerFrameInst.setMatrixAt(i, dummy.matrix);
+        matA.copy(dummy.matrix);
+
+        // Front & rear wheels
+        subDummy.position.set(0, -0.28, 0.56);
+        subDummy.rotation.set(0, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        bikerWheelInst.setMatrixAt(i * 2, matB);
+
+        subDummy.position.set(0, -0.28, -0.56);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        bikerWheelInst.setMatrixAt(i * 2 + 1, matB);
+
+        // Rider torso leaning slightly forward + pedaling bob
+        const bob = Math.abs(Math.sin(b.pedalPhase)) * 0.06;
+        subDummy.position.set(0, 0.62 + bob, -0.08);
+        subDummy.rotation.set(0.24, 0, 0);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        bikerTorsoInst.setMatrixAt(i, matB);
+
+        // Rider head / helmet
+        subDummy.position.set(0, 1.12 + bob, 0.06);
+        subDummy.rotation.set(0, 0, 0);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        bikerHeadInst.setMatrixAt(i, matB);
+      }
+      bikerFrameInst.instanceMatrix.needsUpdate = true;
+      bikerWheelInst.instanceMatrix.needsUpdate = true;
+      bikerTorsoInst.instanceMatrix.needsUpdate = true;
+      bikerHeadInst.instanceMatrix.needsUpdate = true;
+    }
 
     // -----------------------------------------------------------------------
     // Update 12 Tercero Dairy Cows
@@ -731,9 +961,11 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
       bus.emit('cows:update', { cows: cowTelemetry });
     }
+    let cowMinDistSq = Infinity;
     for (let i = 0; i < COW_COUNT; i++) {
       const c = cows[i];
       c.grazePhase += safeDt * 2.1;
+      if (c.mooTimer > 0) c.mooTimer = Math.max(0, c.mooTimer - safeDt);
 
       if (c.tipTimer > 0) {
         c.tipTimer = Math.max(0, c.tipTimer - safeDt);
@@ -776,50 +1008,66 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
 
       c.y = safeGroundY(terrain, c.x, c.z);
-      const liftY = c.tipTimer > 0.9 ? 0.55 : 0.92;
-
-      dummy.position.set(c.x, c.y + liftY, c.z);
-      dummy.rotation.set(0, c.yaw, c.roll);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cowBodyInst.setMatrixAt(i, dummy.matrix);
-      matA.copy(dummy.matrix);
-
-      // Two black cow spots on flanks
-      subDummy.position.set(0, 0.12, 0.28);
-      subDummy.rotation.set(0, 0, 0);
-      subDummy.scale.set(1, 1, 1);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      cowSpotInst.setMatrixAt(i * 2, matB);
-
-      subDummy.position.set(0, -0.05, -0.45);
-      subDummy.scale.set(1.01, 0.85, 0.8);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      cowSpotInst.setMatrixAt(i * 2 + 1, matB);
-
-      // Gentle grazing head-bob (or startled moo lift!)
-      if (c.mooTimer > 0) c.mooTimer = Math.max(0, c.mooTimer - safeDt);
-      const headPitch = c.tipTimer > 0
-        ? -0.35
-        : (c.mooTimer > 0
-          ? (-0.42 + Math.sin(clock * 16 + i) * 0.14)
-          : (0.28 + Math.sin(c.grazePhase) * 0.34));
-      subDummy.position.set(0, 0.18 - Math.max(0, headPitch) * 0.25, 1.16);
-      subDummy.rotation.set(headPitch, 0, 0);
-      subDummy.scale.set(1, 1, 1);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      cowHeadInst.setMatrixAt(i, matB);
+      if (hasPlayer) {
+        const dx = c.x - px;
+        const dz = c.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < cowMinDistSq) cowMinDistSq = dSq;
+      }
     }
-    cowBodyInst.instanceMatrix.needsUpdate = true;
-    cowSpotInst.instanceMatrix.needsUpdate = true;
-    cowHeadInst.instanceMatrix.needsUpdate = true;
+
+    const cowShadow = hasPlayer ? cowMinDistSq < SHADOW_DIST_SQ : true;
+    cowBodyInst.castShadow = cowShadow;
+    cowHeadInst.castShadow = cowShadow;
+
+    if (shouldUpdateMatrices(cowMinDistSq, hasPlayer)) {
+      for (let i = 0; i < COW_COUNT; i++) {
+        const c = cows[i];
+        const liftY = c.tipTimer > 0.9 ? 0.55 : 0.92;
+
+        dummy.position.set(c.x, c.y + liftY, c.z);
+        dummy.rotation.set(0, c.yaw, c.roll);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        cowBodyInst.setMatrixAt(i, dummy.matrix);
+        matA.copy(dummy.matrix);
+
+        // Two black cow spots on flanks
+        subDummy.position.set(0, 0.12, 0.28);
+        subDummy.rotation.set(0, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        cowSpotInst.setMatrixAt(i * 2, matB);
+
+        subDummy.position.set(0, -0.05, -0.45);
+        subDummy.scale.set(1.01, 0.85, 0.8);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        cowSpotInst.setMatrixAt(i * 2 + 1, matB);
+
+        // Gentle grazing head-bob (or startled moo lift!)
+        const headPitch = c.tipTimer > 0
+          ? -0.35
+          : (c.mooTimer > 0
+            ? (-0.42 + Math.sin(clock * 16 + i) * 0.14)
+            : (0.28 + Math.sin(c.grazePhase) * 0.34));
+        subDummy.position.set(0, 0.18 - Math.max(0, headPitch) * 0.25, 1.16);
+        subDummy.rotation.set(headPitch, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        cowHeadInst.setMatrixAt(i, matB);
+      }
+      cowBodyInst.instanceMatrix.needsUpdate = true;
+      cowSpotInst.instanceMatrix.needsUpdate = true;
+      cowHeadInst.instanceMatrix.needsUpdate = true;
+    }
 
     // -----------------------------------------------------------------------
     // Update 12 Wild Davis Turkeys (including airborne roadkill tumble & respawn)
     // -----------------------------------------------------------------------
+    let turkeyMinDistSq = Infinity;
     for (let i = 0; i < TURKEY_COUNT; i++) {
       const tk = turkeys[i];
       tk.peckCooldown = Math.max(0, tk.peckCooldown - safeDt);
@@ -830,6 +1078,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         tk.respawnTimer = Math.max(0, tk.respawnTimer - safeDt);
 
         if (tk.splatTimer > 0) {
+          tk.renderMode = 1;
           tk.splatTimer = Math.max(0, tk.splatTimer - safeDt);
           tk.x += tk.vx * safeDt;
           tk.z += tk.vz * safeDt;
@@ -855,37 +1104,15 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
           tk.rotX += tk.spinX * safeDt;
           tk.rotZ += tk.spinZ * safeDt;
           tk.y = safeGroundY(terrain, tk.x, tk.z);
-
-          const fadeScale = tk.splatTimer < 0.45 ? Math.max(0.01, tk.splatTimer / 0.45) : 1.0;
-          dummy.position.set(tk.x, tk.y + 0.36 + tk.airY, tk.z);
-          dummy.rotation.set(tk.rotX, tk.yaw, tk.rotZ);
-          dummy.scale.set(fadeScale, fadeScale, fadeScale);
-          dummy.updateMatrix();
-          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
-          matA.copy(dummy.matrix);
-
-          subDummy.position.set(0, 0.2, -0.34);
-          subDummy.rotation.set(-0.35, 0, 0);
-          subDummy.scale.set(1.35, 1.35, 1.35);
-          subDummy.updateMatrix();
-          matB.multiplyMatrices(matA, subDummy.matrix);
-          turkeyTailInst.setMatrixAt(i, matB);
-
-          subDummy.position.set(0, 0.32, 0.34);
-          subDummy.rotation.set(0.3, 0, 0);
-          subDummy.scale.set(1, 1, 1);
-          subDummy.updateMatrix();
-          matB.multiplyMatrices(matA, subDummy.matrix);
-          turkeyHeadInst.setMatrixAt(i, matB);
         } else {
-          // Hidden cleanly while waiting for 15s respawn
-          dummy.position.set(tk.homeX, -50, tk.homeZ);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(0, 0, 0);
-          dummy.updateMatrix();
-          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
-          turkeyTailInst.setMatrixAt(i, dummy.matrix);
-          turkeyHeadInst.setMatrixAt(i, dummy.matrix);
+          tk.renderMode = 2;
+        }
+
+        if (hasPlayer) {
+          const dx = tk.x - px;
+          const dz = tk.z - pz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < turkeyMinDistSq) turkeyMinDistSq = dSq;
         }
 
         if (tk.respawnTimer === 0) {
@@ -907,6 +1134,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         continue;
       }
 
+      tk.renderMode = 0;
       let speed = 1.15;
       const fleeing = tk.fleeTimer > 0;
       if (fleeing) {
@@ -955,41 +1183,93 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       tk.strutPhase += safeDt * (fleeing ? 24.0 : (tk.chaseTimer > 0 ? 15.0 : 6.0));
       tk.x += Math.sin(tk.yaw) * speed * safeDt;
       tk.z += Math.cos(tk.yaw) * speed * safeDt;
-      resolveAmbientWalls(tk, 0.55);
+      if (!hasPlayer || (tk.x - px) * (tk.x - px) + (tk.z - pz) * (tk.z - pz) <= WALL_CHECK_DIST_SQ) {
+        resolveAmbientWalls(tk, 0.55);
+      }
       tk.y = safeGroundY(terrain, tk.x, tk.z);
 
-      const angry = tk.chaseTimer > 0 || fleeing;
-      const waddle = Math.sin(tk.strutPhase) * (fleeing ? 0.32 : (angry ? 0.24 : 0.12));
-      const hop = Math.abs(Math.sin(tk.strutPhase)) * (fleeing ? 0.22 : (angry ? 0.14 : 0.05));
-
-      dummy.position.set(tk.x, tk.y + 0.36 + hop, tk.z);
-      dummy.rotation.set(0, tk.yaw, waddle);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      turkeyBodyInst.setMatrixAt(i, dummy.matrix);
-      matA.copy(dummy.matrix);
-
-      // Fanned tail feathers (puffs up big when chasing!)
-      const tailScale = angry ? 1.45 : 1.0;
-      subDummy.position.set(0, 0.2, -0.34);
-      subDummy.rotation.set(-0.28, 0, 0);
-      subDummy.scale.set(tailScale, tailScale, tailScale);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      turkeyTailInst.setMatrixAt(i, matB);
-
-      // Bobbing red wattle & head
-      const neckBob = Math.sin(tk.strutPhase * 1.2) * 0.12;
-      subDummy.position.set(0, 0.32 + neckBob, 0.34);
-      subDummy.rotation.set(angry ? 0.45 : 0.1, 0, 0);
-      subDummy.scale.set(1, 1, 1);
-      subDummy.updateMatrix();
-      matB.multiplyMatrices(matA, subDummy.matrix);
-      turkeyHeadInst.setMatrixAt(i, matB);
+      if (hasPlayer) {
+        const dx = tk.x - px;
+        const dz = tk.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < turkeyMinDistSq) turkeyMinDistSq = dSq;
+      }
     }
-    turkeyBodyInst.instanceMatrix.needsUpdate = true;
-    turkeyTailInst.instanceMatrix.needsUpdate = true;
-    turkeyHeadInst.instanceMatrix.needsUpdate = true;
+
+    turkeyBodyInst.castShadow = hasPlayer ? turkeyMinDistSq < SHADOW_DIST_SQ : true;
+
+    if (shouldUpdateMatrices(turkeyMinDistSq, hasPlayer)) {
+      for (let i = 0; i < TURKEY_COUNT; i++) {
+        const tk = turkeys[i];
+        if (tk.renderMode === 1) {
+          const fadeScale = tk.splatTimer < 0.45 ? Math.max(0.01, tk.splatTimer / 0.45) : 1.0;
+          dummy.position.set(tk.x, tk.y + 0.36 + tk.airY, tk.z);
+          dummy.rotation.set(tk.rotX, tk.yaw, tk.rotZ);
+          dummy.scale.set(fadeScale, fadeScale, fadeScale);
+          dummy.updateMatrix();
+          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
+          matA.copy(dummy.matrix);
+
+          subDummy.position.set(0, 0.2, -0.34);
+          subDummy.rotation.set(-0.35, 0, 0);
+          subDummy.scale.set(1.35, 1.35, 1.35);
+          subDummy.updateMatrix();
+          matB.multiplyMatrices(matA, subDummy.matrix);
+          turkeyTailInst.setMatrixAt(i, matB);
+
+          subDummy.position.set(0, 0.32, 0.34);
+          subDummy.rotation.set(0.3, 0, 0);
+          subDummy.scale.set(1, 1, 1);
+          subDummy.updateMatrix();
+          matB.multiplyMatrices(matA, subDummy.matrix);
+          turkeyHeadInst.setMatrixAt(i, matB);
+          continue;
+        }
+        if (tk.renderMode === 2) {
+          // Hidden cleanly while waiting for 15s respawn
+          dummy.position.set(tk.homeX, -50, tk.homeZ);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0, 0, 0);
+          dummy.updateMatrix();
+          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
+          turkeyTailInst.setMatrixAt(i, dummy.matrix);
+          turkeyHeadInst.setMatrixAt(i, dummy.matrix);
+          continue;
+        }
+
+        const angry = tk.chaseTimer > 0 || tk.fleeTimer > 0;
+        const waddle = Math.sin(tk.strutPhase) * (tk.fleeTimer > 0 ? 0.32 : (angry ? 0.24 : 0.12));
+        const hop = Math.abs(Math.sin(tk.strutPhase)) * (tk.fleeTimer > 0 ? 0.22 : (angry ? 0.14 : 0.05));
+
+        dummy.position.set(tk.x, tk.y + 0.36 + hop, tk.z);
+        dummy.rotation.set(0, tk.yaw, waddle);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        turkeyBodyInst.setMatrixAt(i, dummy.matrix);
+        matA.copy(dummy.matrix);
+
+        // Fanned tail feathers (puffs up big when chasing!)
+        const tailScale = angry ? 1.45 : 1.0;
+        subDummy.position.set(0, 0.2, -0.34);
+        subDummy.rotation.set(-0.28, 0, 0);
+        subDummy.scale.set(tailScale, tailScale, tailScale);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        turkeyTailInst.setMatrixAt(i, matB);
+
+        // Bobbing red wattle & head
+        const neckBob = Math.sin(tk.strutPhase * 1.2) * 0.12;
+        subDummy.position.set(0, 0.32 + neckBob, 0.34);
+        subDummy.rotation.set(angry ? 0.45 : 0.1, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        turkeyHeadInst.setMatrixAt(i, matB);
+      }
+      turkeyBodyInst.instanceMatrix.needsUpdate = true;
+      turkeyTailInst.instanceMatrix.needsUpdate = true;
+      turkeyHeadInst.instanceMatrix.needsUpdate = true;
+    }
 
     // -----------------------------------------------------------------------
     // Update 36 Pooled Tumbling Feathers (only writes when any feather active)
@@ -1042,6 +1322,184 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     if (feathersDirty) {
       featherInst.instanceMatrix.needsUpdate = true;
     }
+
+    // -----------------------------------------------------------------------
+    // Update 20 Strolling Aggie Backpack Pedestrians
+    // -----------------------------------------------------------------------
+    let studentMinDistSq = Infinity;
+    for (let i = 0; i < STUDENT_COUNT; i++) {
+      const s = students[i];
+      s.t += (s.dir * s.speed * safeDt) / s.segLen;
+      if (s.t >= 1) {
+        s.t = 1;
+        s.dir = -1;
+      } else if (s.t <= 0) {
+        s.t = 0;
+        s.dir = 1;
+      }
+      s.walkPhase += safeDt * s.speed * 5.4;
+
+      const baseX = s.ax + (s.bx - s.ax) * s.t;
+      const baseZ = s.az + (s.bz - s.az) * s.t;
+
+      // Gently sidestep & hop if fast player approaches within 2.6m
+      if (hasPlayer && playerSpeed > 5) {
+        const dxP = s.x - px;
+        const dzP = s.z - pz;
+        if (dxP * dxP + dzP * dzP < 2.6 * 2.6 && s.sidestepTimer <= 0.25) {
+          const sideDot = dxP * s.perpX + dzP * s.perpZ;
+          const side = sideDot >= 0 ? 1 : -1;
+          s.sidestepTarget = side * 1.45;
+          s.sidestepTimer = 1.4;
+          if (s.hopTimer <= 0) {
+            s.hopDuration = 0.52;
+            s.hopTimer = 0.52;
+          }
+        }
+      }
+
+      if (s.sidestepTimer > 0) {
+        s.sidestepTimer = Math.max(0, s.sidestepTimer - safeDt);
+      }
+      const targetSide = s.sidestepTimer > 0 ? s.sidestepTarget : 0;
+      s.sidestepOffset = THREE.MathUtils.lerp(s.sidestepOffset, targetSide, Math.min(1, safeDt * 7.5));
+
+      let hopY = 0;
+      if (s.hopTimer > 0) {
+        s.hopTimer = Math.max(0, s.hopTimer - safeDt);
+        const hopFrac = s.hopDuration > 0 ? (s.hopTimer / s.hopDuration) : 0;
+        hopY = Math.sin(hopFrac * Math.PI) * 0.42;
+      }
+      s.hopY = hopY;
+
+      s.x = baseX + s.perpX * s.sidestepOffset;
+      s.z = baseZ + s.perpZ * s.sidestepOffset;
+      s.y = safeGroundY(terrain, s.x, s.z);
+
+      const wantYaw = Math.atan2(s.dirX * s.dir, s.dirZ * s.dir);
+      let dyaw = wantYaw - s.yaw;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      s.yaw += dyaw * Math.min(1, safeDt * 8.0);
+
+      if (hasPlayer) {
+        const dx = s.x - px;
+        const dz = s.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < studentMinDistSq) studentMinDistSq = dSq;
+      }
+    }
+
+    const studentShadow = hasPlayer ? studentMinDistSq < SHADOW_DIST_SQ : true;
+    studentTorsoInst.castShadow = studentShadow;
+    studentPackInst.castShadow = studentShadow;
+
+    if (shouldUpdateMatrices(studentMinDistSq, hasPlayer)) {
+      for (let i = 0; i < STUDENT_COUNT; i++) {
+        const s = students[i];
+        const stepBob = Math.abs(Math.sin(s.walkPhase)) * 0.07;
+        const sway = Math.sin(s.walkPhase) * 0.045;
+
+        dummy.position.set(s.x, s.y + 0.92 + stepBob + s.hopY, s.z);
+        dummy.rotation.set(0, s.yaw, sway);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        studentTorsoInst.setMatrixAt(i, dummy.matrix);
+        matA.copy(dummy.matrix);
+
+        // Head
+        subDummy.position.set(0, 0.54, 0.02);
+        subDummy.rotation.set(0, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        studentHeadInst.setMatrixAt(i, matB);
+
+        // Contrasting canvas backpack on back (-Z local)
+        subDummy.position.set(0, 0.04, -0.22);
+        subDummy.rotation.set(0.06, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        studentPackInst.setMatrixAt(i, matB);
+      }
+      studentTorsoInst.instanceMatrix.needsUpdate = true;
+      studentHeadInst.instanceMatrix.needsUpdate = true;
+      studentPackInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // -----------------------------------------------------------------------
+    // Update 16 Lake Spafford & West Arboretum Mallard Ducks
+    // -----------------------------------------------------------------------
+    let duckMinDistSq = Infinity;
+    for (let i = 0; i < DUCK_COUNT; i++) {
+      const dk = ducks[i];
+      let boost = 1.0;
+      if (dk.burstTimer > 0) {
+        dk.burstTimer = Math.max(0, dk.burstTimer - safeDt);
+        boost = 2.35;
+      }
+      dk.theta += dk.angSpeed * boost * safeDt;
+
+      const s1 = Math.sin(dk.theta);
+      const c1 = Math.cos(dk.theta);
+      let lx;
+      let lz;
+      let dlx;
+      let dlz;
+      if (dk.figure8) {
+        const s2 = Math.sin(2 * dk.theta);
+        const c2 = Math.cos(2 * dk.theta);
+        lx = s2 * dk.rx * 0.68;
+        lz = s1 * dk.rz;
+        dlx = 2 * c2 * dk.rx * 0.68 * dk.angSpeed;
+        dlz = c1 * dk.rz * dk.angSpeed;
+      } else {
+        lx = c1 * dk.rx;
+        lz = s1 * dk.rz;
+        dlx = -s1 * dk.rx * dk.angSpeed;
+        dlz = c1 * dk.rz * dk.angSpeed;
+      }
+
+      dk.x = dk.centerX + lx * dk.cosTilt - lz * dk.sinTilt;
+      dk.z = dk.centerZ + lx * dk.sinTilt + lz * dk.cosTilt;
+      const vx = dlx * dk.cosTilt - dlz * dk.sinTilt;
+      const vz = dlx * dk.sinTilt + dlz * dk.cosTilt;
+      dk.yaw = Math.atan2(vx, vz);
+
+      const bobFreq = dk.burstTimer > 0 ? 7.2 : 2.8;
+      const bob = Math.sin(clock * bobFreq + dk.bobPhase) * (dk.burstTimer > 0 ? 0.04 : 0.025);
+      dk.wakePitch = Math.sin(clock * (bobFreq + 0.6) + dk.bobPhase) * (dk.burstTimer > 0 ? 0.14 : 0.06);
+      dk.y = DUCK_WATER_Y + bob;
+
+      if (hasPlayer) {
+        const dx = dk.x - px;
+        const dz = dk.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < duckMinDistSq) duckMinDistSq = dSq;
+      }
+    }
+
+    if (shouldUpdateMatrices(duckMinDistSq, hasPlayer)) {
+      for (let i = 0; i < DUCK_COUNT; i++) {
+        const dk = ducks[i];
+        dummy.position.set(dk.x, dk.y, dk.z);
+        dummy.rotation.set(dk.wakePitch, dk.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        duckBodyInst.setMatrixAt(i, dummy.matrix);
+        matA.copy(dummy.matrix);
+
+        // Mallard head forward & slightly up (+Z local)
+        subDummy.position.set(0, 0.19, 0.25);
+        subDummy.rotation.set(-dk.wakePitch * 0.5, 0, 0);
+        subDummy.scale.set(1, 1, 1);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        duckHeadInst.setMatrixAt(i, matB);
+      }
+      duckBodyInst.instanceMatrix.needsUpdate = true;
+      duckHeadInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   function dispose() {
@@ -1050,8 +1508,24 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     for (const m of disposables.materials) m.dispose();
   }
 
+  const roamingInsts = [
+    bikerFrameInst, bikerWheelInst, bikerTorsoInst, bikerHeadInst,
+    cowBodyInst, cowSpotInst, cowHeadInst,
+    turkeyBodyInst, turkeyTailInst, turkeyHeadInst, featherInst,
+    studentTorsoInst, studentHeadInst, studentPackInst,
+    duckBodyInst, duckHeadInst,
+  ];
+
   // Initial placement pass so entities are positioned cleanly on frame 0
   update(0.016, null, 0);
+
+  for (let i = 0; i < roamingInsts.length; i++) {
+    const inst = roamingInsts[i];
+    if (typeof inst.computeBoundingSphere === 'function') {
+      inst.computeBoundingSphere();
+    }
+    inst.frustumCulled = false;
+  }
 
   return {
     update,
@@ -1060,6 +1534,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     checkCollisions,
     checkTurkeyRunOver,
     scatterNearby,
+    onBell: (bx, bz, radius = 16) => scatterNearby(bx, bz, radius),
     dispose,
   };
 }
