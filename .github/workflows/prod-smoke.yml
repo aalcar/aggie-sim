@@ -1,0 +1,46 @@
+name: prod-smoke
+# Vercel posts deployment statuses to GitHub. After a successful Production deploy,
+# smoke the live URL; if it fails and VERCEL_TOKEN is set, roll production back.
+on: deployment_status
+permissions:
+  contents: read
+concurrency:
+  group: prod-smoke
+  cancel-in-progress: false
+jobs:
+  prod-smoke:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save --no-package-lock playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke production
+        id: smoke
+        run: node .github/scripts/smoke.mjs "$URL"
+      - name: Roll back production
+        if: failure() && steps.smoke.conclusion == 'failure'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then echo "::error::Production smoke failed and VERCEL_TOKEN is not set: roll back manually (vercel rollback)."; exit 1; fi
+          # Previous READY production deployment = second newest (newest is the one that just failed).
+          PREV=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v6/deployments?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&target=production&state=READY&limit=2" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')).deployments; if(!d[1]) process.exit(1); console.log(d[1].url)")
+          npx --yes vercel@latest rollback "$PREV" --yes --token "$VERCEL_TOKEN" --scope aalcars-projects
+          echo "::error::Production smoke failed: rolled back to the previous production deployment."
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-smoke-screenshots
+          path: smoke-artifacts/
+          if-no-files-found: ignore
