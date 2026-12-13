@@ -124,6 +124,14 @@ export function createCasino({
       wallet.add(p.rewardAggieBucks);
       toast(`+${p.rewardSpins} free spins & $${p.rewardAggieBucks}!`, 'good');
     }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      if (cmd !== 'jackpot' && cmd !== 'pot') return;
+      const raw = Number(d?.args?.[0]);
+      pot = Math.max(1000, Math.min(100_000_000, Math.round(Number.isFinite(raw) && raw > 0 ? raw : 100000)));
+      emitPot();
+      toast(`[ADMIN] Tercero Cow Jackpot set to $${pot.toLocaleString()}! 🐄`, 'good');
+    }),
   ];
   emitPot();
 

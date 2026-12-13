@@ -52,6 +52,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   let bust = null;
   let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
   let caffeine = 0, lastCaffeineEmit = -1, peakStars = 0, lootBonus = 1;
+  let godMode = false;
   /** @type {{ amount: number, timeLeft: number } | null} after a crack, until the ad offer expires */
   let doubleHaul = null;
   /** @type {import('./bikes.js').BikeSpec | null} */
@@ -74,6 +75,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   const heat = createHeat({ bus, rng, getPlayer: () => player, onBusted });
 
   function onBusted(stars) {
+    if (godMode) return;
     bust = { stars, timeLeft: tuning.bustDecisionS, adPlaying: false };
     eDown = false;
     bus.emit('heist:state', { storeId: heist?.storeId ?? carryingRegister()?.storeId ?? null, phase: 'BUSTED', secondsLeft: bust.timeLeft, lootValue: wallet.unbankedLoot });
@@ -397,6 +399,86 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
         toast('Turbo Cargo E-Bike: 5 minutes of max speed!', 'good');
       }
     }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];
+      if (cmd === 'cash' || cmd === 'money' || cmd === 'bucks' || cmd === 'give') {
+        if ((args[0] || '').toLowerCase() === 'set') {
+          const target = Math.max(0, Math.min(999_999_999, Math.round(Number(args[1]) || 0)));
+          const cur = wallet.aggieBucks;
+          if (target >= cur) wallet.add(target - cur);
+          else wallet.spend(cur - target);
+          toast(`[ADMIN] Wallet set to $${wallet.aggieBucks.toLocaleString()} AggieBucks! 💰`, 'good');
+        } else {
+          const raw = Number(args[0]);
+          const amt = Number.isFinite(raw) && args[0] !== undefined && args[0] !== '' ? Math.round(raw) : 10000;
+          if (amt >= 0) {
+            wallet.add(amt);
+            toast(`[ADMIN] +$${amt.toLocaleString()} AggieBucks (Wallet: $${wallet.aggieBucks.toLocaleString()}) 💰`, 'good');
+          } else {
+            const sub = Math.min(wallet.aggieBucks, Math.abs(amt));
+            wallet.spend(sub);
+            toast(`[ADMIN] -$${sub.toLocaleString()} AggieBucks (Wallet: $${wallet.aggieBucks.toLocaleString()})`, 'info');
+          }
+        }
+      } else if (cmd === 'spins' || cmd === 'freespins') {
+        const raw = Number(args[0]);
+        const n = Math.max(1, Math.min(9999, Math.round(Number.isFinite(raw) && raw > 0 ? raw : 25)));
+        wallet.addSpins(n);
+        toast(`[ADMIN] +${n} Free Slot Spins (Total: ${wallet.freeSpins}) 🎰`, 'good');
+      } else if (cmd === 'heat' || cmd === 'wanted' || cmd === 'stars') {
+        const raw = Number(args[0]);
+        const n = Math.max(0, Math.min(5, Math.round(Number.isFinite(raw) ? raw : 0)));
+        if (bust) {
+          bust = null;
+          const reg = carryingRegister();
+          heist = reg ? { storeId: reg.storeId, phase: 'CARRYING', secondsLeft: 0 } : null;
+          if (heist) emitHeist();
+          else bus.emit('heist:state', { storeId: null, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
+        }
+        heat.set(n);
+        if (!n) peakStars = 0;
+        toast(n ? `[ADMIN] Wanted Heat set to ${n}★!` : '[ADMIN] Wanted Heat cleared (0★).', n ? 'bad' : 'good');
+      } else if (cmd === 'clearheat' || cmd === 'noheat' || cmd === 'bail') {
+        if (bust) resolveBust(true);
+        else {
+          peakStars = 0;
+          heat.clear();
+          toast('[ADMIN] Heat cleared & cops called off! ⭐', 'good');
+        }
+      } else if (cmd === 'tools') {
+        for (const id of Object.keys(HEIST_TOOLS)) wallet.own(id);
+        refreshSpeed();
+        toast('[ADMIN] Unlocked all Heist Tools (Golden Cutters, Pepper Spray, Cargo E-Bike)! 🧰', 'good');
+      } else if (cmd === 'cooldowns' || cmd === 'resetcooldowns') {
+        cooldowns.clear();
+        camsTripped.clear();
+        toast('[ADMIN] Reset all heist, store & spot cooldowns!', 'good');
+      } else if (cmd === 'unlockall' || cmd === 'maxout') {
+        if (bust) resolveBust(true);
+        else {
+          peakStars = 0;
+          heat.clear();
+        }
+        for (const id of Object.keys(HEIST_TOOLS)) wallet.own(id);
+        wallet.add(50000);
+        wallet.addSpins(50);
+        cooldowns.clear();
+        refreshSpeed();
+        toast('[ADMIN] UNLOCKED ALL: +$50,000, +50 Spins, All Bikes, Tools, Cosmetics, Lore & Lv.7 Kingpin! 👑', 'good');
+      } else if (cmd === 'god' || cmd === 'godmode') {
+        const a0 = (args[0] || '').toLowerCase();
+        godMode = a0 === 'on' || a0 === '1' || a0 === 'true' ? true : a0 === 'off' || a0 === '0' || a0 === 'false' ? false : !godMode;
+        heat.setImmune(godMode);
+        if (godMode && bust) resolveBust(true);
+      } else if (cmd === 'nitro') {
+        nitro = AD_PLACEMENTS.REWARDED_NITRO_BIKE.buffSeconds;
+        refreshSpeed();
+      } else if (cmd === 'caffeine' || cmd === 'coffee') {
+        caffeine = tuning.caffeineSeconds;
+        refreshSpeed();
+      }
+    }),
   ];
 
   wallet.emit();
@@ -415,6 +497,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     get bust() { return bust; },
     get nitro() { return nitro; },
     get caffeine() { return caffeine; },
+    get godMode() { return godMode; },
     get doubleHaul() { return doubleHaul; },
     /** @type {ReturnType<typeof createMissions> | null} */
     missions: null,

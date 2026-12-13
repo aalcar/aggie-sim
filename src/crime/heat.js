@@ -40,7 +40,7 @@ export const inHideZone = (x, z) => HIDE_ZONES.find((h) => Math.hypot(x - h.x, z
  *   onBusted?: (stars: number) => void, tuning?: typeof HEAT_TUNING }} opts
  */
 export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBusted, tuning = HEAT_TUNING }) {
-  let stars = 0, cool = 0, sprayCd = 0, nextId = 1, frozen = false;
+  let stars = 0, cool = 0, sprayCd = 0, nextId = 1, frozen = false, immune = false;
   /** @type {Cop[]} */
   let cops = [];
   /** @type {Cop | null} */
@@ -91,8 +91,8 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
         c.x += (dx / d) * step; c.z += (dz / d) * step;
         c.yaw = Math.atan2(-dx, -dz);
       }
-      c.catchT = d <= tuning.catchRadius[c.type] ? c.catchT + dt : 0;
-      if (c.catchT >= tuning.catchSeconds) { frozen = true; emitCops(); onBusted?.(stars); return; }
+      c.catchT = !immune && d <= tuning.catchRadius[c.type] ? c.catchT + dt : 0;
+      if (!immune && c.catchT >= tuning.catchSeconds) { frozen = true; emitCops(); onBusted?.(stars); return; }
     }
     if (chopper && !hidden) { // hovers over you; never tackles, but keeps eyes on you
       const dx = p.x - chopper.x, dz = p.z - chopper.z, d = Math.hypot(dx, dz);
@@ -116,6 +116,10 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
     get hidden() { const p = getPlayer(); return !!inHideZone(p.x, p.z); },
     add(n) { setStars(stars + n); },
     atLeast(n) { if (stars < n) setStars(n); },
+    /** Directly sets 0..5 heat stars and unfreezes pursuit (used by admin commands). */
+    set(n) { frozen = false; setStars(n); },
+    /** Toggles bust immunity for admin God Mode while keeping pursuit active. */
+    setImmune(flag) { immune = Boolean(flag); if (immune) { frozen = false; for (const c of cops) c.catchT = 0; } },
     /** Clears heat and unfreezes after a bust is resolved. */
     clear() { frozen = false; setStars(0); },
     spray() {
