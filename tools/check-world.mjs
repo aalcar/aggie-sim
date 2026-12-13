@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { navigation } from '../src/world/navigation.js';
 import { campusChunks, collectBuildingBoxes, polysInteriorOverlap, RESERVED_ZONES } from '../src/world/campus.js';
@@ -180,7 +181,6 @@ const allTrees = Object.values(merged.chunks).flatMap((chunk) =>
 );
 
 const lmMu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-const lmShields = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
 const lmSilo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
 const lmCows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
 const lmFence = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
@@ -193,9 +193,7 @@ const mkBox = (name, cx, cz, w, d) => ({
   maxZ: cz + d / 2,
 });
 const landmarkColliders = [
-  mkBox('MU_BUILDING', lmMu.x, lmMu.z - 24, 42, 22),
-  mkBox('COHO_KIOSK', lmMu.x + 18, lmMu.z - 12.2, 5.2, 2.6),
-  mkBox('SHIELDS_LIBRARY', lmShields.x, lmShields.z + 16, 38.2, 18.0),
+  mkBox('COHO_KIOSK', lmMu.x + 10, lmMu.z - 4.2, 5.2, 2.6),
   mkBox('SILO_FOOD_TRUCK', lmSilo.x + 28.19, lmSilo.z + 22.4, 6.68, 2.42),
   mkBox('TERCERO_DAIRY_BARN', lmCows.x, lmCows.z - 22, 22, 12),
   mkBox('TERCERO_PASTURE', lmCows.x, lmCows.z + 1, 44, 30),
@@ -389,3 +387,198 @@ for (const route of UNITRANS_ROUTES) {
 }
 assert.equal(unitransBusCollisions, 0, `Expected 0 Unitrans bus OBB collisions, found ${unitransBusCollisions}`);
 console.log(`Unitrans audit OK: ${UNITRANS_ROUTES.length} routes, ${UNITRANS_STOPS.length} shelters (0 OBB collisions, 0 shelter collisions)`);
+
+// Ramp & Boost Trajectory Gate: verify every ramp & boost pad and its s in [-8m .. +48m]
+// forward launch/runout line stays >= 5.0m clear of merged buildings, landmarks, and b01..b60 colliders.
+function parseSpecNum(expr) {
+  const clean = expr.trim().replace(/Math\.PI/g, String(Math.PI));
+  const factors = clean.split('*').map((part) => Number(part.trim()));
+  assert(factors.length >= 1 && factors.every(Number.isFinite), `Invalid numeric expression in toys.js: ${expr}`);
+  return factors.reduce((acc, v) => acc * v, 1);
+}
+
+function parseToyArray(src, constName) {
+  const m = src.match(new RegExp(`export const ${constName} = \\[([\\s\\S]*?)\\n\\];`));
+  assert(m, `Could not parse ${constName} from src/world/toys.js`);
+  const items = [];
+  for (const line of m[1].split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    const idMatch = trimmed.match(/id:\s*'([^']+)'/);
+    const xMatch = trimmed.match(/\bx:\s*([^,}]+)/);
+    const zMatch = trimmed.match(/\bz:\s*([^,}]+)/);
+    const yawMatch = trimmed.match(/\byaw:\s*([^,}]+)/);
+    assert(idMatch && xMatch && zMatch && yawMatch, `Malformed spec in ${constName}: ${trimmed}`);
+    items.push({
+      id: idMatch[1],
+      x: parseSpecNum(xMatch[1]),
+      z: parseSpecNum(zMatch[1]),
+      yaw: parseSpecNum(yawMatch[1]),
+    });
+  }
+  return items;
+}
+
+const toysSrc = await readFile(new URL('../src/world/toys.js', import.meta.url), 'utf8');
+const rampSpecs = parseToyArray(toysSrc, 'RAMP_SPECS');
+const boostPadSpecs = parseToyArray(toysSrc, 'BOOST_PAD_SPECS');
+assert.equal(rampSpecs.length, 12, `Expected 12 RAMP_SPECS, found ${rampSpecs.length}`);
+assert.equal(boostPadSpecs.length, 10, `Expected 10 BOOST_PAD_SPECS, found ${boostPadSpecs.length}`);
+
+const BUILDINGS_DIR = new URL('../src/world/buildings/', import.meta.url);
+const bldgFiles = fs.readdirSync(BUILDINGS_DIR).filter((f) => /^b\d\d_.*\.js$/.test(f)).toSorted();
+const bldgMatsProxy = new Proxy({}, { get: (_t, prop) => String(prop) });
+const bldgLocalToWorld = (ox, oz, yaw, lx, lz) => {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return { x: ox + c * lx + s * lz, z: oz - s * lx + c * lz };
+};
+const makeBldgPolyCollider = (id, ox, oz, yaw, lx, lz, w, d, baseOffset = 0, ry = 0) => {
+  const center = bldgLocalToWorld(ox, oz, yaw, lx, lz);
+  const totYaw = yaw + ry;
+  const c = Math.cos(totYaw);
+  const s = Math.sin(totYaw);
+  const hw = Math.max(0.15, w * 0.5);
+  const hd = Math.max(0.15, d * 0.5);
+  const footprint = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(
+    ([ix, iz]) => [center.x + c * ix * hw + s * iz * hd, center.z - s * ix * hw + c * iz * hd],
+  );
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [px, pz] of footprint) {
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz;
+    if (pz > maxZ) maxZ = pz;
+  }
+  return { id, kind: 'poly', footprint, holes: [], minX, maxX, minZ, maxZ, baseOffset };
+};
+
+/** @type {any[]} */
+const groundBldgColliders = [];
+const noopHandle = { setPos() {}, setRot() {}, setScale() {} };
+const bldgMods = await Promise.all(
+  bldgFiles.map((file) => import(new URL(`./${file}`, BUILDINGS_DIR).href)),
+);
+for (const mod of bldgMods) {
+  const { x: ox, z: oz, yaw } = mod.META.origin;
+  const kit = {
+    mats: bldgMatsProxy,
+    box(w, h, d, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) {
+          groundBldgColliders.push(makeBldgPolyCollider(mod.META.id, ox, oz, yaw, lx, lz, w, d, baseOffset, opts.ry ?? 0));
+        }
+      }
+      return noopHandle;
+    },
+    cyl(rTop, rBot, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) {
+          const r = Math.max(Math.abs(rTop), Math.abs(rBot), 0.15);
+          const pos = bldgLocalToWorld(ox, oz, yaw, lx, lz);
+          groundBldgColliders.push({
+            id: mod.META.id, kind: 'circle', x: pos.x, z: pos.z, radius: r,
+            minX: pos.x - r, maxX: pos.x + r, minZ: pos.z - r, maxZ: pos.z + r, baseOffset,
+          });
+        }
+      }
+      return noopHandle;
+    },
+    cone(r, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) {
+          const pos = bldgLocalToWorld(ox, oz, yaw, lx, lz);
+          groundBldgColliders.push({
+            id: mod.META.id, kind: 'circle', x: pos.x, z: pos.z, radius: r,
+            minX: pos.x - r, maxX: pos.x + r, minZ: pos.z - r, maxZ: pos.z + r, baseOffset,
+          });
+        }
+      }
+      return noopHandle;
+    },
+    sphere(r, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - r);
+        if (baseOffset <= 2.5) {
+          const pos = bldgLocalToWorld(ox, oz, yaw, lx, lz);
+          groundBldgColliders.push({
+            id: mod.META.id, kind: 'circle', x: pos.x, z: pos.z, radius: r,
+            minX: pos.x - r, maxX: pos.x + r, minZ: pos.z - r, maxZ: pos.z + r, baseOffset,
+          });
+        }
+      }
+      return noopHandle;
+    },
+    ring() { return noopHandle; },
+    arch() {},
+    gable() {},
+    sign() { return noopHandle; },
+    light() {},
+    collide(lx, lz, w, d, _h = 3, opts = {}) {
+      const baseOffset = opts?.baseOffset ?? 0;
+      if (baseOffset > 2.5) return;
+      if (opts?.circleRadius && opts.circleRadius > 0) {
+        const pos = bldgLocalToWorld(ox, oz, yaw, lx, lz);
+        const r = opts.circleRadius;
+        groundBldgColliders.push({
+          id: mod.META.id, kind: 'circle', x: pos.x, z: pos.z, radius: r,
+          minX: pos.x - r, maxX: pos.x + r, minZ: pos.z - r, maxZ: pos.z + r, baseOffset,
+        });
+      } else {
+        groundBldgColliders.push(makeBldgPolyCollider(mod.META.id, ox, oz, yaw, lx, lz, w, d, baseOffset));
+      }
+    },
+    interact() {},
+    animate() {},
+  };
+  mod.build(kit);
+}
+
+const TRAJECTORY_CLEARANCE_M = 5.0;
+const trajectoryViolations = [];
+for (const item of [...rampSpecs, ...boostPadSpecs]) {
+  const fx = -Math.sin(item.yaw);
+  const fz = -Math.cos(item.yaw);
+  for (let s = -8; s <= 48; s += 1) {
+    const px = item.x + fx * s;
+    const pz = item.z + fz * s;
+    for (const b of bldgPolys) {
+      if (px < b.minX - TRAJECTORY_CLEARANCE_M || px > b.maxX + TRAJECTORY_CLEARANCE_M || pz < b.minZ - TRAJECTORY_CLEARANCE_M || pz > b.maxZ + TRAJECTORY_CLEARANCE_M) continue;
+      const dist = wallDistance(b, px, pz).distance;
+      if (dist < TRAJECTORY_CLEARANCE_M) {
+        trajectoryViolations.push(`${item.id} s=${s}m vs merged '${b.name}' (${dist.toFixed(2)}m)`);
+      }
+    }
+    for (const lm of landmarkColliders) {
+      // `tercero_cows` intentionally launches through the open 10m east pasture gate into the grass cow pasture.
+      if (item.id === 'tercero_cows' && lm.name === 'TERCERO_PASTURE') continue;
+      const dx = Math.max(lm.minX - px, 0, px - lm.maxX);
+      const dz = Math.max(lm.minZ - pz, 0, pz - lm.maxZ);
+      const dist = Math.hypot(dx, dz);
+      if (dist < TRAJECTORY_CLEARANCE_M) {
+        trajectoryViolations.push(`${item.id} s=${s}m vs landmark '${lm.name}' (${dist.toFixed(2)}m)`);
+      }
+    }
+    for (const c of groundBldgColliders) {
+      if (px < c.minX - TRAJECTORY_CLEARANCE_M || px > c.maxX + TRAJECTORY_CLEARANCE_M || pz < c.minZ - TRAJECTORY_CLEARANCE_M || pz > c.maxZ + TRAJECTORY_CLEARANCE_M) continue;
+      const dist = c.kind === 'circle'
+        ? Math.hypot(px - c.x, pz - c.z) - c.radius
+        : wallDistance(c, px, pz).distance;
+      if (dist < TRAJECTORY_CLEARANCE_M) {
+        trajectoryViolations.push(`${item.id} s=${s}m vs ${c.id} (${dist.toFixed(2)}m)`);
+      }
+    }
+  }
+}
+assert.equal(
+  trajectoryViolations.length,
+  0,
+  `Ramp & Boost Trajectory Gate failed (${trajectoryViolations.length} violations): ${trajectoryViolations.slice(0, 5).join('; ')}`,
+);
+console.log(`Ramp & Boost Trajectory Gate OK: ${rampSpecs.length} ramps + ${boostPadSpecs.length} boost pads (>= ${TRAJECTORY_CLEARANCE_M}m clear across s in [-8m..+48m])`);

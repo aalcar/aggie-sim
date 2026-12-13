@@ -316,31 +316,31 @@ const _crazyWorld = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS
 // STATIC DEFINITIONS: 12 STUNT RAMPS, 10 TURBO BOOST STRIPS & 10 LORE PLAQUES
 // ===========================================================================
 export const RAMP_SPECS = [
-  { id: 'quad_south', name: 'Main Quad South Launch', x: 0, z: 65, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 38 },
-  { id: 'quad_death_star', name: 'Quad-to-Death-Star Jump', x: 62, z: -12, yaw: -Math.PI * 0.24, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.0, boostSpeed: 38 },
-  { id: 'shields_plaza', name: 'Shields Plaza Ramp', x: 24, z: 210, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 40 },
-  { id: 'arboretum_south', name: 'Arboretum Creek Mega Jump (South)', x: 42, z: 422, yaw: Math.PI, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
-  { id: 'arboretum_north', name: 'Arboretum Creek Mega Jump (North)', x: 42, z: 492, yaw: 0, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
-  { id: 'silo_circle', name: 'Silo Bike Circle Launch', x: -235, z: 325, yaw: -Math.PI * 0.3, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.5, boostSpeed: 40 },
-  { id: 'silo_roof', name: 'Silo Speakeasy Roof Jump', x: -315, z: 340, yaw: Math.PI * 0.5, width: 7.0, length: 11.0, height: 2.8, launchVy: 14.5, boostSpeed: 42 },
-  { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -746, z: 611, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
-  { id: 'death_star_courtyard', name: 'Death Star Approach Launch', x: 80, z: -51, yaw: 0, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
-  { id: 'corridor_highway', name: 'Corridor Highway Jump', x: 480, z: -60, yaw: -Math.PI * 0.4, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
-  { id: 'g_street_entry', name: 'Downtown G St. Entry Launch', x: 816, z: -244, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
-  { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990, z: -175, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
+  { id: 'quad_south', name: 'West Quad Lawn Jump', x: -22.0, z: 52.0, yaw: -2.9227, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 38 },
+  { id: 'quad_death_star', name: 'North Quad Boulevard Launch', x: -12.0, z: -132.5, yaw: -1.3437, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.0, boostSpeed: 38 },
+  { id: 'shields_plaza', name: 'Shields Avenue Eastbound Ramp', x: -125.0, z: 197.8, yaw: -1.3466, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 40 },
+  { id: 'arboretum_south', name: 'Arboretum Creek Mega Jump (South)', x: 30.0, z: 422.0, yaw: Math.PI, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
+  { id: 'arboretum_north', name: 'Arboretum Creek Mega Jump (North)', x: 30.0, z: 492.0, yaw: 0, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
+  { id: 'silo_circle', name: 'Silo Hutchison Eastbound Launch', x: -176.0, z: 314.0, yaw: -1.5795, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.5, boostSpeed: 40 },
+  { id: 'silo_roof', name: 'Hutchison Westbound Mega Jump', x: -356.0, z: 311.8, yaw: 1.5385, width: 7.0, length: 11.0, height: 2.8, launchVy: 14.5, boostSpeed: 42 },
+  { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -746.0, z: 611.0, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
+  { id: 'death_star_courtyard', name: 'East Quad Avenue Southbound Launch', x: 58.5, z: -92.0, yaw: -2.9139, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
+  { id: 'corridor_highway', name: '2nd Street Corridor Highway Jump', x: 472.0, z: -90.6, yaw: -1.3508, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
+  { id: 'g_street_entry', name: '2nd Street G St. Approach Launch', x: 834.0, z: -172.3, yaw: -1.3603, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
+  { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990.0, z: -175.0, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
 ];
 
 export const BOOST_PAD_SPECS = [
-  { id: 'boost_mu_launch', name: 'MU Spawn Turbo Strip', x: 0, z: 28, yaw: Math.PI, width: 4.8, length: 9.5 },
-  { id: 'boost_quad_mid', name: 'Main Quad Turbo Strip', x: 0, z: 145, yaw: Math.PI, width: 4.8, length: 9.5 },
-  { id: 'boost_quad_east', name: 'Death Star Express Strip', x: 58, z: -8, yaw: -Math.PI * 0.24, width: 4.8, length: 9.5 },
-  { id: 'boost_death_star_east', name: 'East Corridor Boost', x: 315, z: 25, yaw: -Math.PI * 0.42, width: 4.8, length: 9.5 },
-  { id: 'boost_corridor_mid', name: 'Downtown Highway Boost', x: 640, z: -135, yaw: -Math.PI * 0.38, width: 4.8, length: 9.5 },
-  { id: 'boost_g_street', name: 'G Street Getaway Strip', x: 885, z: -240, yaw: -Math.PI * 0.3, width: 4.8, length: 9.5 },
-  { id: 'boost_quad_silo', name: 'Silo Bikeway Boost', x: -195, z: 295, yaw: Math.PI * 0.72, width: 4.8, length: 9.5 },
-  { id: 'boost_silo_circle', name: 'Silo Roundabout Turbo', x: -275, z: 318, yaw: Math.PI * 0.5, width: 4.8, length: 9.5 },
-  { id: 'boost_arboretum_run', name: 'Arboretum Jump Run-Up', x: 42, z: 360, yaw: Math.PI, width: 5.2, length: 9.5 },
-  { id: 'boost_arboretum_escape', name: 'Arboretum Escape Strip', x: 65, z: 505, yaw: -Math.PI * 0.12, width: 4.8, length: 9.5 },
+  { id: 'boost_mu_launch', name: 'East Quad Lawn Turbo Strip', x: 24.0, z: 26.0, yaw: -2.9227, width: 4.8, length: 9.5 },
+  { id: 'boost_quad_mid', name: 'East Quad Northbound Turbo Strip', x: 42.0, z: 118.0, yaw: 0.2189, width: 4.8, length: 9.5 },
+  { id: 'boost_quad_east', name: 'East Quad Death Star Express Strip', x: 84.5, z: 22.0, yaw: 0.2285, width: 4.8, length: 9.5 },
+  { id: 'boost_death_star_east', name: 'East Corridor Boost', x: 315.0, z: 25.0, yaw: -Math.PI * 0.42, width: 4.8, length: 9.5 },
+  { id: 'boost_corridor_mid', name: '2nd Street Highway Boost', x: 572.0, z: -114.2, yaw: -1.3471, width: 4.8, length: 9.5 },
+  { id: 'boost_g_street', name: 'G Street Plaza Getaway Strip', x: 895.0, z: -310.0, yaw: 0.2159, width: 4.8, length: 9.5 },
+  { id: 'boost_quad_silo', name: 'Hutchison Silo Approach Boost', x: -110.0, z: 314.6, yaw: 1.5591, width: 4.8, length: 9.5 },
+  { id: 'boost_silo_circle', name: 'Silo Hutchison Terminal Turbo', x: -268.0, z: 312.8, yaw: 1.5636, width: 4.8, length: 9.5 },
+  { id: 'boost_arboretum_run', name: 'Mrak Mall Arboretum Run-Up', x: -4.0, z: 345.0, yaw: -2.9229, width: 5.2, length: 9.5 },
+  { id: 'boost_arboretum_escape', name: 'Arboretum Drive Escape Strip', x: 185.0, z: 522.0, yaw: -0.2768, width: 4.8, length: 9.5 },
 ];
 
 export const LORE_PLAQUE_SPECS = [

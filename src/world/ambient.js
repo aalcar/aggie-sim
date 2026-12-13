@@ -844,7 +844,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   const STUDENT_ROUTES = [
     { ax: -71.0, az: 39.0, bx: -44.0, bz: 163.0 },   // Route 0: West Quad Walk
     { ax: 68.5, az: 8.0, bx: 93.5, bz: 135.0 },      // Route 1: East Quad Walk
-    { ax: -282, az: 336, bx: -244, bz: 336 },        // Route 2: Silo / Hutchison Pedestrian Mall
+    { ax: -273, az: 334, bx: -235, bz: 334 },        // Route 2: Silo / Hutchison Pedestrian Mall
     { ax: -16.0, az: 330.0, bx: 15.5, bz: 468.0 },   // Route 3: Mrak Mall
     { ax: 455.0, az: -352.0, bx: 470.0, bz: -284.0 }, // Route 4: Central Park Farmers Market Walk
   ];

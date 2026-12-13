@@ -110,13 +110,11 @@ try {
     }
     animation=requestAnimationFrame(tick);
   };
-  $('#mu').onclick=()=>show('Memorial Union',[0,4,-24],[2,6,3]);
-  $('#lounge').onclick=()=>show('Memorial Union · Lounge',[6,1.7,-24],[.2,2.1,-17]);
-  $('#coffee').onclick=()=>show('ASUCD Coffee House',[-11,1.8,-28],[-6,2.15,-17]);
-  const library=CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
-  const sh=latLonToWorld(library.lat,library.lon);
-  $('#library').onclick=()=>show('Shields Library',[sh.x,6,sh.z+9],[sh.x-10,5,sh.z-23]);
-  $('#reading').onclick=()=>show('Shields Library · Reading room',[sh.x+11,2,sh.z+16],[sh.x,2,sh.z+10]);
+  $('#mu').onclick=()=>show('Memorial Union',[-8,8,-42],[4,14,18]);
+  $('#lounge').onclick=()=>show('Memorial Union · Lounge',[-6,3,-52],[2,4,-36]);
+  $('#coffee').onclick=()=>show('ASUCD Coffee House',[-36,3,-24],[-16,5,-10]);
+  $('#library').onclick=()=>show('Shields Library',[30,8,226],[16,14,174]);
+  $('#reading').onclick=()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]);
   resize();
   $('#depot').click();
   const records=await loadCampus();

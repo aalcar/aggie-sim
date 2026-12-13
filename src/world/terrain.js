@@ -24,10 +24,6 @@ const CULVERT_CENTER = { x: ARBORETUM_FENCE_POS.x, z: ARBORETUM_FENCE_POS.z };
 const CULVERT_RADIUS = 24;
 const CULVERT_FLOOR_Y = -1.4;
 
-const SILO_PIT_CENTER = { x: -290, z: 360 };
-const SILO_PIT_RADIUS = 14;
-const SILO_PIT_FLOOR_Y = -3.4;
-
 const WATER_SURFACE_Y = -1.6;
 
 // OSM bridge endpoints and half widths. Extend decks onto both dry banks.
@@ -116,26 +112,6 @@ function relief(x,z) {
   return y;
 }
 
-/** Compute Silo Sub-Basement Speakeasy pit height with smooth NE ramp */
-function getSiloPitHeight(x, z) {
-  const dx = x - SILO_PIT_CENTER.x;
-  const dz = z - SILO_PIT_CENTER.z;
-  const r = Math.hypot(dx, dz);
-  if (r >= 21) return 0;
-
-  // Direction toward north-east (+X, -Z) gets a gentle extended ramp out to 20.5m
-  const neDot = r > 0.001 ? ((dx * Math.SQRT1_2 - dz * Math.SQRT1_2) / r) : 0;
-  const rampBias = smoothstep(0.15, 0.85, neDot);
-  const outerRadius = SILO_PIT_RADIUS + rampBias * 6.5; // 14m around pit, 20.5m along NE ramp
-  const innerRadius = 7.2;
-
-  if (r <= innerRadius) return SILO_PIT_FLOOR_Y;
-  if (r >= outerRadius) return 0;
-
-  const t = smoothstep(innerRadius, outerRadius, r);
-  return SILO_PIT_FLOOR_Y * (1 - t);
-}
-
 /** Terrain bed height (used for visual ground mesh so water flows visibly under bridges) */
 function getBedHeight(x, z, shore=shoreDistance(x,z)) {
   let y = shore < 4 ? 2 * WATER_SURFACE_Y * (1-smoothstep(-4,4,shore)) : relief(x,z);
@@ -153,12 +129,6 @@ function getBedHeight(x, z, shore=shoreDistance(x,z)) {
     if (rc < 16 && y < CULVERT_FLOOR_Y) {
       y = CULVERT_FLOOR_Y;
     }
-  }
-
-  // Silo Sub-Basement Speakeasy sunken concrete court
-  const pitY = getSiloPitHeight(x, z);
-  if (pitY < 0 && pitY < y) {
-    y = pitY;
   }
 
   return y;
@@ -344,13 +314,6 @@ function buildGroundMesh() {
       cTmp.lerp(rc < 13 ? cCulvert : cCulvertDark, cw * 0.92);
     }
 
-    // Silo Sub-Basement Speakeasy concrete court
-    const rp = Math.hypot(wx - SILO_PIT_CENTER.x, wz - SILO_PIT_CENTER.z);
-    if (rp < 22) {
-      const pw = 1 - smoothstep(9, 22, rp);
-      cTmp.lerp(rp < 9 ? cCulvertDark : cCulvert, pw * 0.94);
-    }
-
     colors.push(cTmp.r,cTmp.g,cTmp.b);
     return index;
   }
@@ -362,7 +325,6 @@ function buildGroundMesh() {
   for (let x=-1536;x<1536;x+=64) {
     for (let z=-768;z<1600;z+=64) {
       const wet=shores.has(cellKey(x,z));
-      const pit=Math.abs(x+32-SILO_PIT_CENTER.x)<56 && Math.abs(z+32-SILO_PIT_CENTER.z)<56;
       for (let u=x;u<x+64;u+=16) {
         for (let v=z;v<z+64;v+=16) {
           // Refine slopes only. Half the tile diagonal plus the bank width
@@ -372,7 +334,7 @@ function buildGroundMesh() {
           const centralPark = u >= 368 && u < 512 && v >= -528 && v < -240;
           const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
           const bank=wet && shoreDistance(u+8,v+8)<16;
-          const step = pit || basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
+          const step = basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
           for (let a=u;a<u+16;a+=step) {
             for (let b=v;b<v+16;b+=step) patch(a,b,a+step,b+step);
           }
@@ -593,13 +555,6 @@ function buildStructuresMesh() {
   // Decorative concrete culvert wing walls on the west & east sides (leaving N/S rideable ramps open)
   pushBox(out, CULVERT_CENTER.x - 11.5, CULVERT_FLOOR_Y + 0.75, CULVERT_CENTER.z, 1.2, 1.5, 16, cConcreteDark);
   pushBox(out, CULVERT_CENTER.x + 11.5, CULVERT_FLOOR_Y + 0.75, CULVERT_CENTER.z, 1.2, 1.5, 16, cConcreteDark);
-
-  // 3. Silo Sub-Basement Speakeasy sunken concrete court floor & rim curb at (-290, 360)
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y - 0.12, SILO_PIT_CENTER.z, 14.5, 0.24, 14.5, cConcreteDark);
-  // Subtle Aggie Gold neon trim strip around sunken floor perimeter
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z - 7.1, 14.2, 0.08, 0.18, cGoldTrim);
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z + 7.1, 14.2, 0.08, 0.18, cGoldTrim);
-  pushBox(out, SILO_PIT_CENTER.x - 7.1, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z, 0.18, 0.08, 14.2, cGoldTrim);
 
   // 4. Lake Spafford & Arboretum Waterway natural shoreline boulders and cattail reeds
   function isValidShoreSite(bx, bz) {
