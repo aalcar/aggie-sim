@@ -500,6 +500,61 @@ select {
   box-shadow: 0 0 8px var(--cyan);
 }
 
+.hud-chip--hp {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+.hud-hp-icon {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.hud-hp-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.hud-hp-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: background 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.hud-hp-pip.is-full {
+  background: #30D158;
+  border-color: rgba(110, 231, 183, 0.85);
+  box-shadow: 0 0 7px rgba(48, 209, 88, 0.55);
+}
+
+.hud-chip--hp.is-low .hud-hp-pip.is-full {
+  background: var(--red);
+  border-color: #ffa59f;
+  box-shadow: 0 0 8px rgba(255, 69, 58, 0.7);
+}
+
+.hud-chip--hp.is-low {
+  border-color: var(--red-border);
+  color: #ffc5c2;
+}
+
+.hud-chip--hp.is-damaged {
+  background: rgba(255, 69, 58, 0.34);
+  border-color: var(--red);
+  box-shadow: 0 0 18px rgba(255, 69, 58, 0.65);
+  transform: scale(1.08);
+}
+
+.hud-hp-text {
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+}
+
 .hud-unbanked-badge {
   display: inline-flex;
   align-items: center;
@@ -550,11 +605,193 @@ select {
 }
 
 .hud-clock-time {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 2px 7px;
+  margin: -2px -4px;
+  border-radius: var(--radius-pill);
   font-size: 15px;
   font-weight: var(--weight-medium);
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.hud-clock-time:hover,
+.hud-clock-time:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--gold);
+  outline: none;
+}
+
+/* Interactive /time Command Bar */
+
+.hud-cmdbar {
+  pointer-events: auto;
+  width: min(520px, 92vw);
+  padding: 9px 11px 10px;
+  border-radius: 16px;
+  background: rgba(9, 14, 26, 0.92);
+  border: 1px solid var(--gold-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62), 0 0 22px rgba(255, 191, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+  animation: fadeSlideDown 0.16s ease;
+}
+
+.hud-cmdbar-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hud-cmdbar-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+  color: var(--gold);
+  flex-shrink: 0;
+}
+
+.hud-cmdbar-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: var(--weight-regular);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.hud-cmdbar-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.hud-cmdbar-input:focus {
+  border-color: var(--gold);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.hud-cmdbar-go {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 226, 130, 0.65);
+  background: linear-gradient(135deg, #ffd24d, var(--gold));
+  color: #0b1220;
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter 0.14s ease, transform 0.1s ease;
+}
+
+.hud-cmdbar-go:hover {
+  filter: brightness(1.08);
+}
+
+.hud-cmdbar-go:active {
+  transform: scale(0.95);
+}
+
+.hud-cmdbar-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hud-cmdbar-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--text);
+}
+
+.hud-cmdbar-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hud-cmd-pill {
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.hud-cmd-pill:hover {
+  background: rgba(255, 191, 0, 0.2);
+  border-color: var(--gold-border);
+  color: #ffe380;
+  transform: translateY(-1px);
+}
+
+.hud-cmd-pill:active {
+  transform: scale(0.96);
+}
+
+.hud-cmd-pill--sync {
+  border-color: rgba(90, 200, 250, 0.45);
+  background: rgba(90, 200, 250, 0.14);
+  color: #9ae4ff;
+}
+
+.hud-cmd-pill--sync:hover {
+  background: rgba(90, 200, 250, 0.26);
+  border-color: var(--cyan);
+  color: #ffffff;
+}
+
+/* Hostile E-Scooter Opp Warning Pill */
+
+.hud-opp-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(460px, 90vw);
+  padding: 5px 13px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, rgba(163, 230, 53, 0.2), rgba(255, 69, 58, 0.28));
+  border: 1px solid rgba(255, 69, 58, 0.72);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  color: #ecfccb;
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.03em;
+  box-shadow: 0 0 18px rgba(255, 69, 58, 0.35), inset 0 0 12px rgba(163, 230, 53, 0.18);
+  animation: pulseOppAlert 1.1s ease-in-out infinite;
+}
+
+.hud-opp-alert-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-robbery-badge {
@@ -1006,6 +1243,13 @@ body.has-touch-controls .hud-offer-wrap {
   border-color: var(--gold-border);
   color: var(--gold);
   transform: scale(1.06);
+}
+
+.hud-action-btn.is-lights-on {
+  background: rgba(255, 191, 0, 0.22);
+  border-color: var(--gold-border);
+  color: var(--gold);
+  box-shadow: 0 0 14px rgba(255, 191, 0, 0.3);
 }
 
 /* ==========================================================================
@@ -2397,6 +2641,17 @@ body.has-touch-controls .hud-speedo-mph {
 @keyframes pulseRed {
   0%, 100% { box-shadow: 0 0 12px rgba(255, 69, 58, 0.25); }
   50% { box-shadow: 0 0 22px rgba(255, 69, 58, 0.58); }
+}
+
+@keyframes pulseOppAlert {
+  0%, 100% {
+    border-color: rgba(255, 69, 58, 0.78);
+    box-shadow: 0 0 14px rgba(255, 69, 58, 0.42), inset 0 0 10px rgba(163, 230, 53, 0.14);
+  }
+  50% {
+    border-color: rgba(163, 230, 53, 0.85);
+    box-shadow: 0 0 20px rgba(163, 230, 53, 0.45), inset 0 0 12px rgba(255, 69, 58, 0.24);
+  }
 }
 
 @keyframes pulseGoldRing {

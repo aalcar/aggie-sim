@@ -1,6 +1,6 @@
 /**
- * AggiePhone Drawer (`N` key) — 4-tab frosted-glass smartphone UI for Aggie Simulator.
- * Tabs: Slots, Shop, Boosts & Ads, Davis (landmarks compass, P2P lobby peers, 1:55 AM jump, audio).
+ * AggiePhone Drawer (`N` key) — 6-tab frosted-glass smartphone UI for Aggie Simulator.
+ * Tabs: Slots, Garage (bikes + customization), Shop, Lore Codex, Boosts & Ads, Davis.
  */
 import {
   DavisBus,
@@ -12,6 +12,8 @@ import {
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import { BIKE_CATALOG, CUSTOM_COLORS } from '../crime/bikes.js';
+import { LORE_ENTRIES } from '../crime/lore.js';
 
 const STYLE_ID = 'aggie-phone-styles';
 
@@ -169,9 +171,9 @@ function injectStyles() {
     }
     .ap-tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
-      padding: 8px 10px;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 3px;
+      padding: 6px 8px;
       background: rgba(0, 0, 0, 0.25);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -180,13 +182,20 @@ function injectStyles() {
       background: transparent;
       color: ${t.textMuted};
       font-family: inherit;
-      font-size: 12px;
+      font-size: 10px;
       font-weight: 600;
-      padding: 8px 4px;
+      padding: 6px 2px;
       border-radius: 10px;
       cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      line-height: 1.1;
       transition: background 0.15s ease, color 0.15s ease;
     }
+    .ap-tab-ic { font-size: 14px; line-height: 1; }
     .ap-tab:hover { color: ${t.textPrimary}; background: rgba(255, 255, 255, 0.06); }
     .ap-tab.is-active {
       background: linear-gradient(135deg, rgba(255, 191, 0, 0.24), rgba(255, 191, 0, 0.1));
@@ -522,6 +531,150 @@ function injectStyles() {
       background: rgba(52, 199, 89, 0.16);
       border-color: rgba(52, 199, 89, 0.35);
     }
+    .ap-bike-card.is-equipped {
+      border-color: rgba(255, 191, 0, 0.55);
+      background: rgba(255, 191, 0, 0.08);
+    }
+    .ap-bike-perk {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 2px 7px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+    .ap-stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      margin-top: 2px;
+    }
+    .ap-stat-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ap-stat-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: ${t.textMuted};
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .ap-stat-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+    .ap-stat-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ffaa00, #ffd84d);
+    }
+    .ap-stat-fill--cyan {
+      background: linear-gradient(90deg, #38bdf8, #5ac8fa);
+    }
+    .ap-stat-fill--green {
+      background: linear-gradient(90deg, #22c55e, #6ee7b7);
+    }
+    .ap-stat-fill--purple {
+      background: linear-gradient(90deg, #a855f7, #e879f9);
+    }
+    .ap-swatch-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .ap-swatch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px 4px 5px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .ap-swatch:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+    .ap-swatch:active { transform: scale(0.95); }
+    .ap-swatch.is-active {
+      border-color: ${t.accentGoldCss};
+      background: rgba(255, 191, 0, 0.2);
+      box-shadow: 0 0 0 1px rgba(255, 191, 0, 0.4);
+    }
+    .ap-swatch-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      flex-shrink: 0;
+    }
+    .ap-swatch-cost {
+      font-size: 9.5px;
+      color: ${t.accentGoldCss};
+      font-variant-numeric: tabular-nums;
+    }
+    .ap-acc-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ap-acc-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    .ap-acc-pill:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+    .ap-acc-pill.is-active {
+      border-color: ${t.accentGoldCss};
+      background: rgba(255, 191, 0, 0.2);
+      color: ${t.accentGoldCss};
+    }
+    .ap-lore-card.is-unlocked {
+      border-color: rgba(90, 200, 250, 0.35);
+      background: rgba(90, 200, 250, 0.07);
+    }
+    .ap-lore-text {
+      font-size: 11.8px;
+      color: rgba(255, 255, 255, 0.88);
+      line-height: 1.45;
+    }
+    .ap-lore-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8, #ffbf00);
+      transition: width 0.25s ease;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -546,6 +699,23 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
     radio: { playing: false, trackName: 'KDVS 90.3 FM' },
     stuntStats: { tokens: 0, points: 0 },
+    garage: {
+      ownedBikes: /** @type {Set<string>} */ (new Set(['RUSTY_SINGLE'])),
+      equippedBike: 'RUSTY_SINGLE',
+      ownedCosmetics: {
+        bike: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.bike.filter((c) => c.cost === 0).map((c) => c.id))),
+        hoodie: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.hoodie.filter((c) => c.cost === 0).map((c) => c.id))),
+        accessories: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.accessories.filter((a) => a.cost === 0).map((a) => a.id))),
+      },
+      bikeColor: 'rust',
+      hoodieColor: 'navy',
+      accessory: 'none',
+    },
+    lore: {
+      unlockedIds: /** @type {Set<string>} */ (new Set()),
+      count: 0,
+      total: LORE_ENTRIES.length,
+    },
   };
 
   const root = document.createElement('aside');
@@ -563,10 +733,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       <div class="ap-wallet-strip" data-ap-wallet></div>
     </div>
     <div class="ap-tabs" role="tablist">
-      <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab">🎰 Slots</button>
-      <button type="button" class="ap-tab" data-ap-tab="shop" role="tab">🛠️ Shop</button>
-      <button type="button" class="ap-tab" data-ap-tab="boosts" role="tab">⚡ Boosts</button>
-      <button type="button" class="ap-tab" data-ap-tab="davis" role="tab">🗺️ Davis</button>
+      <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab"><span class="ap-tab-ic">🎰</span><span>Slots</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="garage" role="tab"><span class="ap-tab-ic">🚲</span><span>Garage</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="shop" role="tab"><span class="ap-tab-ic">🛠️</span><span>Shop</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="lore" role="tab"><span class="ap-tab-ic">📜</span><span>Lore</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="boosts" role="tab"><span class="ap-tab-ic">⚡</span><span>Boosts</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="davis" role="tab"><span class="ap-tab-ic">🗺️</span><span>Davis</span></button>
     </div>
     <div class="ap-body" data-ap-body></div>
   `;
@@ -659,6 +831,187 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     bodyEl.innerHTML = `
       <div class="ap-section-label">Slapstick Heist Gear (Zero Firearms)</div>
       ${items}
+    `;
+  }
+
+  function renderGarageTab() {
+    const g = state.garage;
+    const bikes = Object.values(BIKE_CATALOG);
+    const pct = (val, max) => Math.max(0, Math.min(100, Math.round((Number(val) / max) * 100)));
+
+    const bikeCards = bikes.map((bike) => {
+      const owned = g.ownedBikes.has(bike.id);
+      const equipped = g.equippedBike === bike.id;
+      const speedPct = pct(bike.speed, 56);
+      const accelPct = pct(bike.accel, 54);
+      const driftPct = pct(bike.drift, 1.45);
+      const stuntPct = pct(bike.stuntPop, 1.45);
+
+      let actionHtml = '';
+      if (equipped) {
+        actionHtml = '<span class="ap-owned">✓ Equipped</span>';
+      } else if (owned) {
+        actionHtml = `<button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" data-ap-equip-bike="${escHtml(bike.id)}">Equip</button>`;
+      } else {
+        const canAfford = state.wallet.aggieBucks >= bike.cost;
+        actionHtml = `<button type="button" class="ap-btn ap-btn--gold ap-btn--sm" data-ap-buy-bike="${escHtml(bike.id)}" ${canAfford ? '' : 'title="Need more AggieBucks"'}>Buy ${fmtMoney(bike.cost)}</button>`;
+      }
+
+      return `
+        <div class="ap-card ap-bike-card${equipped ? ' is-equipped' : ''}">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🚲 ${escHtml(bike.name)}</span>
+            ${actionHtml}
+          </div>
+          ${bike.negatesRegisterSlowdown ? '<span class="ap-bike-perk">⚡ No Register Slowdown</span>' : ''}
+          <div class="ap-card-sub">${escHtml(bike.desc)}</div>
+          <div class="ap-stat-grid">
+            <div class="ap-stat-row">
+              <div class="ap-stat-meta"><span>Speed</span><span>${speedPct}%</span></div>
+              <div class="ap-stat-track"><div class="ap-stat-fill" style="width:${speedPct}%"></div></div>
+            </div>
+            <div class="ap-stat-row">
+              <div class="ap-stat-meta"><span>Accel</span><span>${accelPct}%</span></div>
+              <div class="ap-stat-track"><div class="ap-stat-fill ap-stat-fill--cyan" style="width:${accelPct}%"></div></div>
+            </div>
+            <div class="ap-stat-row">
+              <div class="ap-stat-meta"><span>Drift</span><span>${driftPct}%</span></div>
+              <div class="ap-stat-track"><div class="ap-stat-fill ap-stat-fill--green" style="width:${driftPct}%"></div></div>
+            </div>
+            <div class="ap-stat-row">
+              <div class="ap-stat-meta"><span>Stunt Pop</span><span>${stuntPct}%</span></div>
+              <div class="ap-stat-track"><div class="ap-stat-fill ap-stat-fill--purple" style="width:${stuntPct}%"></div></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const bikeSwatches = CUSTOM_COLORS.bike.map((c) => {
+      const owned = g.ownedCosmetics.bike.has(c.id);
+      const active = g.bikeColor === c.id;
+      return `
+        <button
+          type="button"
+          class="ap-swatch${active ? ' is-active' : ''}"
+          data-ap-bike-color="${escHtml(c.id)}"
+          title="${escHtml(c.name)}${owned ? ' (Owned)' : ` (${fmtMoney(c.cost)})`}"
+        >
+          <span class="ap-swatch-dot" style="background:${escHtml(c.css)}"></span>
+          <span>${escHtml(c.name)}</span>
+          ${!owned && c.cost > 0 ? `<span class="ap-swatch-cost">${fmtMoney(c.cost)}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const hoodieSwatches = CUSTOM_COLORS.hoodie.map((c) => {
+      const owned = g.ownedCosmetics.hoodie.has(c.id);
+      const active = g.hoodieColor === c.id;
+      return `
+        <button
+          type="button"
+          class="ap-swatch${active ? ' is-active' : ''}"
+          data-ap-hoodie-color="${escHtml(c.id)}"
+          title="${escHtml(c.name)}${owned ? ' (Owned)' : ` (${fmtMoney(c.cost)})`}"
+        >
+          <span class="ap-swatch-dot" style="background:${escHtml(c.css)}"></span>
+          <span>${escHtml(c.name)}</span>
+          ${!owned && c.cost > 0 ? `<span class="ap-swatch-cost">${fmtMoney(c.cost)}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const accessoryPills = CUSTOM_COLORS.accessories.map((a) => {
+      const owned = g.ownedCosmetics.accessories.has(a.id);
+      const active = g.accessory === a.id;
+      return `
+        <button
+          type="button"
+          class="ap-acc-pill${active ? ' is-active' : ''}"
+          data-ap-accessory="${escHtml(a.id)}"
+          title="${escHtml(a.name)}${owned ? ' (Owned)' : ` (${fmtMoney(a.cost)})`}"
+        >
+          <span>${active ? '✓ ' : ''}${escHtml(a.name)}</span>
+          ${!owned && a.cost > 0 ? `<span class="ap-swatch-cost">${fmtMoney(a.cost)}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="ap-section-label">Davis Bike Fleet (${g.ownedBikes.size}/${bikes.length} Owned)</div>
+      ${bikeCards}
+
+      <div class="ap-section-label" style="margin-top:4px;">Customization Studio</div>
+      <div class="ap-card" style="gap:10px;">
+        <div>
+          <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">🎨 Bike Paint</div>
+          <div class="ap-swatch-row">${bikeSwatches}</div>
+        </div>
+        <div>
+          <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">🧥 Hoodie Color</div>
+          <div class="ap-swatch-row">${hoodieSwatches}</div>
+        </div>
+        <div>
+          <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">✨ Bike Accessories</div>
+          <div class="ap-acc-row">${accessoryPills}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLoreTab() {
+    const px = state.player.x;
+    const pz = state.player.z;
+    const total = LORE_ENTRIES.length;
+    const count = state.lore.unlockedIds.size;
+    const progPct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const isHot = state.heatStars > 0;
+
+    const cards = LORE_ENTRIES.map((entry) => {
+      const unlocked = state.lore.unlockedIds.has(entry.id);
+      const dist = Math.round(Math.hypot(entry.x - px, entry.z - pz));
+      const isPinned = state.gpsPin && state.gpsPin.id === entry.id;
+
+      if (unlocked) {
+        return `
+          <div class="ap-card ap-lore-card is-unlocked">
+            <div class="ap-card-head">
+              <span class="ap-card-title">📜 ${escHtml(entry.title)}</span>
+              <span class="ap-owned">✓ Found</span>
+            </div>
+            <div class="ap-card-sub">📍 ${escHtml(entry.location)}</div>
+            <div class="ap-lore-text">${escHtml(entry.text)}</div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="ap-card ap-lore-card">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🔒 Undiscovered Plaque</span>
+            <span class="ap-pill ap-pill--gold">+${fmtMoney(entry.reward)}</span>
+          </div>
+          <div class="ap-card-sub">Hint: ${escHtml(entry.location)} · <strong style="color:#ffbf00;">${dist}m</strong></div>
+          <div class="ap-lm-right" style="margin-top:2px;">
+            <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-lore-pin="${escHtml(entry.id)}" title="Pin GPS to ${escHtml(entry.location)}">📍 Pin</button>
+            <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-lore-warp="${escHtml(entry.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Warp near ${escHtml(entry.location)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="ap-card" style="gap:6px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title">📜 UC Davis Lore Codex</span>
+          <span class="ap-pill ap-pill--gold">${count} / ${total} Discovered</span>
+        </div>
+        <div class="ap-card-sub">Ride near glowing campus plaques to unlock Davis legends &amp; earn +$50 each!</div>
+        <div class="ap-rank-bar-track">
+          <div class="ap-lore-bar-fill" style="width:${progPct}%"></div>
+        </div>
+      </div>
+      ${cards}
     `;
   }
 
@@ -842,13 +1195,15 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     renderWalletStrip();
     tabBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.apTab === state.tab));
     if (state.tab === 'slots') renderSlotsTab();
+    else if (state.tab === 'garage') renderGarageTab();
     else if (state.tab === 'shop') renderShopTab();
+    else if (state.tab === 'lore') renderLoreTab();
     else if (state.tab === 'boosts') renderBoostsTab();
     else renderDavisTab();
   }
 
   function open(tab) {
-    if (tab && ['slots', 'shop', 'boosts', 'davis'].includes(tab)) state.tab = tab;
+    if (tab && ['slots', 'garage', 'shop', 'lore', 'boosts', 'davis'].includes(tab)) state.tab = tab;
     if (!state.open) {
       state.open = true;
       root.classList.add('is-open');
@@ -898,6 +1253,70 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     if (buyBtn) {
       playClick();
       bus.emit('shop:buy', { toolId: buyBtn.dataset.apBuy });
+      return;
+    }
+
+    const buyBikeBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-buy-bike]'));
+    if (buyBikeBtn) {
+      playClick();
+      bus.emit('garage:buyBike', { bikeId: buyBikeBtn.dataset.apBuyBike });
+      return;
+    }
+
+    const equipBikeBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-equip-bike]'));
+    if (equipBikeBtn) {
+      playClick();
+      bus.emit('garage:equipBike', { bikeId: equipBikeBtn.dataset.apEquipBike });
+      return;
+    }
+
+    const bikeColorBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bike-color]'));
+    if (bikeColorBtn) {
+      playClick();
+      bus.emit('garage:customize', { bikeColor: bikeColorBtn.dataset.apBikeColor });
+      return;
+    }
+
+    const hoodieColorBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-hoodie-color]'));
+    if (hoodieColorBtn) {
+      playClick();
+      bus.emit('garage:customize', { hoodieColor: hoodieColorBtn.dataset.apHoodieColor });
+      return;
+    }
+
+    const accBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-accessory]'));
+    if (accBtn) {
+      playClick();
+      bus.emit('garage:customize', { accessory: accBtn.dataset.apAccessory });
+      return;
+    }
+
+    const lorePinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-lore-pin]'));
+    if (lorePinBtn) {
+      const entry = LORE_ENTRIES.find((item) => item.id === lorePinBtn.dataset.apLorePin);
+      if (entry) {
+        playClick();
+        const pinLabel = `Lore: ${entry.location}`;
+        state.gpsPin = { id: entry.id, name: pinLabel, x: entry.x, z: entry.z };
+        bus.emit('gps:pin', { id: entry.id, name: pinLabel, x: entry.x, z: entry.z });
+        bus.emit('toast', { text: `GPS pinned: ${pinLabel}`, tone: 'info' });
+        renderLoreTab();
+      }
+      return;
+    }
+
+    const loreWarpBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-lore-warp]'));
+    if (loreWarpBtn) {
+      const entry = LORE_ENTRIES.find((item) => item.id === loreWarpBtn.dataset.apLoreWarp);
+      if (entry) {
+        playClick();
+        if (state.heatStars > 0) {
+          bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+          return;
+        }
+        bus.emit('player:teleport', { x: entry.x, z: entry.z, name: entry.location });
+        close();
+      }
       return;
     }
 
@@ -1020,11 +1439,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (Number.isFinite(d.x)) state.player.x = d.x;
       if (Number.isFinite(d.z)) state.player.z = d.z;
       if (Number.isFinite(d.yaw)) state.player.yaw = d.yaw;
-      if (state.open && state.tab === 'davis') {
+      if (state.open && (state.tab === 'davis' || state.tab === 'lore')) {
         const now = performance.now();
         if (now - lastMoveRender > 250) {
           lastMoveRender = now;
-          renderDavisTab();
+          if (state.tab === 'davis') renderDavisTab();
+          else renderLoreTab();
         }
       }
     }),
@@ -1069,6 +1489,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (next !== state.heatStars) {
         state.heatStars = next;
         if (state.open && state.tab === 'davis') renderDavisTab();
+        else if (state.open && state.tab === 'lore') renderLoreTab();
       }
     }),
     bus.on('gps:pin', (d) => {
@@ -1076,6 +1497,35 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         ? { id: d.id || 'custom', name: d.name || 'Waypoint', x: Number(d.x), z: Number(d.z) }
         : null;
       if (state.open && state.tab === 'davis') renderDavisTab();
+      else if (state.open && state.tab === 'lore') renderLoreTab();
+    }),
+    bus.on('garage:update', (d) => {
+      if (!d) return;
+      if (Array.isArray(d.ownedBikes)) state.garage.ownedBikes = new Set(d.ownedBikes);
+      if (typeof d.equippedBike === 'string') state.garage.equippedBike = d.equippedBike;
+      if (d.ownedCosmetics && typeof d.ownedCosmetics === 'object') {
+        if (Array.isArray(d.ownedCosmetics.bike)) state.garage.ownedCosmetics.bike = new Set(d.ownedCosmetics.bike);
+        if (Array.isArray(d.ownedCosmetics.hoodie)) state.garage.ownedCosmetics.hoodie = new Set(d.ownedCosmetics.hoodie);
+        if (Array.isArray(d.ownedCosmetics.accessories)) state.garage.ownedCosmetics.accessories = new Set(d.ownedCosmetics.accessories);
+      }
+      if (typeof d.bikeColor === 'string') state.garage.bikeColor = d.bikeColor;
+      if (typeof d.hoodieColor === 'string') state.garage.hoodieColor = d.hoodieColor;
+      if (typeof d.accessory === 'string') state.garage.accessory = d.accessory;
+      if (state.open && state.tab === 'garage') renderGarageTab();
+    }),
+    bus.on('lore:update', (d) => {
+      if (!d) return;
+      if (Array.isArray(d.unlockedIds)) state.lore.unlockedIds = new Set(d.unlockedIds);
+      state.lore.count = Number.isFinite(Number(d.count)) ? Number(d.count) : state.lore.unlockedIds.size;
+      if (Number.isFinite(Number(d.total))) state.lore.total = Number(d.total);
+      if (state.open && state.tab === 'lore') renderLoreTab();
+    }),
+    bus.on('lore:discovered', (d) => {
+      if (d?.entry?.id) {
+        state.lore.unlockedIds.add(d.entry.id);
+        state.lore.count = state.lore.unlockedIds.size;
+        if (state.open && state.tab === 'lore') renderLoreTab();
+      }
     }),
     bus.on('radio:state', (d) => {
       if (!d) return;

@@ -11,6 +11,7 @@ import {
 } from '../../contracts/WORLD_CONTRACT.js';
 import { buildingLayer, baseCache, mapLabels } from './cartography.js';
 import { SPOTS, CAMERAS, HIDE_ZONES, RESPAWN, cameraAngle } from '../crime/spots.js';
+import { LORE_ENTRIES } from '../crime/lore.js';
 
 const SPOT_COLORS = {
   REGISTER: '#FF453A',
@@ -21,7 +22,31 @@ const SPOT_COLORS = {
   COUNTERFEIT: '#fbbf24',
   COW: '#f4f1ea',
   COFFEE: '#d97706',
+  CAMPUS_HEIST: '#f43f5e',
 };
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {number} r
+ */
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
 
 // Authentic Arboretum Waterway curve running east-west through ARBORETUM_FENCE
 const ARBORETUM_WATERWAY = [
@@ -95,6 +120,12 @@ export function createMinimap({
   const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0 };
   let cops = [];
   let peers = [];
+  /** @type {{ id?: string, line?: string, x: number, z: number, yaw?: number, stopped?: boolean }[]} */
+  let unitransBuses = [];
+  /** @type {{ id?: string, x: number, z: number, yaw?: number, aggro?: boolean, stunned?: boolean }[]} */
+  let scooters = [];
+  /** @type {Set<string>} */
+  let unlockedLoreIds = new Set();
   /** @type {{ id: string, name: string, x: number, z: number } | null} */
   let gpsPin = null;
   /** @type {typeof MAP_POIS[number] | null} */
@@ -165,6 +196,10 @@ export function createMinimap({
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Counters</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f4f1ea"></span>Tercero Cows</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#d97706"></span>CoHo Coffee</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f43f5e"></span>Campus Heists</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#dc2626"></span>Unitrans</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#a3e635"></span>E-Scooter Opps</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#38bdf8;border:1px solid #FFBF00"></span>Lore Plaques</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA;border:1px solid #FFBF00"></span>GPS Pin</span>
       </div>
       <div class="fullmap-caption">Click any landmark to Warp (0★) or right-click to Pin GPS</div>
@@ -321,6 +356,34 @@ export function createMinimap({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+
+    // 5b. Undiscovered UC Davis Lore Plaques (glowing cyan/gold diamonds)
+    const lorePulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
+    ctx.save();
+    for (const entry of LORE_ENTRIES) {
+      if (unlockedLoreIds.has(entry.id)) continue;
+      const p = toCanvas(entry.x, entry.z);
+      if (p.x < -14 || p.x > w + 14 || p.y < -14 || p.y > h + 14) continue;
+      const glowR = (isFull ? 7.5 : 5.5) + lorePulse * 2.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(56, 189, 248, ${(0.2 + lorePulse * 0.16).toFixed(2)})`;
+      ctx.fill();
+
+      const sz = isFull ? 4.8 : 3.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - sz);
+      ctx.lineTo(p.x + sz, p.y);
+      ctx.lineTo(p.x, p.y + sz);
+      ctx.lineTo(p.x - sz, p.y);
+      ctx.closePath();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+    ctx.restore();
 
     // 6. Campus Landmarks & Parody Targets
     ctx.save();
@@ -480,6 +543,57 @@ export function createMinimap({
         ctx.textAlign = 'center';
         label(peer.name,p,'#a8e4ff');
       }
+    }
+
+    // 7b. Live Unitrans Buses (crimson red rounded rectangles with white route letter)
+    if (unitransBuses.length > 0) {
+      ctx.save();
+      const bw = isFull ? 14 : 11;
+      const bh = isFull ? 11 : 9;
+      ctx.font = isFull ? '700 8.5px Inter, sans-serif' : '700 7.5px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const busObj of unitransBuses) {
+        if (!Number.isFinite(busObj.x) || !Number.isFinite(busObj.z)) continue;
+        const p = toCanvas(busObj.x, busObj.z);
+        if (p.x < -18 || p.x > w + 18 || p.y < -18 || p.y > h + 18) continue;
+        roundedRectPath(ctx, p.x - bw / 2, p.y - bh / 2, bw, bh, 3);
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+        ctx.strokeStyle = '#fef2f2';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        const routeChar = String(busObj.line || 'U').slice(0, 2).toUpperCase();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(routeChar, p.x, p.y + 0.5);
+      }
+      ctx.restore();
+    }
+
+    // 7c. Live E-Scooter Opps (neon-lime dots, pulsing crimson ring when aggro)
+    if (scooters.length > 0) {
+      const oppPulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.015);
+      ctx.save();
+      for (const sc of scooters) {
+        if (!Number.isFinite(sc.x) || !Number.isFinite(sc.z)) continue;
+        const p = toCanvas(sc.x, sc.z);
+        if (p.x < -16 || p.x > w + 16 || p.y < -16 || p.y > h + 16) continue;
+        if (sc.aggro) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, (isFull ? 7.5 : 6) + oppPulse * 3.5, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 69, 58, ${(0.95 - oppPulse * 0.45).toFixed(2)})`;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, isFull ? 3.8 : 3, 0, Math.PI * 2);
+        ctx.fillStyle = sc.stunned ? '#FF9F0A' : '#a3e635';
+        ctx.fill();
+        ctx.strokeStyle = sc.aggro ? '#FF453A' : '#09101d';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // 8. Live Cops & Chopper Spotlight
@@ -853,6 +967,22 @@ export function createMinimap({
     }),
     bus.on('net:peers', (d) => {
       peers = normalizePeers(d);
+    }),
+    bus.on('unitrans:update', (d) => {
+      unitransBuses = Array.isArray(d?.buses) ? d.buses : [];
+    }),
+    bus.on('scooters:update', (d) => {
+      scooters = Array.isArray(d?.scooters) ? d.scooters : [];
+    }),
+    bus.on('lore:update', (d) => {
+      unlockedLoreIds = new Set(Array.isArray(d?.unlockedIds) ? d.unlockedIds : []);
+      update();
+    }),
+    bus.on('lore:discovered', (d) => {
+      if (d?.entry?.id) {
+        unlockedLoreIds.add(d.entry.id);
+        update();
+      }
     }),
     bus.on('gps:pin', (d) => {
       if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {
