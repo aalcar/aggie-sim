@@ -76,6 +76,6 @@ try {
     show(label+' · '+source,[x,b.height*.4,z],[x+distance*.68,b.height+distance*.55,z+distance],false);
   };
 } catch(error) {
-  $('output').textContent=error.message;
+  $('output').textContent=error instanceof Error ? error.message : String(error);
   console.error(error);
 }

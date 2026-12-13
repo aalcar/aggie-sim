@@ -1,0 +1,169 @@
+import { campusChunks, loadCampus, bounds } from '../world/campus.js';
+
+// Prebuild paths once. The two canvases share geometry, not view transforms.
+export async function buildingLayer(landmarks) {
+  const [campus, base, survey] = await Promise.all([
+    loadCampus(),
+    fetch(new URL('../../data/davis_chunks.json', import.meta.url)).then(r => r.json()),
+    fetch(new URL('../../data/davis.json',import.meta.url)).then(r=>r.json()),
+  ]);
+  const { chunks } = campusChunks(campus, base);
+  const tiles = [];
+  for (const block of Object.values(chunks)) {
+    const path = new Path2D();
+    const labels = [];
+    for (const b of block.buildings) {
+      if (!b.footprint) {
+        const local = new Path2D();
+        local.rect(-b.w / 2, -b.d / 2, b.w, b.d);
+        path.addPath(local, new DOMMatrix().translate(b.x, b.z).rotate((b.rot || 0) * 180 / Math.PI));
+        continue;
+      }
+      for (const ring of [b.footprint, ...b.holes]) {
+        path.moveTo(ring[0][0],ring[0][1]);
+        for (let i = 1; i < ring.length; i++) path.lineTo(ring[i][0],ring[i][1]);
+        path.closePath();
+      }
+      if (b.name) labels.push({ ...bounds(b), name:b.name });
+    }
+    tiles.push({path, labels, x:block.cx * 250, z:block.cz * 250});
+  }
+  const trails=new Path2D(), lawns=new Path2D(), structures=new Path2D();
+  for (const [kind,points] of survey.paths) {
+    if (kind!=='walk' && kind!=='bike') continue;
+    trails.moveTo(points[0][0],points[0][1]);
+    for(let i=1;i<points.length;i++) trails.lineTo(points[i][0],points[i][1]);
+  }
+  for (const [kind,ring] of survey.areas) {
+    if (kind!=='grass') continue;
+    lawns.moveTo(ring[0][0],ring[0][1]);
+    for(let i=1;i<ring.length;i++) lawns.lineTo(ring[i][0],ring[i][1]);
+    lawns.closePath();
+  }
+  for (const c of landmarks) structures.rect(c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ);
+  return {tiles, trails, lawns, structures};
+}
+
+export function drawBase(ctx, layer, roads, project, scale, w, h) {
+  const origin = project(0, 0);
+  const names = [];
+  ctx.save();
+  ctx.translate(origin.x, origin.y);
+  ctx.scale(scale, scale);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if(layer) {
+    ctx.fillStyle='#1c4943';
+    ctx.fill(layer.lawns);
+    if(scale>.48) {
+      ctx.strokeStyle='#455e67';
+      ctx.lineWidth=Math.max(.85/scale,1.65);
+      ctx.stroke(layer.trails);
+    }
+    ctx.fillStyle='#51677e';
+    ctx.strokeStyle='#85a1bc';
+    ctx.lineWidth=1.4/scale;
+    ctx.fill(layer.structures);
+    ctx.stroke(layer.structures);
+  }
+  ctx.fillStyle = '#32495c';
+  ctx.strokeStyle = '#51697a';
+  ctx.lineWidth = .85 / scale;
+  for (const tile of layer?.tiles || []) {
+    const p = project(tile.x, tile.z);
+    if (p.x > w + 150*scale || p.y > h + 150*scale || p.x < -400*scale || p.y < -400*scale) continue;
+    ctx.fill(tile.path, 'evenodd');
+    ctx.stroke(tile.path);
+    if (scale > 1) names.push(...tile.labels);
+  }
+  for (const road of roads) {
+    const pts = road.points || (Array.isArray(road) ? road : [
+      road.a || road.start || [road.x1,road.z1], road.b || road.end || [road.x2,road.z2],
+    ]);
+    const bike = road.type === 'bike', rail = road.type === 'rail';
+    const width = Math.max(1.5 / scale, road.width || 7);
+    ctx.beginPath();
+    let longest = 0, label;
+    for (let i = 0; i < pts.length; i++) {
+      const [x,z] = Array.isArray(pts[i]) ? pts[i] : [pts[i].x,pts[i].z];
+      if (!i) ctx.moveTo(x,z);
+      else {
+        ctx.lineTo(x,z);
+        const prev = pts[i-1];
+        const dx = x - (prev.x ?? prev[0]), dz = z - (prev.z ?? prev[1]);
+        const len = Math.hypot(dx,dz);
+        const t = Math.max(.1, Math.min(.9, ((x + (origin.x-w/2)/scale)*dx + (z + (origin.y-h/2)/scale)*dz)/(len*len || 1)));
+        const pos = project(x-t*dx,z-t*dz);
+        if (len > longest && pos.x>0 && pos.x<w && pos.y>0 && pos.y<h) {
+          longest=len;
+          label={x:x-t*dx,z:z-t*dz,name:road.name,road:true};
+        }
+      }
+    }
+    ctx.lineWidth=width+1.6/scale;
+    ctx.strokeStyle='#101d2a';
+    ctx.stroke();
+    ctx.lineWidth=width;
+    ctx.strokeStyle=bike?'#418b7f':rail?'#728394':'#61798e';
+    if (rail) ctx.setLineDash([4,3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (label?.name && scale>.68 && longest*scale>105) names.push(label);
+  }
+  ctx.restore();
+  return names;
+}
+
+// Place labels in priority order and reserve the player's heading indicator.
+export function mapLabels(ctx,w,h,player,full) {
+  const used=[[player.x-14,player.y-15,player.x+14,player.y+15]];
+  const seen = new Set();
+  used.push([w-56,0,w,full?102:68]);
+  if (!full) used.push([0,0,w,23],[0,h-23,w,h]);
+  return (text,p,color,small=false)=>{
+    if(!text || seen.has(text) || p.x<0 || p.x>w || p.y<0 || p.y>h) return;
+    ctx.font=(small?'500 10px':full?'600 12px':'600 11px')+' Inter, system-ui, sans-serif';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    const half=ctx.measureText(text).width/2+4;
+    if (half*2>w-6) return;
+    const x=Math.max(half+3,Math.min(w-half-3,p.x));
+    for(const dy of small ? [0] : [-17,17,-33,33]) {
+      const y=p.y+dy;
+      if(y<10 || y>h-10 || used.some(([l,t,r,b])=>x+half>l && x-half<r && y+9>t && y-9<b)) continue;
+      seen.add(text);
+      used.push([x-half,y-9,x+half,y+9]);
+      ctx.lineWidth=3.5;
+      ctx.strokeStyle='#102031';
+      ctx.strokeText(text,x,y);
+      ctx.fillStyle=color;
+      ctx.fillText(text,x,y);
+      break;
+    }
+  };
+}
+
+// Cache a gutter around each view so walking and dragging usually only blit
+// a bitmap. Dynamic icons, camera sweeps and labels remain in screen space.
+export function baseCache() {
+  const bitmap=document.createElement('canvas');
+  const buffer=bitmap.getContext('2d');
+  if (!buffer) throw new Error('Canvas 2D unavailable');
+  let last;
+  return (ctx,layer,roads,project,scale,w,h)=>{
+    const dpr=ctx.getTransform().a;
+    const origin=project(0,0);
+    const pad=80;
+    if (!last || last.w!==w || last.h!==h || last.scale!==scale || last.layer!==layer ||
+        last.dpr!==dpr || last.roads!==roads || Math.abs(origin.x-last.x)>pad || Math.abs(origin.y-last.y)>pad) {
+      bitmap.width=Math.ceil((w+2*pad)*dpr);
+      bitmap.height=Math.ceil((h+2*pad)*dpr);
+      buffer.scale(dpr,dpr);
+      const padded=(x,z)=>({x:origin.x+pad+x*scale,y:origin.y+pad+z*scale});
+      const labels=drawBase(buffer,layer,roads,padded,scale,w+2*pad,h+2*pad);
+      last={w,h,scale,layer,roads,dpr,labels,x:origin.x,y:origin.y};
+    }
+    ctx.drawImage(bitmap,origin.x-last.x-pad,origin.y-last.y-pad,bitmap.width/dpr,bitmap.height/dpr);
+    return last.labels;
+  };
+}

@@ -12,6 +12,10 @@ export function bounds({footprint}) {
   return {left,right,top,bottom,x:(left+right)/2,z:(top+bottom)/2};
 }
 
+/**
+ * @param {any[]} records
+ * @param {any} [base] parsed chunk JSON to merge into
+ */
 export function campusChunks(records,base=null) {
   const chunks=base?.chunks ?? {};
   // Replace placeholder campus blocks. Retain downtown and the game road network.

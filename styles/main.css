@@ -2442,3 +2442,49 @@ body.has-touch-controls .hud-speedo-mph {
   0% { transform: scale(1) rotate(0deg); }
   100% { transform: scale(1.035) rotate(1.4deg); }
 }
+
+/* Map controls stay inside the glass frame on touch and desktop. */
+.minimap-container { border-color: #b5ddfa55; box-shadow: 0 6px 22px #03101d60; }
+.mini-zoom, .map-zoom, .map-actions { display:flex; gap:5px; }
+.mini-zoom, .map-zoom { position:absolute; top:7px; right:7px; flex-direction:column; }
+.map-zoom { top:14px; right:14px; }
+.mini-zoom button, .map-zoom button, .map-actions button {
+  background:#0a1729ed;
+  color:#f3f8ff;
+  border:1px solid #b5ddfa40;
+  border-radius:9px;
+  min-width:36px;
+  height:36px;
+  font:500 13px system-ui;
+  white-space:nowrap;
+  cursor:pointer;
+  padding:0 10px;
+}
+.mini-zoom button, .map-zoom button, #fullmap-close-btn { font-size:20px; padding:0; }
+.mini-zoom button { min-width:26px; height:26px; font-size:16px; }
+.map-actions [data-map="follow"] { background:#ffbf00; color:#102031; font-weight:650; }
+.map-actions [data-map="clear"] { color:#61f4da; }
+.map-actions button:hover, .mini-zoom button:hover, .map-zoom button:hover { border-color:#ffbf00; }
+.map-distance {
+  position:absolute; left:8px; bottom:7px; padding:3px 6px; border-radius:6px;
+  font:600 10px system-ui; font-variant-numeric:tabular-nums; color:#d4eaea;
+  background:#091425cd; pointer-events:none;
+}
+.fullmap-canvas { cursor:crosshair; touch-action:none; }
+.fullmap-canvas:active { cursor:grabbing; }
+.fullmap-modal { width:min(1120px,100%); height:min(790px,calc(100dvh - 44px)); }
+.fullmap-header { gap:10px; flex-wrap:wrap; }
+.fullmap-subtitle { margin-top:4px; }
+.fullmap-legend { gap:8px 15px; }
+@media(max-width:700px), (max-height:500px) {
+  .fullmap-overlay { padding:6px; }
+  .fullmap-modal { height:100%; }
+  .fullmap-header { padding:8px 12px; gap:6px; }
+  .fullmap-title { font-size:13px; }
+  .fullmap-subtitle { font-size:10px; }
+  .fullmap-legend { padding:6px 12px; flex-wrap:nowrap; overflow-x:auto; }
+  .fullmap-legend-item { flex:none; }
+  .map-actions button { font-size:12px; padding:0 7px; }
+  .minimap-hint { display:none; }
+}
+.map-credit { color:var(--muted); font-size:10px; white-space:nowrap; }
