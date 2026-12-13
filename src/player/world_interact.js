@@ -7,6 +7,7 @@
  */
 import {
   DavisBus,
+  CLOCK_CONFIG,
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
   SLOT_CABINETS,
@@ -16,46 +17,66 @@ import {
 import { STOPS } from '../world/rail.js';
 
 const isTypingTarget = (el) =>
-  !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+  Boolean(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+
+const isEggheadZone = (z) =>
+  Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
+
+const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
+
+const atLandmark = (loc) => latLonToWorld(loc.lat, loc.lon);
 
 function buildDiscoveryZones() {
-  const at = (loc) => latLonToWorld(loc.lat, loc.lon);
   return [
     {
       id: 'DEATH_STAR',
-      ...at(CAMPUS_LANDMARKS.DEATH_STAR),
+      ...atLandmark(CAMPUS_LANDMARKS.DEATH_STAR),
       radius: 48,
       toast: 'Discovered: Social Sciences and Humanities (The Death Star) — duck into the concrete maze to lose heat!',
     },
     {
       id: 'SILO_CASINO',
-      ...at(CAMPUS_LANDMARKS.SILO_CASINO),
+      ...atLandmark(CAMPUS_LANDMARKS.SILO_CASINO),
       radius: 42,
       toast: 'Discovered: The Silo & Sub-Basement Speakeasy — spin the slots downstairs!',
     },
     {
       id: 'DOWNTOWN_G_ST',
-      ...at(PARODY_TARGETS.CRAZY_DEEDS),
+      ...atLandmark(PARODY_TARGETS.CRAZY_DEEDS),
       radius: 55,
       toast: 'Discovered: Downtown G Street — prime 2:00 AM register-heist strip!',
     },
     {
       id: 'ARBORETUM_FENCE',
-      ...at(CAMPUS_LANDMARKS.ARBORETUM_FENCE),
+      ...atLandmark(CAMPUS_LANDMARKS.ARBORETUM_FENCE),
       radius: 36,
       toast: 'Discovered: Arboretum Culvert — crack stolen registers & hide from PD here!',
     },
     {
       id: 'TERCERO_COWS',
-      ...at(CAMPUS_LANDMARKS.TERCERO_COWS),
+      ...atLandmark(CAMPUS_LANDMARKS.TERCERO_COWS),
       radius: 48,
       toast: 'Discovered: Tercero Dairy Cows — hold E near a cow to tip it for cash & a methane boost!',
     },
     {
       id: 'AMTRAK_DEPOT',
-      ...at(CAMPUS_LANDMARKS.AMTRAK_DEPOT),
+      ...atLandmark(CAMPUS_LANDMARKS.AMTRAK_DEPOT),
       radius: 42,
       toast: 'Discovered: Davis Train Depot — chop stolen bikes & shake pursuers!',
+    },
+    {
+      id: 'MAIN_QUAD_CENTENNIAL',
+      x: 12.6,
+      z: 87.3,
+      radius: 42,
+      toast: 'Discovered: UC Davis Main Quad & Centennial Walk — ring the Centennial Chime & rub the Eggheads for luck!',
+    },
+    {
+      id: 'CENTRAL_PARK_MARKET',
+      x: 470.65,
+      z: -319.4,
+      radius: 44,
+      toast: 'Discovered: Central Park Farmers Market Pavilion — grab hot spiced cider for a speed boost!',
     },
   ];
 }
@@ -67,14 +88,26 @@ function getZonePos(z) {
 }
 
 /**
- * @param {{ bus?: any, player?: any, landmarks?: any, ambient?: any, billboards?: any, transit?: any }} [options]
+ * @param {{
+ *   bus?: any,
+ *   player?: any,
+ *   landmarks?: any,
+ *   ambient?: any,
+ *   billboards?: any,
+ *   transit?: any,
+ *   buildings?: any,
+ *   engine?: any,
+ * }} [options]
  */
 export function createWorldInteract({
   bus = DavisBus,
   player,
   landmarks,
   ambient,
-  billboards, transit,
+  billboards,
+  transit,
+  buildings = null,
+  engine = null,
 } = {}) {
   const discoveryZones = buildDiscoveryZones();
   const discovered = new Set();
@@ -82,29 +115,66 @@ export function createWorldInteract({
   let crimePromptActive = false;
   let modalOpen = false;
   let adShowing = false;
-  /** @typedef {{ action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS', stop?:any, from?: number, targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
+  let currentHour = CLOCK_CONFIG.startingHour;
+  let eggheadBossActive = false;
+  /**
+   * @typedef {{
+   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING',
+   *   stop?: any,
+   *   from?: number,
+   *   targetId: string,
+   *   label: string,
+   *   holdDurationMs?: number,
+   *   cabinetId?: string,
+   *   billboardId?: string,
+   *   zone?: any,
+   * }} WorldTarget
+   */
   /** @type {WorldTarget | null} */
   let activeWorldTarget = null;
   /** @type {string | null} */
   let lastEmittedTargetId = null;
   let lastEmittedLabel = '';
+  let lastEmittedHoldMs = 0;
+
+  let eHeld = false;
+  /** @type {string | null} */
+  let holdTargetId = null;
+  let holdElapsedMs = 0;
+  let holdEmittedProgress = 0;
 
   // Track player position from player:move as fallback if player.getState() isn't passed
   let fallbackX = 0;
+  let fallbackY = 0;
   let fallbackZ = 0;
 
   function getPlayerPos() {
     const st = player?.getState?.();
     if (st && Number.isFinite(st.x) && Number.isFinite(st.z)) {
-      return { x: st.x, z: st.z };
+      return {
+        x: st.x,
+        y: Number.isFinite(st.y) ? st.y : 0,
+        z: st.z,
+      };
     }
-    return { x: fallbackX, z: fallbackZ };
+    return { x: fallbackX, y: fallbackY, z: fallbackZ };
+  }
+
+  function resetHold(emitZero = true) {
+    if (emitZero && holdEmittedProgress > 0 && !crimePromptActive && holdTargetId) {
+      bus.emit('interact:progress', { targetId: holdTargetId, progress: 0 });
+    }
+    holdTargetId = null;
+    holdElapsedMs = 0;
+    holdEmittedProgress = 0;
   }
 
   function clearOwnPrompt() {
+    resetHold(true);
     if (lastEmittedTargetId !== null) {
       lastEmittedTargetId = null;
       lastEmittedLabel = '';
+      lastEmittedHoldMs = 0;
       activeWorldTarget = null;
       bus.emit('interact:prompt', {
         targetId: null,
@@ -117,7 +187,8 @@ export function createWorldInteract({
     }
   }
 
-  function findNearestWorldTarget(px, pz) {
+  function findNearestWorldTarget(px, py, pz) {
+    const now = Date.now();
     /** @type {WorldTarget | null} */
     let best = null;
     let bestDist = Infinity;
@@ -134,10 +205,16 @@ export function createWorldInteract({
     if(stop) consider({action:'BUS',stop,targetId:'WORLD:BUS:'+stop.id,
       label:'E · Unitrans · '+stop.departures.map(d=>d.route.line).join(' / ')},
       Math.hypot(px-stop.x,pz-stop.z));
-    STOPS.forEach((stop,from)=>{
-      const distance=Math.hypot(px-stop.x,pz-stop.z);
-      if(distance<=5) consider({action:'TRAIN',from,targetId:'WORLD:TRAIN:'+from,
-        label:'Press E · Amtrak to '+STOPS[1-from].name},distance);
+    STOPS.forEach((railStop, from) => {
+      const distance = Math.hypot(px - railStop.x, pz - railStop.z);
+      if (distance <= 5) {
+        consider({
+          action: 'TRAIN',
+          from,
+          targetId: 'WORLD:TRAIN:' + from,
+          label: 'Press E · Amtrak to ' + STOPS[1 - from].name,
+        }, distance);
+      }
     });
 
     // 1. Landmarks interactiveZones (Silo Speakeasy Slots)
@@ -153,6 +230,7 @@ export function createWorldInteract({
         const pos = getZonePos(zone);
         if (!pos) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 4.5;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
         if (dist > radius) continue;
 
@@ -206,6 +284,7 @@ export function createWorldInteract({
         const pos = getZonePos(zone);
         if (!pos) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 10;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
         if (dist > radius) continue;
 
@@ -222,6 +301,48 @@ export function createWorldInteract({
       }
     }
 
+    // 3. Detailed Interactive Buildings (elevation-aware Press E / Hold E spots)
+    const buildingZones =
+      typeof buildings?.getInteractiveZones === 'function'
+        ? buildings.getInteractiveZones()
+        : Array.isArray(buildings?.interactiveZones)
+          ? buildings.interactiveZones
+          : [];
+
+    if (Array.isArray(buildingZones)) {
+      for (let i = 0; i < buildingZones.length; i++) {
+        const zone = buildingZones[i];
+        if (!zone) continue;
+        if (isEggheadZone(zone) && eggheadBossActive) continue;
+        if (Number.isFinite(zone.cooldownUntilMs) && now < zone.cooldownUntilMs) continue;
+        const pos = getZonePos(zone);
+        if (!pos) continue;
+        const zy = Number.isFinite(zone.y) ? zone.y : 0;
+        const yRad = Number.isFinite(zone.yRadius) ? zone.yRadius : 3.2;
+        if (Math.abs(py - zy) > yRad) continue;
+        const radius = Number.isFinite(zone.radius) ? zone.radius : 3.4;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
+        const dist = Math.hypot(px - pos.x, pz - pos.z);
+        if (dist > radius) continue;
+
+        const targetId = zone.targetId || `WORLD:BLDG:${zone.id ?? i}`;
+        let label = zone.label || `Press E · ${zone.title || zone.buildingName || 'Interact'}`;
+        if (isEggheadZone(zone) && is2amWitchingHour(currentHour)) {
+          label = 'Press E · 👁️ [2:00 AM SECRET] Awaken the Ancient Egghead';
+        }
+        consider(
+          {
+            action: 'BUILDING',
+            targetId,
+            label,
+            holdDurationMs: Number.isFinite(zone.holdDurationMs) ? zone.holdDurationMs : 0,
+            zone,
+          },
+          dist,
+        );
+      }
+    }
+
     // Cast: `best` is assigned inside the consider() closure, which TS flow analysis can't see.
     return /** @type {WorldTarget | null} */ (best);
   }
@@ -231,17 +352,19 @@ export function createWorldInteract({
 
     switch (activeWorldTarget.action) {
       case 'BUS':
-        bus.emit('unitrans:open',activeWorldTarget.stop);
+        bus.emit('unitrans:open', activeWorldTarget.stop);
         break;
       case 'TRAIN':
-        bus.emit('rail:board',{from:activeWorldTarget.from});
+        bus.emit('rail:board', { from: activeWorldTarget.from });
         break;
       case 'SLOTS':
         bus.emit('slots:open', { cabinetId: activeWorldTarget.cabinetId });
         break;
-
       case 'BILLBOARD':
         bus.emit('billboard:open', { billboardId: activeWorldTarget.billboardId });
+        break;
+      case 'BUILDING':
+        buildings?.triggerZone?.(activeWorldTarget.zone, { player, engine });
         break;
     }
   }
@@ -257,9 +380,11 @@ export function createWorldInteract({
     }
   }
 
-  function update(_dt) {
-    const { x: px, z: pz } = getPlayerPos();
+  function update(dt) {
+    const safeDt = Math.max(0, Math.min(0.25, Number.isFinite(dt) ? dt : 0.016));
+    const { x: px, y: py, z: pz } = getPlayerPos();
     if (player?.getState?.().ridingTrain || player?.getState?.().ridingBus) {
+      eHeld = false;
       clearOwnPrompt();
       return;
     }
@@ -267,27 +392,53 @@ export function createWorldInteract({
 
     // Yield immediately whenever crime.js owns the interact prompt (never emit null over crime)
     if (crimePromptActive) {
+      resetHold(false);
       activeWorldTarget = null;
       lastEmittedTargetId = null;
       lastEmittedLabel = '';
+      lastEmittedHoldMs = 0;
       return;
     }
 
-    const nearest = findNearestWorldTarget(px, pz);
+    const nearest = findNearestWorldTarget(px, py, pz);
     if (nearest) {
+      const holdMs = nearest.holdDurationMs || 0;
+      if (holdTargetId && holdTargetId !== nearest.targetId) {
+        resetHold(true);
+      }
       activeWorldTarget = nearest;
       if (
         nearest.targetId !== lastEmittedTargetId ||
-        nearest.label !== lastEmittedLabel
+        nearest.label !== lastEmittedLabel ||
+        holdMs !== lastEmittedHoldMs
       ) {
         lastEmittedTargetId = nearest.targetId;
         lastEmittedLabel = nearest.label;
+        lastEmittedHoldMs = holdMs;
         bus.emit('interact:prompt', {
           targetId: nearest.targetId,
           label: nearest.label,
           key: 'E',
-          holdDurationMs: 0,
+          holdDurationMs: holdMs,
         });
+      }
+
+      if (holdMs > 0 && eHeld && !modalOpen && !adShowing) {
+        if (holdTargetId !== nearest.targetId) {
+          holdTargetId = nearest.targetId;
+          holdElapsedMs = 0;
+        }
+        holdElapsedMs += safeDt * 1000;
+        const progress = Math.max(0, Math.min(1, holdElapsedMs / holdMs));
+        holdEmittedProgress = progress;
+        bus.emit('interact:progress', { targetId: nearest.targetId, progress });
+        if (progress >= 1) {
+          triggerActiveTarget();
+          eHeld = false;
+          resetHold(true);
+        }
+      } else if (holdEmittedProgress > 0 && !eHeld) {
+        resetHold(true);
       }
     } else {
       clearOwnPrompt();
@@ -298,16 +449,33 @@ export function createWorldInteract({
   const onKeyDown = (e) => {
     if (e.repeat || isTypingTarget(e.target) || modalOpen || adShowing) return;
     if (e.code === 'KeyU' && transit && !player?.getState?.().ridingBus && !player?.getState?.().ridingTrain) {
-      const {x,z}=getPlayerPos();
-      bus.emit('unitrans:open',transit.nearest(x,z)??null);
+      const { x, z } = getPlayerPos();
+      bus.emit('unitrans:open', transit.nearest(x, z) ?? null);
     }
     if (e.code === 'KeyE') {
-      triggerActiveTarget();
+      eHeld = true;
+      if (activeWorldTarget && !(activeWorldTarget.holdDurationMs && activeWorldTarget.holdDurationMs > 0)) {
+        triggerActiveTarget();
+      }
     }
+  };
+
+  const onKeyUp = (e) => {
+    if (e.code === 'KeyE') {
+      eHeld = false;
+      resetHold(true);
+    }
+  };
+
+  const onBlur = () => {
+    eHeld = false;
+    resetHold(true);
   };
 
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
   }
 
   // ---- DavisBus listeners ----
@@ -315,20 +483,33 @@ export function createWorldInteract({
     bus.on('interact:prompt', (d) => {
       if (d?.targetId && !String(d.targetId).startsWith('WORLD:')) {
         crimePromptActive = true;
+        resetHold(false);
         activeWorldTarget = null;
         lastEmittedTargetId = null;
         lastEmittedLabel = '';
+        lastEmittedHoldMs = 0;
       } else if (!d?.targetId) {
         crimePromptActive = false;
       }
     }),
     bus.on('input:interact', (d) => {
-      if (d?.down) triggerActiveTarget();
+      if (d?.down) {
+        eHeld = true;
+        if (activeWorldTarget && !(activeWorldTarget.holdDurationMs && activeWorldTarget.holdDurationMs > 0)) {
+          triggerActiveTarget();
+        }
+      } else {
+        eHeld = false;
+        resetHold(true);
+      }
     }),
     bus.on('player:move', (d) => {
       if (Number.isFinite(d?.x) && Number.isFinite(d?.z)) {
         fallbackX = d.x;
         fallbackZ = d.z;
+      }
+      if (Number.isFinite(d?.y)) {
+        fallbackY = d.y;
       }
     }),
     bus.on('cow:tipped', (d) => {
@@ -346,16 +527,24 @@ export function createWorldInteract({
       player?.applyMethaneBoost?.();
     }),
     bus.on('ui:modalOpen', (d) => {
-      modalOpen = !!d?.open;
+      modalOpen = Boolean(d?.open);
     }),
     bus.on('ads:showing', (d) => {
-      adShowing = !!d?.showing;
+      adShowing = Boolean(d?.showing);
+    }),
+    bus.on('time:tick', (d) => {
+      if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;
+    }),
+    bus.on('egghead:bossState', (d) => {
+      eggheadBossActive = Boolean(d?.active);
     }),
   ];
 
   function dispose() {
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     }
     for (const off of unsubs) off();
     clearOwnPrompt();

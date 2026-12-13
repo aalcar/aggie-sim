@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CAMPUS_LANDMARKS, DavisBus, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
+import { HIDE_ZONES, PURSUIT_ROADBLOCK_SITES } from '../crime/spots.js';
 
 const P = STYLE_GUIDE.palette;
 const MAX_PEERS = 30;
@@ -35,6 +36,50 @@ function hashString(str) {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
+}
+
+function createNameTagSprite(name, stars) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.4, 0.68, 1);
+  sprite.position.set(0, 2.35, 0);
+
+  function draw(label, heatStars) {
+    ctx.clearRect(0, 0, 256, 72);
+    ctx.fillStyle = 'rgba(13, 19, 33, 0.72)';
+    ctx.fillRect(10, 8, 236, 56);
+    ctx.strokeStyle = heatStars > 0 ? '#FF453A' : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10, 8, 236, 56);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '600 22px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(label || 'Aggie').slice(0, 14), 128, heatStars > 0 ? 27 : 36);
+    if (heatStars > 0) {
+      const clamped = Math.min(5, Math.max(0, Math.round(heatStars)));
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.fillText('★'.repeat(clamped), 128, 50);
+    }
+    texture.needsUpdate = true;
+  }
+
+  draw(name, stars);
+  return {
+    sprite,
+    draw,
+    dispose() {
+      texture.dispose();
+      mat.dispose();
+    },
+  };
 }
 
 export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
@@ -119,6 +164,19 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       side: THREE.DoubleSide,
       depthWrite: false,
     })),
+    barricadeOrange: trackMat(new THREE.MeshStandardMaterial({
+      color: 0xff6b00,
+      emissive: new THREE.Color(0xff4500),
+      emissiveIntensity: 0.28,
+      roughness: 0.45,
+    })),
+    flareGlow: trackMat(new THREE.MeshBasicMaterial({
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })),
   };
 
   function addBox(parent, w, h, d, x, y, z, mat) {
@@ -164,8 +222,18 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       flashers: [],
       /** @type {{ mesh: any, axis: string, speed: number }[]} */
       rotors: [],
+      /** @type {any} */
+      spotlightPivot: null,
+      /** @type {any} */
       spotlightCone: null,
+      /** @type {any} */
       spotlightDisc: null,
+      /** @type {any} */
+      spotlightConeMat: null,
+      /** @type {any} */
+      spotlightDiscMat: null,
+      spotlightSweepOffset: 0,
+      /** @type {any} */
       stunHalo: null,
     };
 
@@ -283,6 +351,35 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         { mat: redMat, onIntensity: 2.8, offIntensity: 0.12, offset: 0 },
         { mat: blueMat, onIntensity: 2.8, offIntensity: 0.12, offset: Math.PI },
       );
+
+      // Sweeping forward Cruiser searchlight cone & ground disc (visible at 4★–5★)
+      const cruiserConeMat = mats.spotlightCone.clone();
+      const cruiserDiscMat = mats.spotlightDisc.clone();
+      trackMat(cruiserConeMat);
+      trackMat(cruiserDiscMat);
+      const beamPivot = new THREE.Group();
+      beamPivot.position.set(0, 1.82, -0.2);
+      const cruiserLen = Math.hypot(12.0, 1.82);
+      const cruiserConeGeo = trackGeo(new THREE.ConeGeometry(2.9, cruiserLen, 14, 1, true));
+      cruiserConeGeo.translate(0, -cruiserLen * 0.5, 0);
+      const beamCone = new THREE.Mesh(cruiserConeGeo, cruiserConeMat);
+      beamCone.rotation.x = Math.atan2(12.0, 1.82);
+      beamCone.renderOrder = 4;
+      beamPivot.add(beamCone);
+      const beamDiscGeo = trackGeo(new THREE.CircleGeometry(3.4, 16));
+      beamDiscGeo.rotateX(-Math.PI / 2);
+      const beamDisc = new THREE.Mesh(beamDiscGeo, cruiserDiscMat);
+      beamDisc.position.set(0, -1.7, -12.0);
+      beamDisc.renderOrder = 3;
+      beamPivot.add(beamDisc);
+      container.add(beamPivot);
+      meta.spotlightPivot = beamPivot;
+      meta.spotlightCone = beamCone;
+      meta.spotlightDisc = beamDisc;
+      meta.spotlightConeMat = cruiserConeMat;
+      meta.spotlightDiscMat = cruiserDiscMat;
+      meta.spotlightSweepOffset = Math.random() * Math.PI * 2;
+
       meta.stunHalo = buildStunHalo(2.35);
       container.add(meta.stunHalo);
     } else if (type === 'CHOPPER') {
@@ -324,22 +421,28 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       meta.flashers.push({ mat: redMat, onIntensity: 2.6, offIntensity: 0.1, offset: 0 });
 
       // Volumetric Spotlight Cone projected 22m down onto ground below helicopter
-      const coneHeight = 22;
+      const chopperConeMat = mats.spotlightCone.clone();
+      const chopperDiscMat = mats.spotlightDisc.clone();
+      trackMat(chopperConeMat);
+      trackMat(chopperDiscMat);
+      const coneHeight = 22.8;
       const coneGeo = trackGeo(new THREE.ConeGeometry(5.6, coneHeight, 20, 1, true));
       coneGeo.translate(0, -coneHeight * 0.5, 0);
-      const spotlightCone = new THREE.Mesh(coneGeo, mats.spotlightCone);
+      const spotlightCone = new THREE.Mesh(coneGeo, chopperConeMat);
       spotlightCone.position.set(0, -0.8, -1.6);
       spotlightCone.renderOrder = 5;
       container.add(spotlightCone);
       meta.spotlightCone = spotlightCone;
+      meta.spotlightConeMat = chopperConeMat;
 
       const discGeo = trackGeo(new THREE.CircleGeometry(5.6, 20));
       discGeo.rotateX(-Math.PI / 2);
-      const spotlightDisc = new THREE.Mesh(discGeo, mats.spotlightDisc);
-      spotlightDisc.position.set(0, -coneHeight + 0.12, -1.6);
+      const spotlightDisc = new THREE.Mesh(discGeo, chopperDiscMat);
+      spotlightDisc.position.set(0, -22 + 0.12, -1.6);
       spotlightDisc.renderOrder = 4;
       container.add(spotlightDisc);
       meta.spotlightDisc = spotlightDisc;
+      meta.spotlightDiscMat = chopperDiscMat;
 
       meta.stunHalo = buildStunHalo(1.8);
       container.add(meta.stunHalo);
@@ -408,50 +511,6 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   const peerPalette = [0xffbf00, 0x3b82f6, 0x30d158, 0xff3ea5, 0xf97316, 0x32d7ff, 0xa855f7, 0xd93829];
   const activePeers = new Map(); // id -> peerEntry
 
-  function createNameTagSprite(name, stars) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 72;
-    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
-    const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(2.4, 0.68, 1);
-    sprite.position.set(0, 2.35, 0);
-
-    function draw(label, heatStars) {
-      ctx.clearRect(0, 0, 256, 72);
-      ctx.fillStyle = 'rgba(13, 19, 33, 0.72)';
-      ctx.fillRect(10, 8, 236, 56);
-      ctx.strokeStyle = heatStars > 0 ? '#FF453A' : 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(10, 8, 236, 56);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 22px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(label || 'Aggie').slice(0, 14), 128, heatStars > 0 ? 27 : 36);
-      if (heatStars > 0) {
-        const clamped = Math.min(5, Math.max(0, Math.round(heatStars)));
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 20px Inter, sans-serif';
-        ctx.fillText('★'.repeat(clamped), 128, 50);
-      }
-      texture.needsUpdate = true;
-    }
-
-    draw(name, stars);
-    return {
-      sprite,
-      draw,
-      dispose() {
-        texture.dispose();
-        mat.dispose();
-      },
-    };
-  }
-
   function buildPeerVisual(id, name, heatStars) {
     const group = new THREE.Group();
     const shirtHex = peerPalette[hashString(id) % peerPalette.length];
@@ -512,7 +571,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     if (Array.isArray(rawPeers)) {
       list = rawPeers;
     } else if (rawPeers && typeof rawPeers === 'object') {
-      list = Object.entries(rawPeers).map(([id, p]) => ({ id, ...p }));
+      list = Object.entries(rawPeers).map(([id, p]) => Object.assign({ id }, p));
     }
 
     const seen = new Set();
@@ -714,6 +773,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     tail.rotation.x = 0.6;
     const glow = new THREE.PointLight(0xff3010, 0, 60, 1.6);
     glow.position.set(0, 18, 24);
+    glow.visible = false;
     group.add(glow);
     root.add(group);
     return { group, legs, head, tail, glow, phase: 'idle', t: 0, x: 0, z: 0, yaw: 0, hit: false };
@@ -727,6 +787,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     enforcer.phase = 'rise';
     enforcer.t = 0;
     enforcer.hit = false;
+    enforcer.glow.visible = true;
     enforcer.group.visible = true;
   }
 
@@ -760,7 +821,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         }
       } else {
         sink = Math.max(0, e.t - 1.2) * 22;
-        if (e.t > 2.6) { e.phase = 'idle'; e.group.visible = false; e.glow.intensity = 0; return; }
+        if (e.t > 2.6) { e.phase = 'idle'; e.group.visible = false; e.glow.intensity = 0; e.glow.visible = false; return; }
       }
       const gait = e.phase === 'leave' && e.t > 1.2 ? 0 : Math.sin(e.t * 11) * 0.55;
       e.legs[0].rotation.x = e.legs[3].rotation.x = gait;
@@ -774,21 +835,1027 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   // =========================================================================
-  // BUS SUBSCRIPTIONS
+  // SECRET 2:00 AM BOSS: ARNESON'S MIDNIGHT EGGHEAD COLOSSUS
+  // =========================================================================
+  const eggheadBossVisual = (() => {
+    const ceramicMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xf4efe4,
+      roughness: 0.22,
+      metalness: 0.08,
+    }));
+    const terracottaMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xb55336,
+      roughness: 0.55,
+      metalness: 0.12,
+    }));
+    const bronzeMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x6b4c2a,
+      roughness: 0.35,
+      metalness: 0.78,
+    }));
+    const kintsugiMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffcf40,
+      emissive: new THREE.Color(0xd99b18),
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.85,
+    }));
+    const crimsonEyeMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xff2a1a,
+      emissive: new THREE.Color(0xff1e00),
+      emissiveIntensity: 2.8,
+      roughness: 0.18,
+    }));
+    const goldPupilMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffdf6b,
+      emissive: new THREE.Color(0xffb800),
+      emissiveIntensity: 3.0,
+      roughness: 0.15,
+    }));
+    const lensMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x10203a,
+      emissive: new THREE.Color(0x281020),
+      emissiveIntensity: 0.7,
+      roughness: 0.1,
+      metalness: 0.5,
+    }));
+    const haloMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffdf66,
+      emissive: new THREE.Color(0xffb700),
+      emissiveIntensity: 2.2,
+      roughness: 0.2,
+    }));
+    const tomeCoverMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x9c2020,
+      roughness: 0.45,
+      metalness: 0.15,
+    }));
+
+    const group = new THREE.Group();
+    group.name = 'ArnesonMidnightEgghead';
+    group.visible = false;
+
+    // Terracotta & bronze collar pedestal base (~0..2.3m)
+    const plinthGeo = trackGeo(new THREE.CylinderGeometry(2.6, 3.0, 0.75, 24));
+    const plinth = new THREE.Mesh(plinthGeo, bronzeMat);
+    plinth.position.set(0, 0.375, 0);
+    plinth.castShadow = true;
+    group.add(plinth);
+
+    const collarBaseGeo = trackGeo(new THREE.CylinderGeometry(1.9, 2.5, 1.5, 24));
+    const collarBase = new THREE.Mesh(collarBaseGeo, terracottaMat);
+    collarBase.position.set(0, 1.45, 0);
+    collarBase.castShadow = true;
+    group.add(collarBase);
+
+    const collarRingGeo = trackGeo(new THREE.TorusGeometry(2.05, 0.22, 10, 28));
+    collarRingGeo.rotateX(Math.PI / 2);
+    const collarRing = new THREE.Mesh(collarRingGeo, bronzeMat);
+    collarRing.position.set(0, 2.18, 0);
+    group.add(collarRing);
+
+    // Glazed ivory ceramic ovoid head (~2m..10.7m, total ~11m with halos)
+    const eggGeo = trackGeo(new THREE.SphereGeometry(1, 24, 20));
+    const eggHead = new THREE.Mesh(eggGeo, ceramicMat);
+    eggHead.scale.set(3.2, 4.4, 3.2);
+    eggHead.position.set(0, 6.25, 0);
+    eggHead.castShadow = true;
+    group.add(eggHead);
+
+    // Golden kintsugi crack torus bands wrapping the ceramic ovoid
+    const kintsugiGeo = trackGeo(new THREE.TorusGeometry(3.24, 0.085, 8, 36));
+    const crackConfigs = [
+      { y: 6.4, rx: 0.35, ry: 0.22, rz: 0.42, sx: 1.0, sy: 1.15 },
+      { y: 5.5, rx: -0.42, ry: -0.30, rz: -0.34, sx: 0.98, sy: 1.1 },
+      { y: 7.4, rx: 0.18, ry: -0.5, rz: 0.26, sx: 0.92, sy: 1.04 },
+    ];
+    for (const cfg of crackConfigs) {
+      const crack = new THREE.Mesh(kintsugiGeo, kintsugiMat);
+      crack.position.set(0, cfg.y, 0);
+      crack.rotation.set(cfg.rx, cfg.ry, cfg.rz);
+      crack.scale.set(cfg.sx, cfg.sy, 1);
+      group.add(crack);
+    }
+
+    // Cyclopean Eye on Mrak (crimson-gold glowing iris/pupil at forehead +Z)
+    const eyeSocketGeo = trackGeo(new THREE.TorusGeometry(0.95, 0.14, 10, 24));
+    const eyeSocket = new THREE.Mesh(eyeSocketGeo, bronzeMat);
+    eyeSocket.position.set(0, 7.6, 2.96);
+    group.add(eyeSocket);
+
+    const irisGeo = trackGeo(new THREE.SphereGeometry(0.86, 16, 14));
+    const irisMesh = new THREE.Mesh(irisGeo, crimsonEyeMat);
+    irisMesh.scale.set(1, 1, 0.35);
+    irisMesh.position.set(0, 7.6, 2.94);
+    group.add(irisMesh);
+
+    const pupilGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 16));
+    pupilGeo.rotateX(Math.PI / 2);
+    const pupilMesh = new THREE.Mesh(pupilGeo, goldPupilMat);
+    pupilMesh.position.set(0, 7.6, 3.16);
+    group.add(pupilMesh);
+
+    addBox(group, 2.4, 0.26, 0.45, 0, 8.75, 2.85, bronzeMat); // stern brow
+
+    // Bookhead giant gold round spectacles (+Z face)
+    const specRingGeo = trackGeo(new THREE.TorusGeometry(0.76, 0.095, 10, 24));
+    const specLensGeo = trackGeo(new THREE.CylinderGeometry(0.71, 0.71, 0.08, 20));
+    specLensGeo.rotateX(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const frame = new THREE.Mesh(specRingGeo, kintsugiMat);
+      frame.position.set(side * 1.05, 5.75, 3.12);
+      group.add(frame);
+
+      const lens = new THREE.Mesh(specLensGeo, lensMat);
+      lens.position.set(side * 1.05, 5.75, 3.09);
+      group.add(lens);
+
+      addBox(group, 0.14, 0.14, 2.2, side * 1.9, 5.75, 2.0, kintsugiMat); // temple arms
+      // Sculpted ceramic ears
+      const ear = new THREE.Mesh(eggGeo, terracottaMat);
+      ear.scale.set(0.45, 0.9, 0.45);
+      ear.position.set(side * 3.18, 5.8, 0);
+      group.add(ear);
+    }
+    addBox(group, 0.64, 0.14, 0.14, 0, 5.8, 3.16, kintsugiMat); // spectacle bridge
+    addBox(group, 0.55, 1.05, 0.65, 0, 5.15, 3.18, terracottaMat); // Arneson nose
+    addBox(group, 1.85, 0.36, 0.45, 0, 3.85, 2.82, terracottaMat); // mouth grin
+
+    // 2 tilted spinning Stargazer neon-gold halos above the crown (~11m tall)
+    const outerHaloGeo = trackGeo(new THREE.TorusGeometry(2.75, 0.11, 10, 36));
+    const haloOuter = new THREE.Mesh(outerHaloGeo, haloMat);
+    haloOuter.position.set(0, 10.95, 0);
+    haloOuter.rotation.x = Math.PI / 2 - 0.28;
+    group.add(haloOuter);
+
+    const innerHaloGeo = trackGeo(new THREE.TorusGeometry(2.1, 0.085, 10, 32));
+    const haloInner = new THREE.Mesh(innerHaloGeo, kintsugiMat);
+    haloInner.position.set(0, 10.95, 0);
+    haloInner.rotation.x = Math.PI / 2 + 0.26;
+    group.add(haloInner);
+
+    // 3 orbiting levitating ceramic hardcover tomes
+    const tomes = [];
+    for (let i = 0; i < 3; i++) {
+      const tome = new THREE.Group();
+      addBox(tome, 1.15, 0.18, 1.55, 0, 0.18, 0, tomeCoverMat);
+      addBox(tome, 1.15, 0.18, 1.55, 0, -0.18, 0, tomeCoverMat);
+      addBox(tome, 0.22, 0.48, 1.56, -0.52, 0, 0, kintsugiMat);
+      addBox(tome, 1.02, 0.24, 1.44, 0.04, 0, 0, ceramicMat);
+      group.add(tome);
+      tomes.push({ mesh: tome, offset: (i * Math.PI * 2) / 3 });
+    }
+
+    const glow = new THREE.PointLight(0xffaa22, 0, 55, 1.5);
+    glow.position.set(0, 8.0, 4.0);
+    glow.visible = false;
+    group.add(glow);
+
+    root.add(group);
+
+    // Telegraph & Attack visuals (world space on root)
+    const shockwaveGeo = trackGeo(new THREE.TorusGeometry(1, 0.11, 8, 40));
+    const shockwaveMat = trackMat(new THREE.MeshBasicMaterial({
+      color: 0xffd040,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const shockwaveRing = new THREE.Mesh(shockwaveGeo, shockwaveMat);
+    shockwaveRing.rotation.x = Math.PI / 2;
+    shockwaveRing.visible = false;
+    root.add(shockwaveRing);
+
+    const reticleGroup = new THREE.Group();
+    reticleGroup.visible = false;
+    const reticleDiscGeo = trackGeo(new THREE.CircleGeometry(1, 32));
+    reticleDiscGeo.rotateX(-Math.PI / 2);
+    const reticleDiscMat = trackMat(new THREE.MeshBasicMaterial({
+      color: 0xff2d20,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const reticleDisc = new THREE.Mesh(reticleDiscGeo, reticleDiscMat);
+    reticleGroup.add(reticleDisc);
+
+    const reticleRimGeo = trackGeo(new THREE.TorusGeometry(1, 0.05, 8, 36));
+    reticleRimGeo.rotateX(Math.PI / 2);
+    const reticleRimMat = trackMat(new THREE.MeshBasicMaterial({
+      color: 0xffcf40,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const reticleRim = new THREE.Mesh(reticleRimGeo, reticleRimMat);
+    reticleRim.position.y = 0.04;
+    reticleGroup.add(reticleRim);
+    root.add(reticleGroup);
+
+    // 4 Reusable Golden Scantron Relic Orbs
+    const orbCrystalGeo = trackGeo(new THREE.IcosahedronGeometry(0.68, 0));
+    const orbCrystalMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: new THREE.Color(0xffb300),
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+      metalness: 0.65,
+    }));
+    const orbAuraGeo = trackGeo(new THREE.TorusGeometry(1.15, 0.08, 8, 28));
+    orbAuraGeo.rotateX(Math.PI / 2);
+    const orbAuraMat = trackMat(new THREE.MeshBasicMaterial({
+      color: 0x32d7ff,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const orbs = [];
+    for (let i = 0; i < 4; i++) {
+      const orbGroup = new THREE.Group();
+      orbGroup.visible = false;
+      const crystal = new THREE.Mesh(orbCrystalGeo, orbCrystalMat);
+      crystal.position.y = 1.15;
+      orbGroup.add(crystal);
+      const aura = new THREE.Mesh(orbAuraGeo, orbAuraMat);
+      aura.position.y = 0.12;
+      orbGroup.add(aura);
+      root.add(orbGroup);
+      orbs.push({
+        group: orbGroup,
+        crystal,
+        aura,
+        active: false,
+        x: 0,
+        z: 0,
+        bobPhase: i * 1.57,
+      });
+    }
+
+    return {
+      group,
+      haloOuter,
+      haloInner,
+      tomes,
+      glow,
+      crimsonEyeMat,
+      goldPupilMat,
+      shockwaveRing,
+      shockwaveMat,
+      reticleGroup,
+      reticleDiscMat,
+      reticleRimMat,
+      orbs,
+    };
+  })();
+
+  // =========================================================================
+  // BUS SUBSCRIPTIONS & SHARED PLAYER TRACKER
   // =========================================================================
   const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
   const lastPlayer = { x: 0, y: 1.5, z: 0, valid: false };
+  let playerVelX = 0;
+  let playerVelZ = 0;
+  let currentHeatStars = 0;
+  let isPlayerBusted = false;
+  let spotlightEmitCooldown = 0;
+  const colSpotNormalCone = new THREE.Color(0xfff5d6);
+  const colSpotNormalDisc = new THREE.Color(0xfff2c2);
+  const colSpotAlert = new THREE.Color(0xff6b3d);
+
+  // =========================================================================
+  // DYNAMIC 4★–5★ TAPS / DAVIS PD BIKE ROADBLOCKS (2 Pooled Reusable Rigs)
+  // =========================================================================
+  const flareGeo = trackGeo(new THREE.CircleGeometry(0.45, 12));
+  flareGeo.rotateX(-Math.PI / 2);
+
+  function buildRoadblockRig() {
+    const group = new THREE.Group();
+    group.visible = false;
+    /** @type {{ mat: any, onIntensity: number, offIntensity: number, offset: number }[]} */
+    const flashers = [];
+
+    // Two A-frame striped barricades spanning ~6.8m across the getaway lane
+    for (const bx of [-1.75, 1.75]) {
+      addBox(group, 3.1, 0.28, 0.14, bx, 0.82, 0, mats.barricadeOrange);
+      addBox(group, 3.1, 0.22, 0.14, bx, 0.44, 0, mats.white);
+      for (const lx of [-1.35, 1.35]) {
+        addBox(group, 0.14, 0.96, 0.12, bx + lx, 0.48, -0.22, mats.darkMetal).rotation.x = 0.22;
+        addBox(group, 0.14, 0.96, 0.12, bx + lx, 0.48, 0.22, mats.darkMetal).rotation.x = -0.22;
+      }
+    }
+
+    // Two parked flanking TAPS patrol e-bikes + standing neon-vest officers
+    for (const side of [-1, 1]) {
+      const unit = new THREE.Group();
+      unit.position.set(side * 3.15, 0, side > 0 ? 0.85 : -0.85);
+      unit.rotation.y = side * 0.65;
+      const wF = new THREE.Mesh(wheelGeo, mats.black);
+      wF.position.set(0, 0.34, -0.58);
+      const wR = new THREE.Mesh(wheelGeo, mats.black);
+      wR.position.set(0, 0.34, 0.58);
+      unit.add(wF, wR);
+      addBox(unit, 0.18, 0.42, 1.35, 0, 0.62, 0, mats.darkMetal);
+      addBox(unit, 0.56, 0.08, 0.08, 0, 1.05, -0.46, mats.steel);
+      addBox(unit, 0.48, 0.72, 0.34, side * 0.55, 1.08, 0.15, mats.tapsVest);
+      const head = new THREE.Mesh(headGeo, mats.skin);
+      head.position.set(side * 0.55, 1.62, 0.15);
+      unit.add(head);
+      addBox(unit, 0.36, 0.14, 0.42, side * 0.55, 1.8, 0.15, mats.tapsVest);
+
+      const beaconMat = (side < 0 ? mats.beaconRed : mats.beaconBlue).clone();
+      trackMat(beaconMat);
+      const beacon = new THREE.Mesh(unitCyl, beaconMat);
+      beacon.scale.set(0.22, 0.26, 0.22);
+      beacon.position.set(0, 1.08, 0.66);
+      unit.add(beacon);
+      flashers.push({ mat: beaconMat, onIntensity: 2.6, offIntensity: 0.14, offset: side < 0 ? 0 : Math.PI });
+      group.add(unit);
+    }
+
+    // Center amber strobe + 3 ground road flares
+    const amberMat = mats.beaconAmber.clone();
+    trackMat(amberMat);
+    const centerBeacon = new THREE.Mesh(unitCyl, amberMat);
+    centerBeacon.scale.set(0.24, 0.24, 0.24);
+    centerBeacon.position.set(0, 1.06, 0);
+    group.add(centerBeacon);
+    flashers.push({ mat: amberMat, onIntensity: 2.8, offIntensity: 0.12, offset: 1.5 });
+
+    for (const fx of [-2.4, 0, 2.4]) {
+      const flare = new THREE.Mesh(flareGeo, mats.flareGlow);
+      flare.position.set(fx, 0.05, 1.35);
+      group.add(flare);
+    }
+
+    const stunHalo = buildStunHalo(2.15);
+    group.add(stunHalo);
+    root.add(group);
+
+    return {
+      group,
+      flashers,
+      stunHalo,
+      active: false,
+      siteId: '',
+      x: 0,
+      z: 0,
+      groundY: 0,
+      yaw: 0,
+      hitCooldown: 0,
+      clearCooldown: 0,
+      stunTimer: 0,
+    };
+  }
+
+  const roadblocks = [buildRoadblockRig(), buildRoadblockRig()];
+  let roadblockPickAccum = 0;
+
+  function clearRoadblocks() {
+    for (const rb of roadblocks) {
+      rb.active = false;
+      rb.siteId = '';
+      rb.group.visible = false;
+      rb.stunHalo.visible = false;
+    }
+  }
+
+  function updateRoadblocks(dt) {
+    if (currentHeatStars < 4 || isPlayerBusted || !lastPlayer.valid) {
+      clearRoadblocks();
+      return;
+    }
+
+    roadblockPickAccum -= dt;
+    const spd = Math.hypot(playerVelX, playerVelZ);
+    const fwdX = spd > 1.2 ? playerVelX / spd : 0;
+    const fwdZ = spd > 1.2 ? playerVelZ / spd : 0;
+
+    for (const rb of roadblocks) {
+      if (rb.hitCooldown > 0) rb.hitCooldown = Math.max(0, rb.hitCooldown - dt);
+      if (rb.clearCooldown > 0) rb.clearCooldown = Math.max(0, rb.clearCooldown - dt);
+      if (rb.stunTimer > 0) rb.stunTimer = Math.max(0, rb.stunTimer - dt);
+
+      if (rb.active && Math.hypot(rb.x - lastPlayer.x, rb.z - lastPlayer.z) > 150) {
+        rb.active = false;
+        rb.siteId = '';
+        rb.group.visible = false;
+      }
+    }
+
+    if (roadblockPickAccum <= 0) {
+      roadblockPickAccum = 0.65;
+      for (const rb of roadblocks) {
+        if (rb.active) continue;
+        /** @type {(typeof PURSUIT_ROADBLOCK_SITES)[number] | null} */
+        let bestSite = null;
+        let bestScore = Infinity;
+        for (let i = 0; i < PURSUIT_ROADBLOCK_SITES.length; i++) {
+          const site = PURSUIT_ROADBLOCK_SITES[i];
+          if (roadblocks.some((other) => other.active && other.siteId === site.id)) continue;
+          const dx = site.x - lastPlayer.x;
+          const dz = site.z - lastPlayer.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 34 || d > 140) continue;
+          const align = spd > 1.2 ? (dx * fwdX + dz * fwdZ) / d : 0;
+          const score = Math.abs(d - 68) - align * 48;
+          if (score < bestScore) {
+            bestScore = score;
+            bestSite = site;
+          }
+        }
+        if (bestSite) {
+          rb.active = true;
+          rb.siteId = bestSite.id;
+          rb.x = bestSite.x;
+          rb.z = bestSite.z;
+          rb.yaw = bestSite.yaw;
+          rb.groundY = safeGroundY(terrain, rb.x, rb.z);
+          rb.hitCooldown = 0;
+          rb.clearCooldown = 0;
+          rb.stunTimer = 0;
+          rb.group.position.set(rb.x, rb.groundY, rb.z);
+          rb.group.rotation.y = rb.yaw;
+          rb.group.visible = true;
+        }
+      }
+    }
+
+    for (const rb of roadblocks) {
+      if (!rb.active) continue;
+      for (const fl of rb.flashers) {
+        const on = Math.sin(animT * 14 + fl.offset) > 0;
+        fl.mat.emissiveIntensity = on ? fl.onIntensity : fl.offIntensity;
+      }
+      if (rb.stunTimer > 0) {
+        rb.stunHalo.visible = true;
+        rb.stunHalo.rotation.y = animT * 6.5;
+        rb.group.rotation.z = Math.sin(animT * 15) * 0.08;
+      } else {
+        rb.stunHalo.visible = false;
+        rb.group.rotation.z = 0;
+      }
+
+      const dx = lastPlayer.x - rb.x;
+      const dz = lastPlayer.z - rb.z;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || rb.stunTimer > 0) continue;
+
+      const sinY = Math.sin(rb.yaw);
+      const cosY = Math.cos(rb.yaw);
+      const localRight = dx * cosY - dz * sinY;
+      const localForward = -dx * sinY - dz * cosY;
+
+      if (Math.abs(localRight) <= 3.6 && Math.abs(localForward) <= 1.45) {
+        const clearanceY = lastPlayer.y - rb.groundY;
+        if (clearanceY >= 0.78) {
+          if (rb.clearCooldown <= 0) {
+            rb.clearCooldown = 3.5;
+            rb.hitCooldown = 3.5;
+            spawnConfetti(rb.x, rb.groundY + 1.8, rb.z, 34);
+            bus.emit('pursuit:roadblockClear', { id: rb.siteId, x: rb.x, z: rb.z });
+          }
+        } else if (rb.hitCooldown <= 0) {
+          rb.hitCooldown = 3.5;
+          const l = Math.hypot(dx, dz) || 1;
+          bus.emit('player:knockback', {
+            dirX: dx / l,
+            dirZ: dz / l,
+            force: 22,
+            lift: 6.5,
+            duration: 0.7,
+            message: '🚧 Crashed into a TAPS Bike Roadblock! Bunny-hop (Space) over barricades!',
+          });
+        }
+      }
+    }
+  }
+
   const unsubs = [];
+
+  const eggheadBoss = {
+    active: false,
+    phase: 'idle', // 'idle' | 'rise' | 'hover' | 'slam' | 'gaze' | 'dash' | 'dizzy' | 'defeat'
+    t: 0,
+    hp: 100,
+    maxHp: 100,
+    x: 0,
+    z: 0,
+    arenaX: 0,
+    arenaZ: 0,
+    yaw: 0,
+    bellCooldown: 0,
+    sprayCooldown: 0,
+    farTimer: 0,
+    attackIndex: 0,
+    dizzyDur: 3.2,
+    hitFlash: 0,
+    slamWaveActive: false,
+    slamRadius: 1.8,
+    slamHitPlayer: false,
+    slamDodgedPlayer: false,
+    gazeX: 0,
+    gazeZ: 0,
+    gazePopped: false,
+    dashTargetX: 0,
+    dashTargetZ: 0,
+    dashDirX: 0,
+    dashDirZ: 1,
+    dashLocked: false,
+    dashHitPlayer: false,
+  };
+
+  function clearBossOrbs() {
+    for (const orb of eggheadBossVisual.orbs) {
+      orb.active = false;
+      orb.group.visible = false;
+    }
+  }
+
+  function spawnBossOrbs(addCount, maxActive = 4, minRadius = 10, maxRadius = 16) {
+    let activeCount = 0;
+    for (const orb of eggheadBossVisual.orbs) {
+      if (orb.active) activeCount++;
+    }
+    let spawned = 0;
+    for (const orb of eggheadBossVisual.orbs) {
+      if (spawned >= addCount || activeCount >= maxActive) break;
+      if (orb.active) continue;
+
+      let chosenX = eggheadBoss.arenaX + minRadius;
+      let chosenZ = eggheadBoss.arenaZ;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = minRadius + Math.random() * (maxRadius - minRadius);
+        const cx = eggheadBoss.arenaX + Math.cos(ang) * r;
+        const cz = eggheadBoss.arenaZ + Math.sin(ang) * r;
+        let ok = true;
+        if (lastPlayer.valid && Math.hypot(cx - lastPlayer.x, cz - lastPlayer.z) < 4.0) {
+          ok = false;
+        }
+        for (const other of eggheadBossVisual.orbs) {
+          if (other.active && Math.hypot(cx - other.x, cz - other.z) < 4.5) {
+            ok = false;
+            break;
+          }
+        }
+        chosenX = cx;
+        chosenZ = cz;
+        if (ok) break;
+      }
+
+      orb.active = true;
+      orb.x = chosenX;
+      orb.z = chosenZ;
+      const ogY = safeGroundY(terrain, chosenX, chosenZ);
+      orb.group.position.set(chosenX, ogY, chosenZ);
+      orb.group.visible = true;
+      spawned++;
+      activeCount++;
+    }
+  }
+
+  function emitBossState(extra = {}) {
+    bus.emit('egghead:bossState', {
+      active: eggheadBoss.active,
+      hp: Math.max(0, Math.round(eggheadBoss.hp)),
+      maxHp: eggheadBoss.maxHp,
+      name: "ARNESON'S MIDNIGHT EGGHEAD",
+      phase: eggheadBoss.phase,
+      dizzy: eggheadBoss.phase === 'dizzy',
+      x: eggheadBoss.x,
+      z: eggheadBoss.z,
+      ...extra,
+    });
+  }
+
+  function finishBossEncounter(defeated) {
+    eggheadBoss.active = false;
+    eggheadBoss.phase = 'idle';
+    eggheadBossVisual.group.visible = false;
+    eggheadBossVisual.group.scale.set(1, 1, 1);
+    eggheadBossVisual.group.rotation.set(0, 0, 0);
+    eggheadBossVisual.glow.intensity = 0;
+    eggheadBossVisual.glow.visible = false;
+    eggheadBossVisual.shockwaveRing.visible = false;
+    eggheadBossVisual.reticleGroup.visible = false;
+    clearBossOrbs();
+    bus.emit('egghead:bossState', {
+      active: false,
+      hp: 0,
+      maxHp: eggheadBoss.maxHp,
+      ...(defeated ? { defeated: true } : { abandoned: true }),
+    });
+  }
+
+  function damageBoss(amount, reason = '') {
+    if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return false;
+    const dmg = Math.max(0, Math.round(amount));
+    if (dmg <= 0) return false;
+    eggheadBoss.hp = Math.max(0, eggheadBoss.hp - dmg);
+    eggheadBoss.hitFlash = 0.25;
+    if (eggheadBoss.hp <= 0) {
+      eggheadBoss.phase = 'defeat';
+      eggheadBoss.t = 0;
+      eggheadBossVisual.shockwaveRing.visible = false;
+      eggheadBossVisual.reticleGroup.visible = false;
+      clearBossOrbs();
+      emitBossState({ lastHitReason: reason, lastDamage: dmg });
+    } else {
+      emitBossState({ lastHitReason: reason, lastDamage: dmg });
+    }
+    return true;
+  }
+
+  function summonEggheadBoss(ax, az) {
+    if (eggheadBoss.active) return;
+    const isShieldsQuad = Math.hypot(ax - 26.5, az - 166.5) < 35;
+    const arenaX = isShieldsQuad ? 14.0 : ax;
+    const arenaZ = isShieldsQuad ? 150.0 : az;
+
+    eggheadBoss.active = true;
+    eggheadBoss.phase = 'rise';
+    eggheadBoss.t = 0;
+    eggheadBoss.hp = 100;
+    eggheadBoss.maxHp = 100;
+    eggheadBoss.arenaX = arenaX;
+    eggheadBoss.arenaZ = arenaZ;
+    eggheadBoss.x = arenaX;
+    eggheadBoss.z = arenaZ;
+    eggheadBoss.yaw = lastPlayer.valid ? Math.atan2(lastPlayer.x - arenaX, lastPlayer.z - arenaZ) : 0;
+    eggheadBoss.bellCooldown = 0;
+    eggheadBoss.sprayCooldown = 0;
+    eggheadBoss.farTimer = 0;
+    eggheadBoss.attackIndex = 0;
+    eggheadBoss.hitFlash = 0;
+
+    clearBossOrbs();
+    eggheadBossVisual.shockwaveRing.visible = false;
+    eggheadBossVisual.reticleGroup.visible = false;
+    eggheadBossVisual.group.scale.set(1, 1, 1);
+    eggheadBossVisual.group.rotation.set(0, eggheadBoss.yaw, 0);
+    eggheadBossVisual.glow.visible = true;
+    eggheadBossVisual.group.visible = true;
+
+    emitBossState();
+    bus.emit('toast', {
+      text: '👁️ 2:00 AM SECRET BOSS AWAKENED! Land Tricks, Grab Golden Orbs, Ring Bell (H) or Spray (Q)!',
+      tone: 'bad',
+    });
+  }
+
+  function updateEggheadBoss(dt) {
+    const b = eggheadBoss;
+    if (!b.active) return;
+
+    b.t += dt;
+    b.bellCooldown = Math.max(0, b.bellCooldown - dt);
+    b.sprayCooldown = Math.max(0, b.sprayCooldown - dt);
+    b.hitFlash = Math.max(0, b.hitFlash - dt);
+
+    // Despawn cleanly if player leaves the campus encounter area for 15s
+    if (lastPlayer.valid && b.phase !== 'defeat') {
+      if (Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) > 95) {
+        b.farTimer += dt;
+        if (b.farTimer >= 15) {
+          finishBossEncounter(false);
+          bus.emit('toast', { text: 'The Ancient Egghead slumbers back beneath the quad...', tone: 'info' });
+          return;
+        }
+      } else {
+        b.farTimer = 0;
+      }
+    }
+
+    // Update active Golden Scantron Relic Orbs & check touch damage
+    for (const orb of eggheadBossVisual.orbs) {
+      if (!orb.active) continue;
+      const ogY = safeGroundY(terrain, orb.x, orb.z);
+      orb.group.position.set(orb.x, ogY, orb.z);
+      orb.crystal.rotation.y += dt * 2.8;
+      orb.crystal.rotation.x += dt * 1.4;
+      orb.crystal.position.y = 1.15 + Math.sin(animT * 3.6 + orb.bobPhase) * 0.24;
+      const pulse = 1 + Math.sin(animT * 4.5 + orb.bobPhase) * 0.12;
+      orb.aura.scale.set(pulse, pulse, 1);
+
+      if (
+        b.phase !== 'rise' &&
+        b.phase !== 'defeat' &&
+        lastPlayer.valid &&
+        Math.hypot(lastPlayer.x - orb.x, lastPlayer.z - orb.z) < 2.8
+      ) {
+        orb.active = false;
+        orb.group.visible = false;
+        damageBoss(20, 'orb');
+        bus.emit('stunt:trick', {
+          title: '📘 4.0 SCANTRON ORB STRIKE!',
+          subtitle: '-20 Boss HP!',
+          points: 250,
+          tone: 'gold',
+          fromBoss: true,
+        });
+        if (!b.active || b.phase === 'defeat') break;
+      }
+    }
+
+    let sink = 0;
+    let extraY = 0;
+    let tiltX = 0;
+    let tiltZ = 0;
+    let bossScale = 1;
+
+    if (b.phase === 'rise') {
+      const p = Math.min(1, b.t / 1.9);
+      sink = (1 - p) * 12;
+      if (lastPlayer.valid) {
+        b.yaw = lerpAngle(b.yaw, Math.atan2(lastPlayer.x - b.x, lastPlayer.z - b.z), Math.min(1, dt * 4));
+      }
+      if (b.t >= 1.9) {
+        b.phase = 'hover';
+        b.t = 0;
+        emitBossState();
+      }
+    } else if (b.phase === 'hover') {
+      extraY = 0.55 + Math.sin(animT * 2.8) * 0.35;
+      b.x = THREE.MathUtils.lerp(b.x, b.arenaX, Math.min(1, dt * 2.2));
+      b.z = THREE.MathUtils.lerp(b.z, b.arenaZ, Math.min(1, dt * 2.2));
+      if (lastPlayer.valid) {
+        b.yaw = lerpAngle(b.yaw, Math.atan2(lastPlayer.x - b.x, lastPlayer.z - b.z), Math.min(1, dt * 5));
+      }
+      if (b.t >= 2.0) {
+        const pool = ['slam'];
+        if (b.hp <= 75) pool.push('gaze');
+        if (b.hp <= 45) pool.push('dash');
+        const nextAttack = pool[b.attackIndex % pool.length];
+        b.attackIndex = (b.attackIndex + 1) % pool.length;
+
+        b.phase = nextAttack;
+        b.t = 0;
+        if (nextAttack === 'slam') {
+          b.slamWaveActive = false;
+          b.slamRadius = 1.8;
+          b.slamHitPlayer = false;
+          b.slamDodgedPlayer = false;
+        } else if (nextAttack === 'gaze') {
+          b.gazeX = lastPlayer.valid ? lastPlayer.x : b.x;
+          b.gazeZ = lastPlayer.valid ? lastPlayer.z : b.z;
+          b.gazePopped = false;
+        } else if (nextAttack === 'dash') {
+          b.dashTargetX = lastPlayer.valid ? lastPlayer.x : b.x;
+          b.dashTargetZ = lastPlayer.valid ? lastPlayer.z : b.z + 12;
+          b.dashLocked = false;
+          b.dashHitPlayer = false;
+        }
+        emitBossState();
+      }
+    } else if (b.phase === 'slam') {
+      if (b.t < 1.2) {
+        extraY = Math.sin((b.t / 1.2) * Math.PI * 0.5) * 3.4;
+        const rgY = safeGroundY(terrain, b.x, b.z);
+        eggheadBossVisual.reticleGroup.visible = true;
+        eggheadBossVisual.reticleGroup.position.set(b.x, rgY + 0.1, b.z);
+        eggheadBossVisual.reticleGroup.scale.set(3.8, 1, 3.8);
+        eggheadBossVisual.reticleDiscMat.opacity = 0.18 + Math.sin(b.t * 14) * 0.08;
+        eggheadBossVisual.shockwaveRing.visible = false;
+      } else {
+        if (!b.slamWaveActive) {
+          b.slamWaveActive = true;
+          b.slamRadius = 1.8;
+          eggheadBossVisual.reticleGroup.visible = false;
+          eggheadBossVisual.shockwaveRing.visible = true;
+          spawnBossOrbs(3, 3, 10, 16);
+        }
+        const waveT = b.t - 1.2;
+        b.slamRadius = 1.8 + waveT * 16.5;
+        const ringG = safeGroundY(terrain, b.x, b.z);
+        eggheadBossVisual.shockwaveRing.position.set(b.x, ringG + 0.24, b.z);
+        eggheadBossVisual.shockwaveRing.scale.set(b.slamRadius, b.slamRadius, 1.3);
+        eggheadBossVisual.shockwaveMat.opacity = Math.max(0.2, 0.92 - (waveT / 1.6) * 0.55);
+
+        if (lastPlayer.valid) {
+          const dx = lastPlayer.x - b.x;
+          const dz = lastPlayer.z - b.z;
+          const playerDist = Math.hypot(dx, dz);
+          if (Math.abs(playerDist - b.slamRadius) < 1.25) {
+            const footClear = lastPlayer.y - safeGroundY(terrain, lastPlayer.x, lastPlayer.z);
+            if (footClear >= 0.72) {
+              if (!b.slamDodgedPlayer && !b.slamHitPlayer) {
+                b.slamDodgedPlayer = true;
+                bus.emit('stunt:trick', {
+                  title: '👁️ SHOCKWAVE BUNNY-HOP!',
+                  subtitle: 'Leapt over Egghead Exam Ring!',
+                  points: 300,
+                  tone: 'cyan',
+                  fromBoss: true,
+                });
+              }
+            } else if (!b.slamHitPlayer && !b.slamDodgedPlayer) {
+              b.slamHitPlayer = true;
+              const len = playerDist || 1;
+              bus.emit('player:knockback', {
+                dirX: dx / len,
+                dirZ: dz / len,
+                force: 18,
+                lift: 7.5,
+                duration: 0.75,
+                message: 'Pop Quiz Shockwave! Bunny-hop (Space) over the golden ring! 📚💥',
+              });
+            }
+          }
+        }
+
+        if (waveT >= 1.6) {
+          eggheadBossVisual.shockwaveRing.visible = false;
+          b.phase = 'dizzy';
+          b.t = 0;
+          b.dizzyDur = 3.2;
+          emitBossState();
+        }
+      }
+    } else if (b.phase === 'gaze') {
+      if (b.t < 2.4 && lastPlayer.valid) {
+        const trackAlpha = Math.min(1, dt * 3.8);
+        b.gazeX = THREE.MathUtils.lerp(b.gazeX, lastPlayer.x, trackAlpha);
+        b.gazeZ = THREE.MathUtils.lerp(b.gazeZ, lastPlayer.z, trackAlpha);
+      }
+      b.yaw = lerpAngle(b.yaw, Math.atan2(b.gazeX - b.x, b.gazeZ - b.z), Math.min(1, dt * 7));
+      const rgY = safeGroundY(terrain, b.gazeX, b.gazeZ);
+      eggheadBossVisual.reticleGroup.visible = true;
+      eggheadBossVisual.reticleGroup.position.set(b.gazeX, rgY + 0.1, b.gazeZ);
+      eggheadBossVisual.reticleGroup.scale.set(4.4, 1, 4.4);
+      const locked = b.t >= 2.4;
+      eggheadBossVisual.reticleDiscMat.opacity = locked ? 0.45 + Math.sin(b.t * 28) * 0.14 : 0.24;
+      eggheadBossVisual.reticleRimMat.opacity = locked ? 1.0 : 0.75;
+
+      if (b.t >= 2.9 && !b.gazePopped) {
+        b.gazePopped = true;
+        eggheadBossVisual.reticleGroup.visible = false;
+        if (lastPlayer.valid) {
+          const dx = lastPlayer.x - b.gazeX;
+          const dz = lastPlayer.z - b.gazeZ;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 4.4) {
+            const len = dist || 1;
+            bus.emit('player:knockback', {
+              dirX: dx / len,
+              dirZ: dz / len,
+              force: 16,
+              lift: 7.0,
+              duration: 0.7,
+              message: 'Gaze of Mrak blasted you! Dodge out of the locked crimson reticle! 👁️💥',
+            });
+          }
+        }
+        spawnBossOrbs(2, 4, 10, 17);
+        b.phase = 'hover';
+        b.t = 0;
+        emitBossState();
+      }
+    } else if (b.phase === 'dash') {
+      if (b.t < 1.0) {
+        if (!b.dashLocked && b.t >= 0.45 && lastPlayer.valid) {
+          b.dashTargetX = lastPlayer.x;
+          b.dashTargetZ = lastPlayer.z;
+          b.dashLocked = true;
+        } else if (!b.dashLocked && lastPlayer.valid) {
+          b.dashTargetX = lastPlayer.x;
+          b.dashTargetZ = lastPlayer.z;
+        }
+        const dx = b.dashTargetX - b.x;
+        const dz = b.dashTargetZ - b.z;
+        const len = Math.hypot(dx, dz) || 1;
+        b.dashDirX = dx / len;
+        b.dashDirZ = dz / len;
+        b.yaw = lerpAngle(b.yaw, Math.atan2(b.dashDirX, b.dashDirZ), Math.min(1, dt * 10));
+        tiltX = -0.16;
+
+        const rx = b.x + b.dashDirX * Math.min(len, 22 * 1.1);
+        const rz = b.z + b.dashDirZ * Math.min(len, 22 * 1.1);
+        const rgY = safeGroundY(terrain, rx, rz);
+        eggheadBossVisual.reticleGroup.visible = true;
+        eggheadBossVisual.reticleGroup.position.set(rx, rgY + 0.1, rz);
+        eggheadBossVisual.reticleGroup.scale.set(5.2, 1, 5.2);
+        eggheadBossVisual.reticleDiscMat.opacity = 0.25 + Math.sin(b.t * 18) * 0.1;
+      } else if (b.t < 2.3) {
+        eggheadBossVisual.reticleGroup.visible = false;
+        const nextX = b.x + b.dashDirX * 22 * dt;
+        const nextZ = b.z + b.dashDirZ * 22 * dt;
+        // Keep rush bounded near the open arena plaza
+        if (Math.hypot(nextX - b.arenaX, nextZ - b.arenaZ) <= 28) {
+          b.x = nextX;
+          b.z = nextZ;
+        }
+        tiltX = 0.24;
+        if (lastPlayer.valid && !b.dashHitPlayer) {
+          const dx = lastPlayer.x - b.x;
+          const dz = lastPlayer.z - b.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 5.2) {
+            b.dashHitPlayer = true;
+            const len = dist || 1;
+            bus.emit('player:knockback', {
+              dirX: dx / len || b.dashDirX,
+              dirZ: dz / len || b.dashDirZ,
+              force: 22,
+              lift: 8.5,
+              duration: 0.85,
+              message: 'Ceramic Colossus Charge! Side-step the Egghead rush! 🥚💥',
+            });
+          }
+        }
+      } else {
+        spawnBossOrbs(3, 4, 10, 17);
+        b.phase = 'dizzy';
+        b.t = 0;
+        b.dizzyDur = 3.0;
+        emitBossState();
+      }
+    } else if (b.phase === 'dizzy') {
+      tiltX = Math.sin(animT * 7.5) * 0.18;
+      tiltZ = Math.cos(animT * 6.5) * 0.22;
+      if (b.t >= b.dizzyDur) {
+        b.phase = 'hover';
+        b.t = 0;
+        emitBossState();
+      }
+    } else if (b.phase === 'defeat') {
+      const p = Math.min(1, b.t / 2.0);
+      b.yaw += dt * 12;
+      extraY = p * 8.0;
+      bossScale = Math.max(0.02, 1 - p * 0.96);
+      if (b.t >= 2.0) {
+        const gY = safeGroundY(terrain, b.x, b.z);
+        spawnConfetti(b.x, gY + 5, b.z, 120);
+        bus.emit('egghead:defeated', {
+          x: b.x,
+          z: b.z,
+          rewardCash: 2500,
+          rewardSpins: 5,
+          rewardXp: 1200,
+        });
+        finishBossEncounter(true);
+        return;
+      }
+    }
+
+    // Animate halos, tomes, eye glow, and transform
+    const dizzyMult = b.phase === 'dizzy' ? 0.35 : 1.0;
+    eggheadBossVisual.haloOuter.rotation.z += dt * 1.4 * dizzyMult;
+    eggheadBossVisual.haloInner.rotation.z -= dt * 2.1 * dizzyMult;
+
+    for (const tome of eggheadBossVisual.tomes) {
+      const ang = animT * (b.phase === 'dizzy' ? 0.7 : 1.85) + tome.offset;
+      tome.mesh.position.set(
+        Math.cos(ang) * 4.9,
+        6.2 + Math.sin(animT * 2.4 + tome.offset) * 0.9,
+        Math.sin(ang) * 4.9,
+      );
+      tome.mesh.rotation.y = -ang;
+      tome.mesh.rotation.x = Math.sin(animT * 2 + tome.offset) * 0.25;
+    }
+
+    const flashBoost = b.hitFlash > 0 ? 3.0 : 0;
+    eggheadBossVisual.crimsonEyeMat.emissiveIntensity =
+      (b.phase === 'dizzy' ? 0.8 : 2.6 + Math.sin(animT * 8) * 0.5) + flashBoost;
+    eggheadBossVisual.goldPupilMat.emissiveIntensity =
+      (b.phase === 'dizzy' ? 1.0 : 2.9) + flashBoost;
+    eggheadBossVisual.glow.intensity = b.phase === 'dizzy' ? 18 : 42 + Math.sin(animT * 6) * 10;
+
+    const gY = safeGroundY(terrain, b.x, b.z);
+    eggheadBossVisual.group.position.set(b.x, gY - sink + extraY, b.z);
+    eggheadBossVisual.group.rotation.set(tiltX, b.yaw, tiltZ);
+    eggheadBossVisual.group.scale.set(bossScale, bossScale, bossScale);
+  }
 
   if (bus && typeof bus.on === 'function') {
     unsubs.push(bus.on('cops:update', (detail) => {
       syncCops(detail?.cops);
+    }));
+    unsubs.push(bus.on('heat:change', (detail) => {
+      if (Number.isFinite(detail?.stars)) {
+        currentHeatStars = detail.stars;
+        if (currentHeatStars < 4) clearRoadblocks();
+      }
+    }));
+    unsubs.push(bus.on('heist:state', (detail) => {
+      isPlayerBusted = detail?.phase === 'BUSTED';
+      if (isPlayerBusted) clearRoadblocks();
     }));
     unsubs.push(bus.on('net:peers', (detail) => {
       syncPeers(detail?.peers ?? detail);
     }));
     unsubs.push(bus.on('player:move', (detail) => {
       if (detail && Number.isFinite(detail.x) && Number.isFinite(detail.z)) {
+        if (lastPlayer.valid) {
+          const dvx = detail.x - lastPlayer.x;
+          const dvz = detail.z - lastPlayer.z;
+          if (Math.hypot(dvx, dvz) > 0.05) {
+            playerVelX = dvx * 30;
+            playerVelZ = dvz * 30;
+          }
+        }
         lastPlayer.x = detail.x;
         lastPlayer.y = Number.isFinite(detail.y) ? detail.y : safeGroundY(terrain, detail.x, detail.z);
         lastPlayer.z = detail.z;
@@ -809,6 +1876,57 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       summonEnforcer(px, pz);
     }));
     unsubs.push(bus.on('jackpot:remoteWon', onJackpotCelebration));
+    unsubs.push(bus.on('egghead:awaken', (detail) => {
+      const ax = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
+      const az = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
+      summonEggheadBoss(ax, az);
+    }));
+    unsubs.push(bus.on('stunt:trick', (detail) => {
+      if (detail?.fromBoss) return;
+      if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
+      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 40) return;
+      const pts = Number(detail?.points) || 0;
+      if (pts < 80) return;
+      const dmg = Math.round(Math.min(34, Math.max(12, pts / 18)) * (eggheadBoss.phase === 'dizzy' ? 2 : 1));
+      damageBoss(dmg, 'trick');
+    }));
+    unsubs.push(bus.on('player:bell', (detail) => {
+      if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
+      if (eggheadBoss.bellCooldown > 0) return;
+      const px = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
+      const pz = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
+      if ((!Number.isFinite(detail?.x) && !lastPlayer.valid) || Math.hypot(px - eggheadBoss.x, pz - eggheadBoss.z) > 17) {
+        return;
+      }
+      eggheadBoss.bellCooldown = 1.4;
+      damageBoss(10, 'bell');
+    }));
+    unsubs.push(bus.on('input:spray', () => {
+      if (currentHeatStars >= 4 && lastPlayer.valid) {
+        for (const rb of roadblocks) {
+          if (rb.active && Math.hypot(rb.x - lastPlayer.x, rb.z - lastPlayer.z) <= 12) {
+            rb.stunTimer = 5.0;
+          }
+        }
+      }
+      if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
+      if (eggheadBoss.sprayCooldown > 0) return;
+      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 15) return;
+      eggheadBoss.sprayCooldown = 3.0;
+      damageBoss(18, 'spray');
+      if (eggheadBoss.active && eggheadBoss.phase !== 'defeat') {
+        eggheadBoss.phase = 'dizzy';
+        eggheadBoss.t = 0;
+        eggheadBoss.dizzyDur = 2.6;
+        eggheadBossVisual.shockwaveRing.visible = false;
+        eggheadBossVisual.reticleGroup.visible = false;
+        emitBossState({ lastHitReason: 'spray' });
+        bus.emit('toast', {
+          text: '🌶️ Ghost-Pepper Spray stunned the Egghead! 2× Trick Damage!',
+          tone: 'good',
+        });
+      }
+    }));
   }
 
   // =========================================================================
@@ -821,8 +1939,13 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     animT += safeDt;
     const posLerp = Math.min(1, safeDt * 12);
     const yawLerp = Math.min(1, safeDt * 10);
+    if (spotlightEmitCooldown > 0) spotlightEmitCooldown = Math.max(0, spotlightEmitCooldown - safeDt);
 
-    // 1. Update Cops
+    const playerHidden = lastPlayer.valid && HIDE_ZONES.some((h) => Math.hypot(lastPlayer.x - h.x, lastPlayer.z - h.z) <= h.radius);
+    let anySpotlightLocked = false;
+    let lockedSource = '';
+
+    // 1. Update Cops & 4★–5★ Spotlight Beams
     for (const entry of activeCops.values()) {
       entry.x = THREE.MathUtils.lerp(entry.x, entry.targetX, posLerp);
       entry.z = THREE.MathUtils.lerp(entry.z, entry.targetZ, posLerp);
@@ -835,9 +1958,50 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       entry.visual.container.position.set(entry.x, y, entry.z);
       entry.visual.container.rotation.y = entry.yaw;
 
-      // Keep chopper spotlight disc flush on ground even over uneven terrain
-      if (isChopper && entry.visual.spotlightDisc) {
-        entry.visual.spotlightDisc.position.y = -(y - gY) + 0.12;
+      let unitLocked = false;
+      if (isChopper && entry.visual.spotlightDisc && entry.visual.spotlightCone) {
+        const lx = Math.sin(animT * 2.1) * 3.6;
+        const lz = -1.6 + Math.cos(animT * 1.7) * 3.6;
+        const dropY = y - gY;
+        entry.visual.spotlightDisc.position.set(lx, -dropY + 0.12, lz);
+        entry.visual.spotlightCone.rotation.z = Math.atan2(lx, dropY - 0.8);
+        entry.visual.spotlightCone.rotation.x = Math.atan2(-(lz + 1.6), dropY - 0.8);
+
+        if (currentHeatStars >= 4 && !isPlayerBusted && lastPlayer.valid && !playerHidden) {
+          const sinY = Math.sin(entry.yaw);
+          const cosY = Math.cos(entry.yaw);
+          const spotWorldX = entry.x + lx * cosY + lz * sinY;
+          const spotWorldZ = entry.z - lx * sinY + lz * cosY;
+          if (Math.hypot(lastPlayer.x - spotWorldX, lastPlayer.z - spotWorldZ) <= 5.8) {
+            unitLocked = true;
+            anySpotlightLocked = true;
+            lockedSource = 'CHOPPER';
+          }
+        }
+      } else if (entry.visual.type === 'PD_CRUISER' && entry.visual.spotlightPivot) {
+        const showBeam = currentHeatStars >= 4 && !entry.stunned && !isPlayerBusted;
+        entry.visual.spotlightPivot.visible = showBeam;
+        if (showBeam) {
+          const sweep = Math.sin(animT * 2.4 + (entry.visual.spotlightSweepOffset || 0)) * 0.28;
+          entry.visual.spotlightPivot.rotation.y = sweep;
+          if (lastPlayer.valid && !playerHidden) {
+            const beamYaw = entry.yaw + sweep;
+            const spotWorldX = entry.x - Math.sin(beamYaw) * 12.0;
+            const spotWorldZ = entry.z - Math.cos(beamYaw) * 12.0;
+            if (Math.hypot(lastPlayer.x - spotWorldX, lastPlayer.z - spotWorldZ) <= 4.0) {
+              unitLocked = true;
+              anySpotlightLocked = true;
+              if (!lockedSource) lockedSource = 'PD_CRUISER';
+            }
+          }
+        }
+      }
+
+      if (entry.visual.spotlightConeMat && entry.visual.spotlightDiscMat) {
+        entry.visual.spotlightConeMat.color.copy(unitLocked ? colSpotAlert : colSpotNormalCone);
+        entry.visual.spotlightConeMat.opacity = unitLocked ? 0.24 : 0.14;
+        entry.visual.spotlightDiscMat.color.copy(unitLocked ? colSpotAlert : colSpotNormalDisc);
+        entry.visual.spotlightDiscMat.opacity = unitLocked ? 0.52 : 0.34;
       }
 
       // Flashing police beacons & lightbars
@@ -868,7 +2032,18 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       }
     }
 
+    if (anySpotlightLocked && spotlightEmitCooldown <= 0 && bus && typeof bus.emit === 'function') {
+      spotlightEmitCooldown = 0.5;
+      bus.emit('pursuit:spotlight', {
+        source: lockedSource || 'PD_CRUISER',
+        x: lastPlayer.x,
+        z: lastPlayer.z,
+      });
+    }
+
+    updateRoadblocks(safeDt);
     updateEnforcer(safeDt);
+    updateEggheadBoss(safeDt);
 
     // 2. Update Multiplayer Peers
     for (const entry of activePeers.values()) {

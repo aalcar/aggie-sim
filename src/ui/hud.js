@@ -103,9 +103,12 @@ const KNOWN_ADMIN_COMMANDS = new Set([
   'god', 'godmode',
   'nitro', 'caffeine', 'coffee', 'methane', 'cowboost',
   'cow', 'cows', 'spawncow', 'herd', 'stampede', 'tipcow', 'tipcows', 'goldencow', 'moo', 'dairy', 'milk',
+  'egghead', 'boss',
+  'quality', 'perf', 'gfx',
 ]);
 
 const ADMIN_HELP_ITEMS = Object.freeze([
+  Object.freeze({ syntax: '/quality [low|med|high]', sample: '/quality low', desc: 'Switch Graphics Quality (Low, Balanced, High) for FPS boost' }),
   Object.freeze({ syntax: '/hitboxes', sample: '/hitboxes', desc: 'Toggle 3D building & landmark wireframe colliders' }),
   Object.freeze({ syntax: '/unlockall', sample: '/unlockall', desc: '+$50k, 50 spins, all bikes/tools/lore & Lv.7 Kingpin' }),
   Object.freeze({ syntax: '/cash [amt|set N]', sample: '/cash 25000', desc: 'Add AggieBucks (or /cash set 100000)' }),
@@ -120,6 +123,7 @@ const ADMIN_HELP_ITEMS = Object.freeze([
   Object.freeze({ syntax: '/jackpot <amt>', sample: '/jackpot 100000', desc: 'Set Tercero Cow progressive jackpot & /cooldowns' }),
   Object.freeze({ syntax: '/nitro | /methane', sample: '/methane', desc: 'Trigger Turbo Nitro, /caffeine, or Tercero Cow /methane flame boost' }),
   Object.freeze({ syntax: '/tp cows | /moo', sample: '/tp cows', desc: 'Warp to Tercero Dairy Cows, /moo herd chorus, or /cows' }),
+  Object.freeze({ syntax: '/egghead | /boss', sample: '/egghead', desc: 'Summon secret 2:00 AM Egghead Colossus boss (/tp egghead)' }),
   Object.freeze({ syntax: '/time <preset>', sample: '/time 2am', desc: 'day, golden, dusk, 2am, 14:30, or sync' }),
 ]);
 
@@ -196,12 +200,22 @@ export function createHud({
 } = {}) {
   const mount = document.getElementById('ui-root') || document.body;
 
+  const savedQuality = (() => {
+    try {
+      const q = typeof localStorage !== 'undefined' ? localStorage.getItem('aggie_quality_tier') : null;
+      return q === 'low' || q === 'high' ? q : 'medium';
+    } catch {
+      return 'medium';
+    }
+  })();
+
   const state = {
     aggieBucks: 0,
     freeSpins: 0,
     unbankedLoot: 0,
     isBiking: false,
     hasCargoEbike: false,
+    qualityTier: /** @type {'low' | 'medium' | 'high'} */ (savedQuality),
     busNitroSeconds: 0,
     worldNitroSeconds: 0,
     busMethaneSeconds: 0,
@@ -251,7 +265,8 @@ export function createHud({
       </div>
       <div class="splash-controls">
         <span class="splash-badge"><kbd>WASD</kbd> Move</span>
-        <span class="splash-badge"><kbd>Space</kbd> Jump</span>
+        <span class="splash-badge"><kbd>Space</kbd> Hop</span>
+        <span class="splash-badge"><kbd>F/C/V/X</kbd> Tricks &amp; Manual</span>
         <span class="splash-badge"><kbd>Shift</kbd> Drift</span>
         <span class="splash-badge"><kbd>B</kbd> Bike</span>
         <span class="splash-badge"><kbd>E</kbd> Interact / Tip Cow</span>
@@ -335,6 +350,9 @@ export function createHud({
         <button type="button" class="hud-2am-btn" id="hud-2am-btn" title="Jump straight to 2:00 AM G Street heist window">
           2 AM (T)
         </button>
+        <button type="button" class="hud-quality-btn" id="hud-quality-btn" title="Cycle Graphics Quality (Low / Balanced / High)">
+          ⚡ Balanced
+        </button>
         <button type="button" class="hud-admin-btn" id="hud-admin-btn" title="Open Admin & Dev Console (/ or \`)">
           &gt;_ Admin (/)
         </button>
@@ -360,9 +378,11 @@ export function createHud({
           <button type="button" class="hud-cmd-pill" data-cmd-hour="1.92">🌙 2 AM</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--sync" data-cmd-sync="1">🌐 Sync</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/tp cows">🐄 Cows</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/egghead">👁️ 2AM Boss</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/methane">🐄🔥 Methane</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/moo">🔊 Moo!</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/hitboxes">📦 Hitboxes</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/quality">⚡ Quality</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/cash 10000">💰 +$10k</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/unlockall">👑 Unlock All</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/clearheat">⭐ 0★ Clear</button>
@@ -416,6 +436,18 @@ export function createHud({
       <div class="hud-carry-banner hidden" id="hud-carry-banner">
         <span id="hud-carry-text">Hauling Register • Crack at Arboretum Fence</span>
       </div>
+
+      <div class="hud-boss-bar hidden" id="hud-boss-bar" aria-live="polite">
+        <div class="hud-boss-head">
+          <span class="hud-boss-name" id="hud-boss-name">👁️ ARNESON'S MIDNIGHT EGGHEAD</span>
+          <span class="hud-boss-state hidden" id="hud-boss-state">⚡ DIZZY — 2× TRICK DMG!</span>
+          <span class="hud-boss-hp-text" id="hud-boss-hp-text">100 / 100 HP</span>
+        </div>
+        <div class="hud-boss-track">
+          <div class="hud-boss-fill" id="hud-boss-fill" style="width:100%"></div>
+        </div>
+        <div class="hud-boss-sub" id="hud-boss-sub">Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q)</div>
+      </div>
     </div>
 
     <div class="hud-top-right">
@@ -432,6 +464,18 @@ export function createHud({
     <div class="hud-achievement-wrap" id="hud-achievement-wrap"></div>
 
     <div class="hud-stunt-feed" id="hud-stunt-feed"></div>
+
+    <div class="hud-combo-meter hidden" id="hud-combo-meter" aria-live="polite">
+      <div class="hud-combo-top">
+        <span class="hud-combo-mult" id="hud-combo-mult">×1</span>
+        <span class="hud-combo-score" id="hud-combo-score">0 PTS</span>
+        <span class="hud-combo-grade hidden" id="hud-combo-grade">PERFECT!</span>
+      </div>
+      <div class="hud-combo-chain" id="hud-combo-chain">FREESTYLE LINE</div>
+      <div class="hud-combo-track">
+        <div class="hud-combo-fill" id="hud-combo-fill" style="width:100%"></div>
+      </div>
+    </div>
 
     <div class="hud-offer-wrap is-hidden" id="hud-offer-wrap">
       <button type="button" class="glass-btn glass-btn--gold hud-offer-cta" id="hud-offer-cta">
@@ -544,6 +588,7 @@ export function createHud({
   const clockTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-clock-time'));
   const robberyBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-robbery-badge'));
   const jump2amBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-2am-btn'));
+  const qualityBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-quality-btn'));
   const adminBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-admin-btn'));
   const cmdBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar'));
   const cmdFormEl = /** @type {HTMLFormElement} */ (hudEl.querySelector('#hud-cmdbar-form'));
@@ -588,6 +633,18 @@ export function createHud({
   const objectiveTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-text'));
   const objectiveClearBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-clear'));
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
+  const comboMeterEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-meter'));
+  const comboMultEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-mult'));
+  const comboScoreEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-score'));
+  const comboGradeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-grade'));
+  const comboChainEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-chain'));
+  const comboFillEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-fill'));
+  const bossBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-bar'));
+  const bossNameEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-name'));
+  const bossStateEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-state'));
+  const bossHpTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-hp-text'));
+  const bossFillEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-fill'));
+  const bossSubEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-boss-sub'));
   const speedoEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo'));
   const speedoMphEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo-mph'));
   const cowBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cow-badge'));
@@ -610,6 +667,7 @@ export function createHud({
   /** @type {number | null} */
   let mooBtnTimer = null;
   let lastRenderedMph = -1;
+  let lastIsBoost = false;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
   let lastDriftTier = -1;
@@ -711,6 +769,12 @@ export function createHud({
     const on = Boolean(state.lightsOn);
     btnLights.classList.toggle('is-lights-on', on);
     btnLights.title = on ? 'Bike Headlights ON (L)' : 'Toggle Bike Headlights (L)';
+  }
+
+  function renderQualityBtn() {
+    const t = state.qualityTier;
+    qualityBtn.dataset.tier = t;
+    qualityBtn.textContent = t === 'low' ? '⚡ Low' : t === 'high' ? '⚡ High' : '⚡ Balanced';
   }
 
   /** @type {string[]} */
@@ -837,7 +901,11 @@ export function createHud({
 
     const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
     const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
-    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0 || methaneSecs > 0);
+    const isBoost = speed >= 30 || nitroSecs > 0 || methaneSecs > 0;
+    if (isBoost !== lastIsBoost) {
+      lastIsBoost = isBoost;
+      speedoEl.classList.toggle('is-boost', isBoost);
+    }
 
     // Radial arcade speed lines: 0 below 30 m/s, scales smoothly up to 0.55 at 48+ m/s
     const op = speed <= 30 ? 0 : Math.min(0.55, ((speed - 30) / 18) * 0.55);
@@ -876,19 +944,19 @@ export function createHud({
 
     // Token streak badge
     const tokens = Math.max(0, Math.round(Number(state.tokensCollected) || 0));
+    const tokensIncreased = lastRenderedTokens >= 0 && tokens > lastRenderedTokens;
     if (tokens !== lastRenderedTokens) {
-      const increased = lastRenderedTokens >= 0 && tokens > lastRenderedTokens;
       lastRenderedTokens = tokens;
       tokenCountEl.textContent = `x${tokens}`;
       tokenBadgeEl.classList.toggle('has-tokens', tokens > 0);
-      if (popToken || increased) {
-        tokenBadgeEl.classList.add('pop');
-        if (tokenPopTimer) window.clearTimeout(tokenPopTimer);
-        tokenPopTimer = trackTimer(window.setTimeout(() => {
-          activeTimers.delete(tokenPopTimer);
-          tokenBadgeEl.classList.remove('pop');
-        }, 260));
-      }
+    }
+    if (popToken || tokensIncreased) {
+      tokenBadgeEl.classList.add('pop');
+      if (tokenPopTimer) window.clearTimeout(tokenPopTimer);
+      tokenPopTimer = trackTimer(window.setTimeout(() => {
+        activeTimers.delete(tokenPopTimer);
+        tokenBadgeEl.classList.remove('pop');
+      }, 260));
     }
   }
 
@@ -1083,6 +1151,15 @@ export function createHud({
     onJumpTo2AM?.();
   };
 
+  const onQualityClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    const next = state.qualityTier === 'medium' ? 'low' : state.qualityTier === 'low' ? 'high' : 'medium';
+    state.qualityTier = next;
+    renderQualityBtn();
+    bus.emit('perf:quality', { tier: next, notify: true });
+  };
+
   const onPhoneClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
@@ -1275,6 +1352,7 @@ export function createHud({
 
   playBtn.addEventListener('click', onPlayClick);
   jump2amBtn.addEventListener('click', on2amClick);
+  qualityBtn.addEventListener('click', onQualityClick);
   btnPhone.addEventListener('click', onPhoneClick);
   btnBike.addEventListener('click', onBikeClick);
   btnMap.addEventListener('click', onMapClick);
@@ -1556,6 +1634,70 @@ export function createHud({
       });
     }),
 
+    bus.on('stunt:combo', (d) => {
+      if (!d || !d.active) {
+        comboMeterEl.classList.add('hidden');
+        return;
+      }
+      comboMeterEl.classList.remove('hidden', 'is-bailed', 'is-banked');
+      const mult = Math.max(1, Math.round(Number(d.multiplier) || 1));
+      const total = Math.max(0, Math.round(Number(d.totalScore) || 0));
+      const rawRatio = Number(d.timerRatio);
+      const ratio = Math.max(0, Math.min(1, Number.isFinite(rawRatio) ? rawRatio : 1));
+      comboMultEl.textContent = `×${mult}`;
+      comboScoreEl.textContent = `${total.toLocaleString()} PTS`;
+      comboChainEl.textContent = String(d.chainText || 'FREESTYLE LINE');
+      comboFillEl.style.width = `${Math.round(ratio * 100)}%`;
+      const grade = String(d.grade || '').toUpperCase();
+      if (grade === 'PERFECT' || grade === 'SKETCHY') {
+        comboGradeEl.textContent = grade === 'PERFECT' ? '✨ PERFECT!' : '⚠ SKETCHY';
+        comboGradeEl.className = `hud-combo-grade hud-combo-grade--${grade.toLowerCase()}`;
+      } else {
+        comboGradeEl.className = 'hud-combo-grade hidden';
+      }
+    }),
+
+    bus.on('stunt:bank', (d) => {
+      comboMeterEl.classList.add('hidden');
+      if (!d || d.bailed) {
+        pushStuntCallout({
+          title: '💥 COMBO BAILED!',
+          subtitle: 'Stick the landing next time!',
+          tone: 'orange',
+        });
+        return;
+      }
+      const total = Math.max(0, Math.round(Number(d.totalPoints) || 0));
+      const mult = Math.max(1, Math.round(Number(d.multiplier) || 1));
+      const cash = Math.max(0, Math.round(Number(d.cashReward) || 0));
+      if (mult >= 2 || total >= 400) {
+        pushStuntCallout({
+          title: `🔥 ×${mult} COMBO BANKED! • ${total.toLocaleString()} PTS`,
+          subtitle: cash > 0 ? `+$${cash} Freestyle Cash${d.bestTrick ? ` • Best: ${d.bestTrick}` : ''}` : (d.bestTrick || 'Clean Line!'),
+          tone: 'gold',
+        });
+      }
+    }),
+
+    bus.on('egghead:bossState', (d) => {
+      if (!d || !d.active) {
+        bossBarEl.classList.add('hidden');
+        return;
+      }
+      const hp = Math.max(0, Math.round(Number(d.hp) || 0));
+      const maxHp = Math.max(1, Math.round(Number(d.maxHp) || 100));
+      const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+      bossNameEl.textContent = `👁️ ${String(d.name || "ARNESON'S MIDNIGHT EGGHEAD")}`;
+      bossHpTextEl.textContent = `${hp} / ${maxHp} HP`;
+      bossFillEl.style.width = `${pct.toFixed(1)}%`;
+      bossStateEl.classList.toggle('hidden', !d.dizzy);
+      bossBarEl.classList.toggle('is-dizzy', Boolean(d.dizzy));
+      bossSubEl.textContent = d.dizzy
+        ? '⚡ EGGHEAD STUNNED! Land Any Trick Now for 2× Damage!'
+        : 'Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q) • Jump Rings (Space)';
+      bossBarEl.classList.remove('hidden');
+    }),
+
     bus.on('toy:pileup', (d) => {
       const count = Math.max(1, Math.round(Number(d?.count) || 1));
       pushStuntCallout({
@@ -1655,6 +1797,12 @@ export function createHud({
         : `${d.emoji} ${who}`;
       pushToast(label, 'info');
     }),
+    bus.on('perf:qualityState', (d) => {
+      if (d?.tier === 'low' || d?.tier === 'medium' || d?.tier === 'high') {
+        state.qualityTier = d.tier;
+        renderQualityBtn();
+      }
+    }),
   ];
 
   renderWallet();
@@ -1663,6 +1811,7 @@ export function createHud({
   renderMuteBtn();
   renderRadioBtn();
   renderLightsBtn();
+  renderQualityBtn();
   renderCowBadge();
   renderSpeedo();
   renderObjective();
@@ -1738,6 +1887,7 @@ export function createHud({
       activeTimers.clear();
       playBtn.removeEventListener('click', onPlayClick);
       jump2amBtn.removeEventListener('click', on2amClick);
+      qualityBtn.removeEventListener('click', onQualityClick);
       btnPhone.removeEventListener('click', onPhoneClick);
       btnBike.removeEventListener('click', onBikeClick);
       btnMap.removeEventListener('click', onMapClick);

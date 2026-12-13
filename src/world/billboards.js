@@ -35,7 +35,9 @@ const BILLBOARD_LAYOUTS = {
     rotY: Math.PI * 0.22, // Faces approaching campus traffic from MU / Shields / Silo Circle
     mount: 'twin_truss',
     doubleSidedFace: true,
-    legHeight: 6.5,
+    legHeight: 3.64,
+    offsetX: 12.0,
+    offsetZ: -14.0,
   },
   billboard_g_street_arch: {
     rotY: 0, // Spans over G Street facing approaching South/North traffic
@@ -50,6 +52,8 @@ const BILLBOARD_LAYOUTS = {
     mount: 'wall',
     doubleSidedFace: true,
     legHeight: 0,
+    offsetY: 1.55,
+    offsetZ: 6.2,
   },
 };
 
@@ -192,6 +196,7 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
   }
 
   for (const spec of AD_PLACEMENTS.IN_WORLD_BILLBOARDS) {
+    if (spec.id === 'billboard_silo_circle' || spec.id === 'billboard_silo_casino_wall') continue;
     const [bw, bh] = spec.size;
     const layout = BILLBOARD_LAYOUTS[spec.id] || {
       rotY: 0,
@@ -354,8 +359,8 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
         id: `BILLBOARD:${id}`,
         kind: 'BILLBOARD',
         billboardId: id,
-        x: entry.spec.worldPos.x,
-        z: entry.spec.worldPos.z,
+        x: entry.group.position.x,
+        z: entry.group.position.z,
         radius: 9.5,
         label: 'Press E: Sponsor This Davis Billboard',
       });

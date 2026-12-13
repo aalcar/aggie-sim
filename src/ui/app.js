@@ -73,7 +73,8 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   minimap = createMinimap({
     bus: DavisBus,
     getRoadSegments: () => world.chunks.getRoadSegments(),
-    landmarks: world.landmarks.colliders,
+    landmarks: [...(world.landmarks.colliders || []), ...(world.buildings?.colliders || [])],
+    mergedChunks: world.chunks.getMergedData?.() ?? null,
     getClockT: resolveClockT,
     getLiveCows: () => {
       const wAny = /** @type {any} */ (world);
@@ -127,22 +128,32 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   }
   window.addEventListener('keydown', onKeyDown);
 
+  /** @type {NonNullable<Parameters<typeof hud.updateMode>[0]>} */
+  const hudModePayload = {
+    isBiking: false,
+    hasCargoEbike: false,
+    nitroSeconds: 0,
+    methaneSeconds: 0,
+    caffeineSeconds: 0,
+    speed: 0,
+    driftCharge: 0,
+    driftTier: 0,
+    tokensCollected: 0,
+  };
+
   const removeFrameListener = world.addFrameListener((dt, p) => {
     fallbackClockT += dt;
     const st = p || world.player.getState();
-    const nitroSeconds = st.nitroSecondsLeft || 0;
-    const methaneSeconds = st.methaneSecondsLeft || 0;
-    hud.updateMode({
-      isBiking: st.isBiking,
-      hasCargoEbike: st.hasCargoEbike || st.nitroActive,
-      nitroSeconds,
-      methaneSeconds,
-      caffeineSeconds: st.caffeineSecondsLeft || 0,
-      speed: st.speed,
-      driftCharge: st.driftCharge,
-      driftTier: st.driftTier,
-      tokensCollected: st.tokensCollected,
-    });
+    hudModePayload.isBiking = st.isBiking;
+    hudModePayload.hasCargoEbike = st.hasCargoEbike || st.nitroActive;
+    hudModePayload.nitroSeconds = st.nitroSecondsLeft || 0;
+    hudModePayload.methaneSeconds = st.methaneSecondsLeft || 0;
+    hudModePayload.caffeineSeconds = st.caffeineSecondsLeft || 0;
+    hudModePayload.speed = st.speed;
+    hudModePayload.driftCharge = st.driftCharge;
+    hudModePayload.driftTier = st.driftTier;
+    hudModePayload.tokensCollected = st.tokensCollected;
+    hud.updateMode(hudModePayload);
     minimap.update();
   });
 

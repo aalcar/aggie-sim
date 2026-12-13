@@ -31,7 +31,8 @@ export function navigation(map) {
     const xs=b[2].map(p=>p[0]), zs=b[2].map(p=>p[1]);
     const left=Math.min(...xs)-4, right=Math.max(...xs)+4;
     const top=Math.min(...zs)-4, bottom=Math.max(...zs)+4;
-    if (anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
+    const isOpenPavilion = !b[1] && Math.hypot((left + right) * 0.5 - 470.65, (top + bottom) * 0.5 + 319.4) < 6;
+    if (isOpenPavilion || anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
     for (let x=left;x<right+32;x+=32) for (let z=top;z<bottom+32;z+=32) {
       const key=cell(x,z);
       if (!grid.has(key)) grid.set(key,[]);
@@ -40,15 +41,15 @@ export function navigation(map) {
     return b;
   });
   const [w,s,e,n]=map.bbox, min=latLonToWorld(n,w), max=latLonToWorld(s,e);
-  const props=SPOTS.map(s=>({
-    x:s.x,z:s.z-1.35,
-    w:({COW:.7,BIKE_RACK:.8,BATHROOM:1.05})[s.kind] || 1.8,
-    d:({COW:1.16,BIKE_RACK:1.25,BATHROOM:1.05})[s.kind] || .8,
+  const props=SPOTS.map((spot)=>({
+    x:spot.x,z:spot.z-1.35,
+    w:({COW:.7,BIKE_RACK:.8,BATHROOM:1.05})[spot.kind] || 1.8,
+    d:({COW:1.16,BIKE_RACK:1.25,BATHROOM:1.05})[spot.kind] || .8,
   }));
   function blocked(x,z,includeProps=true) {
     return x<min.x || x>max.x || z<min.z || z>max.z ||
       includeProps && props.some(o=>Math.abs(o.x-x)<o.w && Math.abs(o.z-z)<o.d) ||
-      !!grid.get(cell(x,z))?.some(b=>hits(b,x,z,.38));
+      Boolean(grid.get(cell(x,z))?.some(b=>hits(b,x,z,.38)));
   }
   return {map:{...map,buildings},blocked};
 }

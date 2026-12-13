@@ -32,7 +32,7 @@ export const MISSION_POOL = [
   { id: 'NIGHT_RIP', label: 'Rip a register in the 2 AM window', kind: 'RIP', goal: 1, when: (d) => d.night, reward: 200 },
   { id: 'CRACK_1000', label: 'Crack $1,000 of registers', kind: 'CRACK', goal: 1000, sum: true, reward: 250 },
   { id: 'BATHROOM_3', label: 'Raid 3 bathrooms', kind: 'BATHROOM', goal: 3, reward: 100 },
-  { id: 'BIKES_3', label: 'Cut 3 Shields bikes', kind: 'BIKE_CUT', goal: 3, reward: 150 },
+  { id: 'BIKES_3', label: 'Cut 3 campus bikes', kind: 'BIKE_CUT', goal: 3, reward: 150 },
   { id: 'CHOP_300', label: 'Chop $300 of bikes', kind: 'CHOP', goal: 300, sum: true, reward: 150 },
   { id: 'ESCAPE_3', label: 'Escape a 3★+ chase', kind: 'ESCAPE', goal: 1, when: (d) => d.stars >= 3, reward: 400 },
   { id: 'COWS_5', label: 'Tip 5 Tercero cows', kind: 'COW_TIP', goal: 5, reward: 120 },
@@ -53,6 +53,24 @@ export function missionsForDay(key, n = MISSIONS_PER_DAY) {
 }
 
 export const rankFor = (xp) => RANKS.reduce((best, r, i) => (xp >= r.xp ? i : best), 0);
+
+/** @param {string} [rawQuery] */
+function resolveRankIndex(rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q || q === 'max' || q.includes('kingpin')) return RANKS.length - 1;
+  const asNum = Number(q);
+  if (Number.isFinite(asNum)) {
+    const idx = asNum >= 1 ? Math.round(asNum) - 1 : 0;
+    return Math.max(0, Math.min(RANKS.length - 1, idx));
+  }
+  if (q.includes('fresh')) return 0;
+  if (q.includes('soph')) return 1;
+  if (q.includes('jun')) return 2;
+  if (q.includes('super')) return 4;
+  if (q.includes('sen')) return 3;
+  if (q.includes('grad')) return 5;
+  return RANKS.length - 1;
+}
 
 /**
  * @param {{ bus?: import('./wallet.js').Bus, wallet?: ReturnType<typeof sharedWallet>, storage?: import('./wallet.js').KV | null, now?: () => number }} [opts]
@@ -113,29 +131,26 @@ export function createMissions({ bus = DavisBus, wallet = sharedWallet(), storag
     if (changed) emitMissions();
   }
 
-  /** @param {string} [rawQuery] */
-  function resolveRankIndex(rawQuery) {
-    const q = String(rawQuery || '').trim().toLowerCase();
-    if (!q || q === 'max' || q.includes('kingpin')) return RANKS.length - 1;
-    const asNum = Number(q);
-    if (Number.isFinite(asNum)) {
-      const idx = asNum >= 1 ? Math.round(asNum) - 1 : 0;
-      return Math.max(0, Math.min(RANKS.length - 1, idx));
-    }
-    if (q.includes('fresh')) return 0;
-    if (q.includes('soph')) return 1;
-    if (q.includes('jun')) return 2;
-    if (q.includes('super')) return 4;
-    if (q.includes('sen')) return 3;
-    if (q.includes('grad')) return 5;
-    return RANKS.length - 1;
-  }
-
   const offs = [
     bus.on('crime:done', (d) => record(d?.kind, d)),
     bus.on('slots:result', (r) => {
       if (r?.isJackpot) record('JACKPOT', r);
       if (r?.payout > r?.bet) record('SLOTS_WIN', { value: r.payout - r.bet });
+    }),
+    bus.on('stunt:bank', (d) => {
+      if (!d || d.bailed) return;
+      const bonusXp = Math.max(0, Math.round(Number(d.xpReward) || 0));
+      if (bonusXp > 0) {
+        addXp(bonusXp);
+        save();
+      }
+    }),
+    bus.on('egghead:defeated', (d) => {
+      const bonusXp = Math.max(0, Math.round(Number(d?.rewardXp) || 1200));
+      if (bonusXp > 0) {
+        addXp(bonusXp);
+        save();
+      }
     }),
     bus.on('admin:command', (d) => {
       const cmd = String(d?.cmd || '').toLowerCase();

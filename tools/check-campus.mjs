@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {shopFootprint,siloBlocks,truckOffsets} from '../src/world/silo-layout.js';
 import {wallDistance} from '../src/world/footprint.js';
 import {CAMPUS_LANDMARKS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
+import {SPOTS} from '../src/crime/spots.js';
 import {bounds,campusChunks} from '../src/world/campus.js';
 const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url), 'utf8'));
 const records=await read('campus');
@@ -66,23 +67,163 @@ assert.equal(wallDistance(court,10,10).distance,5);
 assert.equal(wallDistance(court,4,10).distance,-1);
 console.log(streets.length,'continuous street centerlines and clear Death Star arrival');
 
-// Trace the north entry and cross aisles against both survey and furniture boxes.
-const {shields}=await import('../src/world/shields.js');
-const library=CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
-const origin=latLonToWorld(library.lat,library.lon);
-const obstacles=[...boxes];
-shields(null,{
-  box:()=>({rotation:{}}), cyl:()=>({rotation:{}}), mats:{}, material:options=>options,
-  collide(dx,dz,w,d) {
-    const cx=origin.x+dx,cz=origin.z+16+dz;
-    obstacles.push({x:cx,z:cz,left:cx-w/2,right:cx+w/2,top:cz-d/2,bottom:cz+d/2});
-  },
-});
-for(let step=0;step<=100;step++) {
-  for(const [dx,dz] of [[0,-24+.29*step],[-16+.32*step,-.4]]) {
-    const px=origin.x+dx,pz=origin.z+16+dz;
-    assert(!obstacles.some(box=>px>=box.left-.5 && px<=box.right+.5 &&
-      pz>=box.top-.5 && pz<=box.bottom+.5),'Shields aisle blocked');
-  }
+// Verify campus-wide BIKE_RACK distribution (>= 8 hubs, SHIELDS_RACK_1 preserved, all > 60m from Shields Library & clear of buildings),
+// plus walkable ground-floor interiors & portals for Shields Library (b02) and Memorial Union (b01).
+const sh = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
+const b01 = await import('../src/world/buildings/b01_memorial_union.js');
+const b02 = await import('../src/world/buildings/b02_shields_library.js');
+const noopHandle = { setPos() {}, setRot() {}, setScale() {} };
+/** @type {any} */
+const matsProxy = new Proxy({}, { get: (_t, prop) => String(prop) });
+
+function collectGroundColliders(mod) {
+  const { x: ox, z: oz, yaw } = mod.META.origin;
+  const toWorld = (lx, lz) => {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    return { x: ox + c * lx + s * lz, z: oz - s * lx + c * lz };
+  };
+  /** @type {any[]} */
+  const ground = [];
+  const pushBox = (lx, lz, w, d, baseOffset, ry = 0) => {
+    const center = toWorld(lx, lz);
+    const totYaw = yaw + ry;
+    const c = Math.cos(totYaw);
+    const s = Math.sin(totYaw);
+    const hw = Math.max(0.15, w * 0.5);
+    const hd = Math.max(0.15, d * 0.5);
+    const footprint = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(
+      ([ix, iz]) => [center.x + c * ix * hw + s * iz * hd, center.z - s * ix * hw + c * iz * hd],
+    );
+    ground.push({ kind: 'poly', footprint, holes: [], baseOffset });
+  };
+  mod.build({
+    mats: matsProxy,
+    box(w, h, d, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) pushBox(lx, lz, w, d, baseOffset, opts.ry ?? 0);
+      }
+      return noopHandle;
+    },
+    cyl(rTop, rBot, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) {
+          const pos = toWorld(lx, lz);
+          ground.push({ kind: 'circle', x: pos.x, z: pos.z, radius: Math.max(Math.abs(rTop), Math.abs(rBot), 0.15), baseOffset });
+        }
+      }
+      return noopHandle;
+    },
+    cone(r, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - h * 0.5);
+        if (baseOffset <= 2.5) {
+          const pos = toWorld(lx, lz);
+          ground.push({ kind: 'circle', x: pos.x, z: pos.z, radius: r, baseOffset });
+        }
+      }
+      return noopHandle;
+    },
+    sphere(r, lx, ly, lz, _mat, opts = {}) {
+      if (opts?.solid === true) {
+        const baseOffset = Math.max(0, ly - r);
+        if (baseOffset <= 2.5) {
+          const pos = toWorld(lx, lz);
+          ground.push({ kind: 'circle', x: pos.x, z: pos.z, radius: r, baseOffset });
+        }
+      }
+      return noopHandle;
+    },
+    ring() { return noopHandle; },
+    arch() {},
+    gable() {},
+    sign() { return noopHandle; },
+    light() {},
+    collide(lx, lz, w, d, _h = 3, opts = {}) {
+      const baseOffset = opts?.baseOffset ?? 0;
+      if (baseOffset > 2.5) return;
+      if (opts?.circleRadius && opts.circleRadius > 0) {
+        const pos = toWorld(lx, lz);
+        ground.push({ kind: 'circle', x: pos.x, z: pos.z, radius: opts.circleRadius, baseOffset });
+      } else {
+        pushBox(lx, lz, w, d, baseOffset);
+      }
+    },
+    interact() {},
+    animate() {},
+  });
+  return { toWorld, ground };
 }
-console.log('Shields north entrance and reading room aisles clear');
+
+const b01Data = collectGroundColliders(b01);
+const b02Data = collectGroundColliders(b02);
+const b01Cols = b01Data.ground;
+const b02Cols = b02Data.ground;
+
+const isClear = (cols, wx, wz, margin = 0.45) => {
+  if (boxes.some((box) => wx >= box.left - margin && wx <= box.right + margin && wz >= box.top - margin && wz <= box.bottom + margin)) {
+    return false;
+  }
+  for (const c of cols) {
+    const dist = c.kind === 'circle' ? Math.hypot(wx - c.x, wz - c.z) - c.radius : wallDistance(c, wx, wz).distance;
+    if (dist < margin) return false;
+  }
+  return true;
+};
+
+const assertSegmentClear = (cols, toWorld, x0, z0, x1, z1, label, margin = 0.45) => {
+  const steps = Math.max(4, Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 2));
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const lx = x0 + (x1 - x0) * f;
+    const lz = z0 + (z1 - z0) * f;
+    const pt = toWorld(lx, lz);
+    assert(isClear(cols, pt.x, pt.z, margin), `${label} blocked at local (${lx.toFixed(1)}, ${lz.toFixed(1)})`);
+  }
+};
+
+// 1. Campus-wide BIKE_RACK hubs
+const bikeRacks = SPOTS.filter((s) => s.kind === 'BIKE_RACK');
+assert(bikeRacks.length >= 8, `Expected >= 8 distributed BIKE_RACK spots, found ${bikeRacks.length}`);
+assert(bikeRacks.some((r) => r.id === 'SHIELDS_RACK_1'), 'SHIELDS_RACK_1 ID must exist for verify.mjs');
+for (const r of bikeRacks) {
+  assert(Math.hypot(r.x - sh.x, r.z - sh.z) > 60, `Bike rack ${r.id} should be moved away from Shields Library`);
+  assert(isClear([...b01Cols, ...b02Cols], r.x, r.z, 0.5), `Bike rack ${r.id} (${r.x}, ${r.z}) blocked`);
+}
+
+// 2. Shields Library (b02): Landmark, Breezeways, Walk-in North/West/East/South Reading Rooms, & Exterior Walls
+assert(isClear(b02Cols, 0, sh.z), 'SHIELDS_LIBRARY landmark (0, sh.z) blocked');
+for (let wx = -34; wx <= 34; wx += 0.5) {
+  assert(isClear(b02Cols, wx, sh.z), `Shields West Bike-Portico / Courtyard walkthrough blocked at wx=${wx}`);
+}
+assertSegmentClear(b02Cols, b02Data.toWorld, -2, -45, -2, 45, 'Shields N-S Portal breezeway');
+assertSegmentClear(b02Cols, b02Data.toWorld, -2, -28, -20, -28, 'Shields 1940 NW Reading Room entry');
+assertSegmentClear(b02Cols, b02Data.toWorld, -19, -28, -19, -12, 'Shields 1940 NW Courtyard exit');
+assertSegmentClear(b02Cols, b02Data.toWorld, -2, -28, 15, -28, 'Shields 1940 NE Reading Room entry');
+assertSegmentClear(b02Cols, b02Data.toWorld, 15, -28, 15, -12, 'Shields 1940 NE Courtyard exit');
+assertSegmentClear(b02Cols, b02Data.toWorld, -47, -25, -47, -14, 'Shields Special Collections south door');
+assertSegmentClear(b02Cols, b02Data.toWorld, -47, -4, -47, 7, 'Shields West Lobby main entrance');
+// Verify West Rotunda interior center is clear while curved west outer rim stops wall-clipping
+const rotCenter = b02Data.toWorld(-61.5, 6.5);
+assert(isClear(b02Cols, rotCenter.x, rotCenter.z, 0.45), 'Shields West Rotunda interior blocked');
+const rotRimOuter = b02Data.toWorld(-66.85, 6.5);
+assert(!isClear(b02Cols, rotRimOuter.x, rotRimOuter.z, 0.25), 'Shields West Rotunda outer rim should be solid');
+assertSegmentClear(b02Cols, b02Data.toWorld, -47, 7, -30, 7, 'Shields Lobby to Courtyard exit');
+assertSegmentClear(b02Cols, b02Data.toWorld, 24, 0, 33, 0, 'Shields East Stacks Courtyard entrance');
+assertSegmentClear(b02Cols, b02Data.toWorld, 2, 27, 15, 27, 'Shields South Reading Wing portal');
+assertSegmentClear(b02Cols, b02Data.toWorld, 15, 27, 15, 12, 'Shields South Courtyard exit');
+
+// 3. Memorial Union (b01): Concourse, CoHo, Campus Store, Games Area & North Terminal Lounge
+assertSegmentClear(b01Cols, b01Data.toWorld, -3, 22, -3, -10, 'MU Central Renewal Concourse N-S walk');
+assertSegmentClear(b01Cols, b01Data.toWorld, -3, 14.5, -22, 14.5, 'MU Concourse to CoHo bridge passage');
+assertSegmentClear(b01Cols, b01Data.toWorld, -15, 39, -31.5, 39, 'MU CoHo East Patio main doorway');
+assertSegmentClear(b01Cols, b01Data.toWorld, -34, 49, -34, 60, 'MU CoHo South Terrace exit');
+assertSegmentClear(b01Cols, b01Data.toWorld, 29, 46, 29, 32, 'MU Campus Store South Canopy main entrance');
+assertSegmentClear(b01Cols, b01Data.toWorld, 12.8, 35, 12.8, 27.2, 'MU Walk-in Games Area loggia');
+assertSegmentClear(b01Cols, b01Data.toWorld, 41, -63, 41, -50, 'MU North Unitrans Terminal lounge');
+assertSegmentClear(b01Cols, b01Data.toWorld, 8, 5, 24, 5, 'MU East Concourse to Tower Ground Gallery');
+assertSegmentClear(b01Cols, b01Data.toWorld, 12, 0, 12, -10, 'MU NE Concourse portal to Courtyard');
+
+console.log(`Walkable Shields (b02), MU (b01), and ${bikeRacks.length} campus-wide bike racks verified`);

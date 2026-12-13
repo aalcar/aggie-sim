@@ -9,6 +9,11 @@ function unit(a,b) {
   return [dx/l,dz/l];
 }
 
+function sampleLinePoint(line, t) {
+  const k = t * (line.length - 1), i = Math.min(Math.floor(k), line.length - 2);
+  return line[i].map((n, j) => n + (line[i + 1][j] - n) * (k - i));
+}
+
 // Equal weight for the incoming and outgoing normals keeps lane width
 // independent of survey node spacing. Limit miters at tight hairpins.
 export function ribbonEdges(points,width,lateral=0) {
@@ -76,21 +81,21 @@ export function markStreet({points,width,kind,bikes},junction,stroke) {
     line.push(at(end));
     stroke(line,w,offset,color,layer);
   }
+  const paintLine = line => stroke(line, .105, 0, 'white', 3);
   function symbol(s,side,offset,shared) {
     const center=at(s), a=unit(at(s-1),at(s+1));
     const p=(forward,right)=>[center[0]+side*a[0]*forward-a[1]*(offset+right),
       center[1]+side*a[1]*forward+a[0]*(offset+right)];
-    const paint=line=>stroke(line,.105,0,'white',3);
-    if(!shared) paint([p(.18,0),p(1.14,0)]);
-    for(const tip of shared?[.68,1.18]:[1.18]) paint([p(tip-.39,-.28),p(tip,0),p(tip-.39,.28)]);
+    if(!shared) paintLine([p(.18,0),p(1.14,0)]);
+    for(const tip of shared?[.68,1.18]:[1.18]) paintLine([p(tip-.39,-.28),p(tip,0),p(tip-.39,.28)]);
     // Two wheels and a compact frame stencil, rotated with the lane.
     for(const x of [-.32,.32]) {
       const ring=Array.from({length:13},(_,j)=>p(-.8+.21*Math.cos(j*Math.PI/6),x+.21*Math.sin(j*Math.PI/6)));
       stroke(ring,.065,0,'white',3);
     }
-    paint([p(-.8,-.32),p(-.37,-.13),p(-.8,.08),p(-.8,-.32)]);
-    paint([p(-.8,.32),p(-.32,.16),p(-.32,.03)]);
-    paint([p(-.37,-.13),p(-.5,.21)]);
+    paintLine([p(-.8,-.32),p(-.37,-.13),p(-.8,.08),p(-.8,-.32)]);
+    paintLine([p(-.8,.32),p(-.32,.16),p(-.32,.03)]);
+    paintLine([p(-.37,-.13),p(-.5,.21)]);
   }
   let previousGap=junction(points[0]), start=previousGap;
   for(let i=1;i<=last;i++) {
@@ -140,7 +145,7 @@ export function circleApproaches(roads,fill,stroke) {
   for(const {kind,points,bikes} of roads) {
     if(kind!=='bike' || !bikes?.oneWay || bikes.circle) continue;
     const inbound=rim.has(points.at(-1).join(','));
-    const line=inbound?points:points.slice().reverse();
+    const line=inbound?points:points.toReversed();
     if(!rim.has(line.at(-1).join(',')) || rim.has(line[0].join(','))) continue;
     const key=line[0].join(',');
     const pair=pairs.get(key)||{};
@@ -151,12 +156,8 @@ export function circleApproaches(roads,fill,stroke) {
     if(!enter || !exit) continue;
     const [x,z]=enter.at(-1),[u,v]=exit.at(-1);
     if(Math.hypot(x-u,z-v)>11 || Math.hypot(x-enter[0][0],z-enter[0][1])>32) continue;
-    const sample=(line,t)=>{
-      const k=t*(line.length-1), i=Math.min(Math.floor(k),line.length-2);
-      return line[i].map((n,j)=>n+(line[i+1][j]-n)*(k-i));
-    };
     const n=Math.max(enter.length,exit.length)-1;
-    for(let i=0;i<n;i++) fill(sample(enter,i/n),sample(exit,i/n),sample(exit,(i+1)/n),sample(enter,(i+1)/n));
+    for(let i=0;i<n;i++) fill(sampleLinePoint(enter,i/n),sampleLinePoint(exit,i/n),sampleLinePoint(exit,(i+1)/n),sampleLinePoint(enter,(i+1)/n));
     const [dx,dz]=unit(enter.at(-2),[x,z]);
     const across=d=>[x-3.4*dx-d*dz,z-3.4*dz+d*dx];
     for(const d of [-.9,-.2,.5]) stroke([across(d),across(d+.43)],.22,0,'white',1);

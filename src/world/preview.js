@@ -39,7 +39,7 @@ try {
   function button(label,action) {
     const b = document.createElement('button');
     b.textContent = label;
-    b.onclick = action;
+    b.addEventListener('click', action);
     nav.append(b);
     return b;
   }

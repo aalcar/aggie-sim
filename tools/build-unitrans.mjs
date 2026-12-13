@@ -17,8 +17,8 @@ function rows(table) {
 }
 const [west,south,east,north]=JSON.parse(readFileSync(new URL('../data/davis.json',import.meta.url),'utf8')).bbox;
 function point(lat,lon) {
-  const {x,z}=latLonToWorld(+lat,+lon);
-  return [+x.toFixed(1),+z.toFixed(1)];
+  const {x,z}=latLonToWorld(Number(lat),Number(lon));
+  return [Number(x.toFixed(1)),Number(z.toFixed(1))];
 }
 const stops={};
 for(const s of rows('stops')) {
@@ -33,8 +33,8 @@ for(const s of rows('stops')) {
 Object.assign(stops['22028'],{x:858,z:-622});
 const shapes={},times={},lines={};
 for(const r of rows('routes')) lines[r.route_id]={name:r.route_long_name,color:'#'+r.route_color};
-for(const s of rows('shapes')) (shapes[s.shape_id]??=[])[+s.shape_pt_sequence]=point(s.shape_pt_lat,s.shape_pt_lon);
-for(const s of rows('stop_times')) (times[s.trip_id]??=[])[+s.stop_sequence]=s.stop_id;
+for(const s of rows('shapes')) (shapes[s.shape_id]??=[])[Number(s.shape_pt_sequence)]=point(s.shape_pt_lat,s.shape_pt_lon);
+for(const s of rows('stop_times')) (times[s.trip_id]??=[])[Number(s.stop_sequence)]=s.stop_id;
 
 // Project each stop onto its trip shape in travel order, including loop routes.
 function project(line,stop,min) {
@@ -47,7 +47,7 @@ function project(line,stop,min) {
   }
   const [x,z]=line[Math.floor(index)],[a,b]=line[Math.ceil(index)],t=index%1;
   if(best>75) throw Error('Stop off route '+stop.name+' '+best);
-  return {index,pt:[+(x+t*(a-x)).toFixed(1),+(z+t*(b-z)).toFixed(1)]};
+  return {index,pt:[Number((x+t*(a-x)).toFixed(1)),Number((z+t*(b-z)).toFixed(1))]};
 }
 const routes=[],seen=new Set();
 const nw=latLonToWorld(north,west),se=latLonToWorld(south,east);

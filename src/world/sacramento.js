@@ -93,6 +93,7 @@ export function buildSacramento(root,{box,cyl,mats:m,geo,material,collide,sign,d
   sign(group,'AMTRAK FENCE',fx,3.32,fz-1.9,4.6,.87,false);
   sign(group,'BIKES  +  REGISTERS',fx,.56,fz-1.02,3.7,.57,false);
   batchArchitecture(group,disposables);
+  const stopBoards=[];
   for(const [i,stop] of STOPS.entries()) {
     const board=new THREE.Group();
     board.position.set(stop.x,0,stop.z);
@@ -104,5 +105,8 @@ export function buildSacramento(root,{box,cyl,mats:m,geo,material,collide,sign,d
     ring.rotation.x=-Math.PI/2;
     ring.position.y=.13;
     board.add(ring);
+    batchArchitecture(board,disposables);
+    stopBoards.push({group:board,x:stop.x,z:stop.z});
   }
+  return {stationGroup:group,stopBoards};
 }

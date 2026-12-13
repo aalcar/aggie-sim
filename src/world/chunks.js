@@ -9,7 +9,7 @@ import {circleApproaches,junctions,markStreet,pavement,ribbonEdges,roadCap,subdi
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
-import { loadCampus, campusChunks, RESERVED_ZONES } from './campus.js';
+import { loadCampus, loadBaseChunks, campusChunks, RESERVED_ZONES } from './campus.js';
 import {
   WORLD_ORIGIN,
   CAMPUS_LANDMARKS,
@@ -21,7 +21,34 @@ import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 const P = STYLE_GUIDE.palette;
 const BUDGET = STYLE_GUIDE.performanceBudgets;
 const CHUNK_SIZE = WORLD_ORIGIN.chunkSizeMeters; // 250m
+const ROAD_TILE_SIZE = 500;
 const RAMP_CLEAR_ZONES = RESERVED_ZONES.filter((z) => z.kind === 'ramp');
+const COLLIDER_CELL = 32;
+
+/**
+ * Spatial hash key for 32m grid cells.
+ * @param {number} gx
+ * @param {number} gz
+ */
+function colCellKey(gx, gz) {
+  return gx * 65536 + gz;
+}
+
+/**
+ * Apply intensity & position for a single nearby streetlamp point light slot.
+ * @param {{ intensity: number, position: { set: (x: number, y: number, z: number) => any } }} light
+ * @param {{ x: number, y: number, z: number } | null} f
+ * @param {number} dSq
+ * @param {number} night
+ */
+function applyLightSlot(light, f, dSq, night) {
+  if (f) {
+    light.intensity = night * 105 * Math.min(1, (42 - Math.sqrt(dSq)) / 14);
+    light.position.set(f.x, f.y, f.z);
+  } else {
+    light.intensity = 0;
+  }
+}
 
 function isValidCollider(box) {
   return Boolean(
@@ -170,6 +197,85 @@ function buildBufferGeometry(b, withColor = true) {
   }
   geo.setIndex(b.idx);
   return geo;
+}
+
+function clearRoadGroup(group) {
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      obj.geometry.dispose();
+    }
+  });
+  while (group.children.length > 0) {
+    group.children.pop();
+  }
+}
+
+function copyTileVertex(src, tile, srcIdx) {
+  const existing = tile.remap.get(srcIdx);
+  if (existing !== undefined) return existing;
+  const nextIdx = tile.builder.pos.length / 3;
+  tile.remap.set(srcIdx, nextIdx);
+  const p = srcIdx * 3;
+  tile.builder.pos.push(src.pos[p], src.pos[p + 1], src.pos[p + 2]);
+  tile.builder.norm.push(src.norm[p], src.norm[p + 1], src.norm[p + 2]);
+  if (src.col.length > p + 2) {
+    tile.builder.col.push(src.col[p], src.col[p + 1], src.col[p + 2]);
+  }
+  if (src.uv && tile.builder.uv) {
+    const u = srcIdx * 2;
+    tile.builder.uv.push(src.uv[u], src.uv[u + 1]);
+  }
+  return nextIdx;
+}
+
+/** Partition a global road/bikeway/rail buffer into spatial tiles so Three.js frustum-culls off-screen geometry. */
+function buildTiledRoadGroup(name, srcBuilder, material, tileSize = ROAD_TILE_SIZE) {
+  if (!srcBuilder || srcBuilder.pos.length === 0 || srcBuilder.idx.length === 0) return null;
+  const group = new THREE.Group();
+  group.name = name;
+  const pos = srcBuilder.pos;
+  const idx = srcBuilder.idx;
+  const withUv = Boolean(srcBuilder.uv);
+  /** @type {Map<string, { tx: number, tz: number, builder: any, remap: Map<number, number> }>} */
+  const tiles = new Map();
+
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t];
+    const i1 = idx[t + 1];
+    const i2 = idx[t + 2];
+    const cx = (pos[i0 * 3] + pos[i1 * 3] + pos[i2 * 3]) / 3;
+    const cz = (pos[i0 * 3 + 2] + pos[i1 * 3 + 2] + pos[i2 * 3 + 2]) / 3;
+    const tx = Math.floor(cx / tileSize);
+    const tz = Math.floor(cz / tileSize);
+    const key = `${tx},${tz}`;
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = { tx, tz, builder: createBuilder(withUv), remap: new Map() };
+      tiles.set(key, tile);
+    }
+    tile.builder.idx.push(
+      copyTileVertex(srcBuilder, tile, i0),
+      copyTileVertex(srcBuilder, tile, i1),
+      copyTileVertex(srcBuilder, tile, i2),
+    );
+  }
+
+  for (const tile of tiles.values()) {
+    const geo = buildBufferGeometry(tile.builder);
+    if (!geo) continue;
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.name = `${name}_${tile.tx}_${tile.tz}`;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    group.add(mesh);
+  }
+
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
+  return group;
 }
 
 /** Append a colored box (optional UV value for emissive masking) */
@@ -483,6 +589,8 @@ function facadeBeam(buf,x,z,nx,nz,width,height,depth,y,out,color) {
   }
 }
 
+const canopyWave = (t) => 1.35 + 0.85 * Math.sin(t * Math.PI * 2);
+
 // A light steel lattice over the museum. Each strip has a different elevation
 // and slope, approximating the changing pitch of the Grand Canopy.
 function museumCanopy(buf,bounds,y,footprint) {
@@ -490,7 +598,6 @@ function museumCanopy(buf,bounds,y,footprint) {
   const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
   const w=maxX-minX+5,d=maxZ-minZ+4;
   const white=new THREE.Color(0xeeeae0);
-  const wave=t=>1.35+.85*Math.sin(t*Math.PI*2);
   // Only place posts over the roof slab, leaving the adjacent paths clear.
   for(let i=1;i<12;i+=2) for(let j=-4;j<=4;j++) {
     const px=x+(i/12-.5)*w, pz=z+j*d*.1;
@@ -499,15 +606,15 @@ function museumCanopy(buf,bounds,y,footprint) {
       const [bx,bz]=footprint[(k+1)%footprint.length];
       if((az>pz)!==(bz>pz) && px<ax+(bx-ax)*(pz-az)/(bz-az)) inside=!inside;
     });
-    const rise=wave(i/12);
+    const rise=canopyWave(i/12);
     if(inside) appendBox(buf,px,y+rise/2,pz,.23,rise,.23,white);
   }
   for(let i=0;i<=72;i++) {
     const t=i/72;
-    appendBox(buf,x+(t-.5)*w,y+wave(t),z,.38,.36,d*(.91+.09*Math.sin(4*t)),white);
+    appendBox(buf,x+(t-.5)*w,y+canopyWave(t),z,.38,.36,d*(.91+.09*Math.sin(4*t)),white);
   }
   for(let j=-4;j<=4;j++) for(let i=0;i<12;i++) {
-    const a=wave(i/12), b=wave((i+1)/12);
+    const a=canopyWave(i/12), b=canopyWave((i+1)/12);
     const start=buf.pos.length;
     appendBox(buf,0,0,z+j*d*.1,Math.hypot(w/12,b-a)+.02,.45,.24,white);
     const angle=Math.atan2(b-a,w/12), c=Math.cos(angle),s=Math.sin(angle);
@@ -606,6 +713,208 @@ function shopFront(main,windows,x,z,nx,nz,len,y,story,building,palette,trim) {
   }
 }
 
+/**
+ * Whether (x, z) lies in Downtown Davis or Campus crosswalk zones
+ * @param {number} x
+ * @param {number} z
+ * @returns {boolean}
+ */
+function inCrosswalkZone(x, z) {
+  return (
+    (x >= 380 && x <= 1020 && z >= -560 && z <= -60) ||
+    (x >= -450 && x <= 350 && z >= -280 && z <= 650)
+  );
+}
+
+/** @type {ReadonlyArray<readonly [number, number]>} */
+const SKYDECK_ZONES = [
+  [214.6, 210.2],   // Sproul
+  [167.9, -129.8],  // Death Star
+  [-308.0, 358.0],  // Silo
+  [-219.1, 33.3],   // Kerr Hall
+  [92.8, 754.9],    // Buehler Alumni
+];
+
+/** @type {Record<number, { wall: number, roof: number, trim: number, mode: 'pilaster' | 'cornice' | 'both' }>} */
+const CAMPUS_FACADE_PALETTES = {
+  628: { wall: 0xd6cbb8, roof: 0x7b756b, trim: 0xf1ece2, mode: 'pilaster' },   // King Hall
+  618: { wall: 0xb6b2aa, roof: 0x62666c, trim: 0x7d848b, mode: 'both' },       // Bainer Hall
+  776: { wall: 0xb8664b, roof: 0x635852, trim: 0xded8cc, mode: 'cornice' },    // Roessler Hall
+  579: { wall: 0xc4c0b6, roof: 0x60666b, trim: 0x4d606c, mode: 'both' },       // Chemistry
+  418: { wall: 0xe6e0d2, roof: 0x78736a, trim: 0xb85838, mode: 'pilaster' },   // Freeborn Hall
+  205: { wall: 0xdfd0b2, roof: 0x8c513c, trim: 0xf2ead8, mode: 'pilaster' },   // Young Hall
+  385: { wall: 0xe2d6be, roof: 0x96513a, trim: 0xf4ede0, mode: 'pilaster' },   // Voorhies Hall
+  439: { wall: 0xc6c1b7, roof: 0x63676e, trim: 0x022851, mode: 'both' },       // Olson Hall
+  797: { wall: 0xc2bcb0, roof: 0x6a6862, trim: 0xe8e3d8, mode: 'both' },       // Kerr Hall
+  1359: { wall: 0xc9a882, roof: 0x5c534a, trim: 0x2f353d, mode: 'cornice' },   // Pitzer Center
+  937: { wall: 0xb8c0c8, roof: 0x4b5563, trim: 0x022851, mode: 'pilaster' },   // UCU Pavilion
+  238: { wall: 0xdad4c6, roof: 0x6f6b64, trim: 0xf2ede2, mode: 'cornice' },    // Everson Hall
+  1369: { wall: 0xd8c6a8, roof: 0x5e574e, trim: 0x70563c, mode: 'both' },      // California Hall
+  1379: { wall: 0xb56145, roof: 0x544b47, trim: 0x32373e, mode: 'cornice' },   // Latitude Dining
+  1065: { wall: 0xddd2bd, roof: 0x746558, trim: 0x9b5a3c, mode: 'both' },      // Buehler Alumni
+};
+
+/**
+ * Ray-cast point-in-polygon check against a 2D ring
+ * @param {number} px
+ * @param {number} pz
+ * @param {number[][]} ring
+ * @returns {boolean}
+ */
+function pointInRing(px, pz, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const zi = ring[i][1];
+    const xj = ring[j][0];
+    const zj = ring[j][1];
+    if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Add deterministic rooftop mechanical clutter (penthouse, HVAC chillers, solar arrays)
+ * directly into mainBuilder with zero collider changes and zero extra draw calls.
+ * @param {any} buf
+ * @param {any} bldg
+ * @param {number} yTop
+ * @param {any} wallCol
+ * @param {any} trimCol
+ * @param {boolean} isSproul
+ */
+function appendRooftopClutter(buf, bldg, yTop, wallCol, trimCol, isSproul) {
+  if (bldg.pitched || bldg.height < 7.2 || bldg.campusId === 1321) return;
+  const w = bldg.aabb.maxX - bldg.aabb.minX;
+  const d = bldg.aabb.maxZ - bldg.aabb.minZ;
+  if (w < 14 || d < 14) return;
+
+  /** @type {number[][]} */
+  const pts = bldg.footprint;
+  /** @type {number[][][]} */
+  const holes = bldg.holes || [];
+
+  /**
+   * @param {number} rx
+   * @param {number} rz
+   * @param {number} [margin]
+   * @returns {boolean}
+   */
+  function isSafeRoofSpot(rx, rz, margin = 3.2) {
+    if (!pointInRing(rx, rz, pts)) return false;
+    for (let hi = 0; hi < holes.length; hi++) {
+      if (pointInRing(rx, rz, holes[hi])) return false;
+    }
+    const mSq = margin * margin;
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[(i + 1) % pts.length];
+      if (distSqToSegment2D(rx, rz, ax, az, bx, bz) < mSq) return false;
+    }
+    for (let hi = 0; hi < holes.length; hi++) {
+      const ring = holes[hi];
+      for (let i = 0; i < ring.length; i++) {
+        const [ax, az] = ring[i];
+        const [bx, bz] = ring[(i + 1) % ring.length];
+        if (distSqToSegment2D(rx, rz, ax, az, bx, bz) < mSq) return false;
+      }
+    }
+    for (let s = 0; s < SKYDECK_ZONES.length; s++) {
+      const dx = rx - SKYDECK_ZONES[s][0];
+      const dz = rz - SKYDECK_ZONES[s][1];
+      if (dx * dx + dz * dz < 6.5 * 6.5) return false;
+    }
+    return true;
+  }
+
+  const hvRoof = hashVal(bldg.cx, bldg.cz);
+  /** @type {Array<[number, number]>} */
+  const placed = [];
+  /**
+   * @param {number} rx
+   * @param {number} rz
+   * @param {number} [minGap]
+   * @returns {boolean}
+   */
+  const isClearOfPlaced = (rx, rz, minGap = 3.4) =>
+    placed.every(([px, pz]) => (rx - px) * (rx - px) + (rz - pz) * (rz - pz) >= minGap * minGap);
+
+  if (!isSproul) {
+    /** @type {Array<[number, number]>} */
+    const phOffsets = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]];
+    for (let i = 0; i < phOffsets.length; i++) {
+      const px = bldg.cx + phOffsets[i][0];
+      const pz = bldg.cz + phOffsets[i][1];
+      if (!isSafeRoofSpot(px, pz, 3.2)) continue;
+      const cPenthouse = wallCol.clone().lerp(trimCol, 0.25);
+      appendBox(buf, px, yTop + 0.9, pz, 2.8, 1.8, 2.4, cPenthouse);
+      appendBox(buf, px, yTop + 1.78, pz, 2.94, 0.14, 2.54, trimCol);
+      appendBox(buf, px + 0.55, yTop + 2.0, pz - 0.35, 0.9, 0.4, 0.9, trimCol);
+      placed.push([px, pz]);
+      break;
+    }
+  }
+
+  const cHvac = new THREE.Color(0x7c848d);
+  const cFan = new THREE.Color(0x2a3038);
+  const sxSign = hvRoof > 0.5 ? 1 : -1;
+  const szSign = hvRoof > 0.25 && hvRoof < 0.75 ? -1 : 1;
+  const hvacTarget = hvRoof > 0.35 ? 2 : 1;
+  /** @type {Array<[number, number]>} */
+  const hvacCandidates = [
+    [w * 0.22 * sxSign, d * 0.18 * szSign],
+    [-w * 0.22 * sxSign, -d * 0.18 * szSign],
+    [w * 0.2 * sxSign, -d * 0.2 * szSign],
+    [-w * 0.2 * sxSign, d * 0.2 * szSign],
+    [4.2 * sxSign, 0],
+    [0, 4.2 * szSign],
+    [-4.2 * sxSign, 0],
+    [0, -4.2 * szSign],
+  ];
+  let hvacCount = 0;
+  for (let i = 0; i < hvacCandidates.length && hvacCount < hvacTarget; i++) {
+    const hx = bldg.cx + hvacCandidates[i][0];
+    const hz = bldg.cz + hvacCandidates[i][1];
+    if (!isSafeRoofSpot(hx, hz, 3.2) || !isClearOfPlaced(hx, hz, 3.5)) continue;
+    appendBox(buf, hx, yTop + 0.475, hz, 1.9, 0.95, 1.4, cHvac);
+    appendBox(buf, hx, yTop + 1.02, hz, 1.1, 0.14, 1.1, cFan);
+    placed.push([hx, hz]);
+    hvacCount++;
+  }
+
+  if (bldg.height >= 9 && hvRoof > 0.42) {
+    const cSolar = new THREE.Color(0x1b3352);
+    const panelCount = w >= 22 ? 3 : 2;
+    const rowZs = [bldg.cz - d * 0.22 * szSign, bldg.cz + d * 0.22 * szSign, bldg.cz];
+    for (let r = 0; r < rowZs.length; r++) {
+      const rz = rowZs[r];
+      /** @type {number[]} */
+      const validXs = [];
+      for (let p = 0; p < panelCount; p++) {
+        const sx = bldg.cx + (p - (panelCount - 1) * 0.5) * 2.9;
+        if (isSafeRoofSpot(sx, rz, 3.2) && isClearOfPlaced(sx, rz, 3.1)) {
+          validXs.push(sx);
+        }
+      }
+      if (validXs.length >= 2) {
+        for (let p = 0; p < validXs.length; p++) {
+          const sx = validXs[p];
+          appendBox(buf, sx - 0.85, yTop + 0.14, rz, 0.12, 0.28, 1.15, cFan);
+          appendBox(buf, sx + 0.85, yTop + 0.14, rz, 0.12, 0.28, 1.15, cFan);
+          appendBox(buf, sx, yTop + 0.34, rz, 2.5, 0.14, 1.4, cSolar);
+        }
+        break;
+      }
+    }
+  }
+}
+
+const asContour = (ring) => ring.map(([x, z]) => new THREE.Vector2(x, z));
+const hipMid = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const hipLen = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
 /** Extrude one building into main building builder + optional window strip builder + silhouette builder */
 const engineeringPalettes={
   618:{wall:0xe0daca,trim:0xf5f1e7,roof:0xb7afa0},
@@ -643,17 +952,41 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   const id=bldg.campusId;
   const chemistry=id===579 || id===580;
   const mondavi=id===1125, museum=id===1321, social=id>=1079 && id<=1082;
+  const sproul=id===446, mrak=id===474, scc=id===1256, tlc=id===1407;
+  const hickey=id===232 || id===231, northSouth=id===208 || id===209;
+  const hart=id===182, wellman=id===627, walker=id===179, kemper=id===1063, arc=id===1175;
+  const surveyedPal = id != null ? CAMPUS_FACADE_PALETTES[id] : undefined;
   const downtown=!id && bldg.cx>410 && bldg.cx<1000 && bldg.cz>-615 && bldg.cz<-85;
   const shop=storefronts[Math.floor(hashVal(bldg.cz,bldg.cx)*storefronts.length)];
   let pal=mondavi ? {wall:0xd9b588,roof:0x86827c,trim:0xf1efe9} : getStylePalette(bldg.style);
+  if(sproul || mrak) pal={wall:0xc9c4b8,roof:0x7e7b74,trim:0xeae5da};
+  else if(scc) pal={wall:0xd2c4aa,roof:0x6d6860,trim:0xb85838};
+  else if(tlc) pal={wall:0x839398,roof:0x596268,trim:0xc49560};
+  else if(northSouth || walker) pal={wall:0xd9ceb8,roof:0x736355,trim:0xf4efe4};
+  else if(hart) pal={wall:0xe4d4b6,roof:0x96513a,trim:0xf3ead8};
+  else if(wellman) pal={wall:0xb55d42,roof:0x665e59,trim:0xd8d2c6};
+  else if(hickey) pal={wall:0xd2c8b6,roof:0x6d6962,trim:0xf0eadc};
+  else if(kemper) pal={wall:0x8c98a1,roof:0x4b535c,trim:0x022851};
+  else if(arc) pal={wall:0xc8cfd4,roof:0x435160,trim:0xd99b26};
+  else if(surveyedPal) pal=surveyedPal;
   if(downtown) {
     pal=shop;
     if(bldg.name==='Pence Gallery') pal={...shop,wall:0x9ca4a4};
     if(bldg.name==='Old City Hall') pal=storefronts[1];
+    if(bldg.name==='Varsity Theatre') pal={wall:0xefe6d5,roof:0x4b525c,trim:0x183059};
+    if(bldg.name==='Hallmark Inn at UC Davis') pal={wall:0xe6dac6,roof:0x4f5864,trim:0xf7f3eb};
+  }
+  if(bldg.name==='Quad Parking Structure' || bldg.name==='Gateway Parking Structure') {
+    pal={wall:0xbec0ba,roof:0x6c7075,trim:0x8d4532};
   }
   pal=engineeringPalettes[id]??pal;
   if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
   if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
+  if(sproul) {
+    const phW=Math.min(10, (bldg.aabb.maxX-bldg.aabb.minX)*0.42);
+    const phD=Math.min(8, (bldg.aabb.maxZ-bldg.aabb.minZ)*0.42);
+    appendBox(mainBuilder, bldg.cx, yTop+1.1, bldg.cz, phW, 2.2, phD, new THREE.Color(0x9a968e));
+  }
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
   const roofCol = new THREE.Color(bldg.pitched ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
@@ -709,8 +1042,54 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
             baseY+(h+start)/2,.36,trimCol);
         }
       }
-      if(chemistry || social || mondavi || (i===front && floors>1)) {
-        for(let f=1;f<floors;f++) beam(len,.25,social?1.35:.48,f*story,.12,trimCol);
+      if(chemistry || social || mondavi || sproul || mrak || scc || tlc || (i===front && floors>1)) {
+        for(let f=1;f<floors;f++) {
+          const dOut=social ? 1.35 : (sproul || mrak) ? 0.34 : scc ? 0.32 : 0.48;
+          beam(len, scc ? 0.22 : 0.25, dOut, f*story, scc ? 0.14 : 0.12, trimCol);
+        }
+      }
+      if((sproul || mrak || wellman || kemper) && len>=7) {
+        const pitch=sproul ? 3.2 : mrak ? 3.6 : 4.2;
+        const finCount=Math.min(12, Math.max(2, Math.floor((len-1.6)/pitch)));
+        const finCol=kemper ? new THREE.Color(0x3a434c) : trimCol;
+        for(let k=0;k<=finCount;k++) {
+          const s=(k/finCount-0.5)*(len-1.2);
+          facadeBeam(mainBuilder, mx-nz*s, mz+nx*s, nx, nz, mrak ? 0.32 : 0.22, h-trimH-0.4, 0.28, baseY+(h-trimH)*0.5, 0.14, finCol);
+        }
+        if(mrak) beam(len+0.2, 0.48, 0.34, h-0.22, 0.17, trimCol);
+      }
+      if((northSouth || walker || hart) && len>=6) {
+        const bayCount=Math.min(8, Math.max(2, Math.floor(len/4.8)));
+        for(let k=0;k<=bayCount;k++) {
+          const s=(k/bayCount-0.5)*(len-0.8);
+          facadeBeam(mainBuilder, mx-nz*s, mz+nx*s, nx, nz, 0.28, h-0.25, 0.2, baseY+h*0.5, 0.1, trimCol);
+        }
+      }
+      if((hickey || arc) && len>=6) {
+        for(let f=1;f<=floors;f++) {
+          beam(len, 0.16, 0.24, Math.min(h-0.2, f*story), 0.11, trimCol);
+        }
+      }
+      if(tlc && len>=6) {
+        beam(len, 0.28, 0.28, h-trimH-0.14, 0.14, trimCol);
+      }
+      if(surveyedPal && len>=7) {
+        if(surveyedPal.mode==='pilaster' || surveyedPal.mode==='both') {
+          const pitch=id===418 ? 3.4 : 4.2;
+          const finCount=Math.min(10, Math.max(2, Math.floor((len-1.4)/pitch)));
+          for(let k=0;k<=finCount;k++) {
+            const s=(k/finCount-0.5)*(len-1.0);
+            facadeBeam(mainBuilder, mx-nz*s, mz+nx*s, nx, nz, 0.24, h-trimH-0.35, 0.24, baseY+(h-trimH)*0.5, 0.12, trimCol);
+          }
+        }
+        if(surveyedPal.mode==='cornice' || surveyedPal.mode==='both') {
+          if(!(i===front && floors>1)) {
+            for(let f=1;f<floors;f++) {
+              beam(len, 0.18, 0.26, f*story, 0.12, trimCol);
+            }
+          }
+          beam(len, 0.24, 0.28, h-trimH-0.12, 0.14, trimCol);
+        }
       }
       if(i===front) {
         const frame=new THREE.Color(0x334448);
@@ -756,7 +1135,6 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
 
   // 2. Triangulate flat roof cap (handles both convex and concave OSM polygons)
-  const asContour=ring=>ring.map(([x,z])=>new THREE.Vector2(x,z));
   const outer=asContour(pts), inner=bldg.holes.map(asContour);
   if(!custom) for(const ring of bldg.holes) ring.forEach(([x,z],i)=>{
     const [u,v]=ring[(i+1)%ring.length], len=Math.hypot(u-x,v-z);
@@ -791,12 +1169,10 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
   // A low hipped roof over rectangular sheds and halls from the photo survey.
   if (!custom && bldg.pitched && n===4 && !inner.length) {
-    const mid=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-    const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-    const [a,b,c,d]=length(pts[0],pts[1])>length(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
-    const left=mid(a,d,.5),right=mid(b,c,.5);
-    const peak=Math.min(3,length(a,d)*.22);
-    const e=mid(left,right,.15),f=mid(left,right,.85);
+    const [a,b,c,d]=hipLen(pts[0],pts[1])>hipLen(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
+    const left=hipMid(a,d,.5),right=hipMid(b,c,.5);
+    const peak=Math.min(3,hipLen(a,d)*.22);
+    const e=hipMid(left,right,.15),f=hipMid(left,right,.85);
     for(const face of [[a,e,b],[b,e,f],[b,f,c],[c,f,d],[d,f,e],[d,e,a]]) {
       const v=face.map(p=>new THREE.Vector3(p[0],yTop+(p===e||p===f?peak:0),p[1]));
       const normal=new THREE.Triangle(...v).getNormal(new THREE.Vector3());
@@ -809,6 +1185,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       }
     }
   } else if(!custom) addRoofCap(mainBuilder, roofCol);
+  if (!custom && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -922,6 +1299,13 @@ function createFallbackCorridorData() {
   return { chunkSizeMeters: CHUNK_SIZE, chunks, roads, roundabouts };
 }
 
+function overlapsAnyRamp(box) {
+  for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
+    if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
+  }
+  return false;
+}
+
 export function createChunkManager(scene, terrain, lighting) {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'DavisWorldChunks';
@@ -954,6 +1338,7 @@ export function createChunkManager(scene, terrain, lighting) {
   });
 
   const poleBulbEmissiveMap = createPoleBulbEmissiveMap();
+  poleBulbEmissiveMap.anisotropy = 4;
   const streetlampMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     emissive: new THREE.Color(0xffaa4c),
@@ -978,9 +1363,11 @@ export function createChunkManager(scene, terrain, lighting) {
   // dynamic light on the player, vehicles, signs and surrounding walls.
   const spill=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,
     blending:THREE.AdditiveBlending,depthWrite:false,opacity:0,fog:false});
-  const fixtures=[];
-  const lights=Array.from({length:3},()=>{
-    const light=new THREE.PointLight(0xffdeaa,0,24,1.65);
+  /** @type {Map<string, Array<{ x: number, y: number, z: number }>>} */
+  const fixturesByChunk = new Map();
+  const lights = Array.from({ length: 2 }, () => {
+    const light = new THREE.PointLight(0xffdeaa, 0, 24, 1.65);
+    light.visible = false;
     rootGroup.add(light);
     return light;
   });
@@ -1000,8 +1387,12 @@ export function createChunkManager(scene, terrain, lighting) {
     polygonOffsetUnits: -1,
   });
 
-  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
+  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, mainMesh: any, treeMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
+  let qualityTier = 'medium';
+  /** @type {Map<number, any[]>} */
+  const colliderGrid = new Map();
+  const seenChunkCols = new Set();
   let roadSegments = [];
   let facesStreet=streetFronts([]);
   let usingFallbackData = false;
@@ -1014,15 +1405,10 @@ export function createChunkManager(scene, terrain, lighting) {
   let silhouetteCount = 0;
   let totalBuildings = 0;
   let totalTrees = 0;
+  /** @type {any} */
+  let mergedWorldData = null;
 
   const getGround = (x, z) => (terrain && typeof terrain.getGroundHeight === 'function' ? terrain.getGroundHeight(x, z) : 0);
-
-  function overlapsAnyRamp(box) {
-    for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
-      if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
-    }
-    return false;
-  }
 
   function overlapsAnyRoadCenterline(box) {
     for (let i = 0; i < roadSegments.length; i++) {
@@ -1040,10 +1426,7 @@ export function createChunkManager(scene, terrain, lighting) {
   /** Build merged corridor roads, green bike lanes, Silo roundabouts, and Amtrak rails */
   function buildRoadNetwork(roads, roundabouts) {
     // Clear previous roads if reload occurs
-    while (roadsGroup.children.length > 0) {
-      const ch = roadsGroup.children.pop();
-      ch.geometry?.dispose?.();
-    }
+    clearRoadGroup(roadsGroup);
 
     const asphaltBuilder = createBuilder();
     /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
@@ -1181,34 +1564,164 @@ export function createChunkManager(scene, terrain, lighting) {
       }
     }
 
-    const isOnAnyRoadAsphalt = (lx, lz) => {
-      for (let s = 0; s < normalizedRoads.length; s++) {
-        const seg = normalizedRoads[s];
-        if (seg.type !== 'road' && seg.type !== 'rail') continue;
-        const rThresh = seg.width * 0.5 + 0.55;
-        const rThreshSq = rThresh * rThresh;
-        const spts = seg.points;
-        for (let k = 0; k < spts.length - 1; k++) {
-          if (distSqToSegment2D(lx, lz, spts[k][0], spts[k][1], spts[k + 1][0], spts[k + 1][1]) < rThreshSq) {
-            return true;
+    // Continental zebra crosswalks & stop bars at Downtown and Campus road intersections
+    const cCrosswalk = new THREE.Color(0xe6e2d8);
+    let crosswalkCount = 0;
+
+    for (let i = 0; i < roads.length && crosswalkCount < 90; i++) {
+      const r = roads[i];
+      const rawPts = r.points || r.pts || r.coords || r.nodes;
+      if (!Array.isArray(rawPts) || rawPts.length < 2) continue;
+      const rawType = String(r.type || r.kind || r.highway || 'road').toLowerCase();
+      if (rawType !== 'road') continue;
+      const width = Math.max(1.2, Number(r.width || (rawType.includes('primary') ? 11.5 : 8.5)));
+      if (width < 7.5) continue;
+
+      const pts = rawPts.map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p.x), Number(p.z)]));
+      const dist = [0];
+      for (let k = 1; k < pts.length; k++) {
+        dist.push(dist[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      }
+      /**
+       * @param {number} s
+       * @returns {[number, number]}
+       */
+      const sampleAt = (s) => {
+        let k = 1;
+        while (k < pts.length - 1 && dist[k] < s) k++;
+        const a = pts[k - 1];
+        const b = pts[k];
+        const segD = dist[k] - dist[k - 1] || 1;
+        const t = Math.max(0, Math.min(1, (s - dist[k - 1]) / segD));
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      };
+
+      let prevI = 0;
+      let prevGap = junction(pts[0]);
+      for (let k = 1; k < pts.length && crosswalkCount < 90; k++) {
+        const gap = junction(pts[k]);
+        if (!gap && k < pts.length - 1) continue;
+        const span = dist[k] - dist[prevI];
+        if (span >= 18) {
+          /** @type {Array<[number, number, boolean]>} */
+          const endpoints = [];
+          if (prevGap > 0) endpoints.push([prevI, dist[prevI], true]);
+          if (gap > 0) endpoints.push([k, dist[k], false]);
+
+          for (let e = 0; e < endpoints.length && crosswalkCount < 90; e++) {
+            const [vIdx, vDist, isStart] = endpoints[e];
+            const [vx, vz] = pts[vIdx];
+            if (!inCrosswalkZone(vx, vz)) continue;
+
+            const sCenter = isStart ? vDist + 5.5 : vDist - 5.5;
+            const sStop = isStart ? vDist + 7.2 : vDist - 7.2;
+            const center = sampleAt(sCenter);
+            const stopPt = sampleAt(sStop);
+            const pA = sampleAt(sCenter - 0.5);
+            const pB = sampleAt(sCenter + 0.5);
+            const dx = isStart ? pB[0] - pA[0] : pA[0] - pB[0];
+            const dz = isStart ? pB[1] - pA[1] : pA[1] - pB[1];
+            const dl = Math.hypot(dx, dz) || 1;
+            const ux = dx / dl;
+            const uz = dz / dl;
+            const nx = -uz;
+            const nz = ux;
+
+            const latSpan = Math.min(width * 0.34, 2.8);
+            for (let sIdx = 0; sIdx < 4; sIdx++) {
+              const lat = ((sIdx - 1.5) / 1.5) * latSpan;
+              const x0 = center[0] - ux * 1.2 + nx * lat;
+              const z0 = center[1] - uz * 1.2 + nz * lat;
+              const x1 = center[0] + ux * 1.2 + nx * lat;
+              const z1 = center[1] + uz * 1.2 + nz * lat;
+              appendRibbonPolyline(bikeBuilder, [[x0, z0], [x1, z1]], 0.48, 0.068, cCrosswalk, getGround);
+            }
+
+            const stopSpan = Math.max(1.8, width * 0.44);
+            appendRibbonPolyline(
+              bikeBuilder,
+              [
+                [stopPt[0] - nx * 0.25, stopPt[1] - nz * 0.25],
+                [stopPt[0] - nx * stopSpan, stopPt[1] - nz * stopSpan],
+              ],
+              0.32,
+              0.068,
+              cCrosswalk,
+              getGround,
+            );
+            crosswalkCount++;
+          }
+        }
+        prevI = k;
+        prevGap = gap;
+      }
+    }
+
+    const ASPHALT_CELL = 32;
+    /** @type {Map<number, Array<{ x0: number, z0: number, x1: number, z1: number, rThreshSq: number }>>} */
+    const asphaltGrid = new Map();
+    for (let s = 0; s < normalizedRoads.length; s++) {
+      const seg = normalizedRoads[s];
+      if (seg.type !== 'road' && seg.type !== 'rail') continue;
+      const rThresh = seg.width * 0.5 + 0.55;
+      const rThreshSq = rThresh * rThresh;
+      const spts = seg.points;
+      for (let k = 0; k < spts.length - 1; k++) {
+        const [x0, z0] = spts[k];
+        const [x1, z1] = spts[k + 1];
+        const gx0 = Math.floor((Math.min(x0, x1) - rThresh) / ASPHALT_CELL);
+        const gx1 = Math.floor((Math.max(x0, x1) + rThresh) / ASPHALT_CELL);
+        const gz0 = Math.floor((Math.min(z0, z1) - rThresh) / ASPHALT_CELL);
+        const gz1 = Math.floor((Math.max(z0, z1) + rThresh) / ASPHALT_CELL);
+        const entry = { x0, z0, x1, z1, rThreshSq };
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const gk = gx * 65536 + gz;
+            let cell = asphaltGrid.get(gk);
+            if (!cell) {
+              cell = [];
+              asphaltGrid.set(gk, cell);
+            }
+            cell.push(entry);
           }
         }
       }
-      return false;
-    };
+    }
 
     for (let i = 0; i < candidateLamps.length; i++) {
       const c = candidateLamps[i];
-      if (!isOnAnyRoadAsphalt(c.x, c.z)) {
+      const cell = asphaltGrid.get(Math.floor(c.x / ASPHALT_CELL) * 65536 + Math.floor(c.z / ASPHALT_CELL));
+      let hitRoad = false;
+      if (cell) {
+        for (let j = 0; j < cell.length; j++) {
+          const e = cell[j];
+          if (distSqToSegment2D(c.x, c.z, e.x0, e.z0, e.x1, e.z1) < e.rThreshSq) {
+            hitRoad = true;
+            break;
+          }
+        }
+      }
+      if (!hitRoad) {
         addAutoLamp(c.x, c.z, c.dirX, c.dirZ);
       }
     }
 
-    // Silo bike roundabouts (always render iconic Silo circle even if JSON omits roundabouts)
-    const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-    const circleList = Array.isArray(roundabouts)
+    // Surveyed campus bike roundabout center islands (concrete curb + Yolo turf)
+    /** @type {Array<{ x: number, z: number, innerRadius: number, outerRadius?: number, radius?: number, islandOnly?: boolean }>} */
+    const SURVEYED_CAMPUS_ROUNDABOUTS = [
+      { x: -221.45, z: 313.20, innerRadius: 5.15, islandOnly: true }, // Silo / Hutchison Bike Circle
+      { x: -409.80, z: 460.15, innerRadius: 3.95, islandOnly: true }, // Bainer / Engineering Bike Circle
+      { x: -262.85, z: 120.25, innerRadius: 4.50, islandOnly: true }, // California / Wellman Bike Circle
+      { x: -237.50, z: 223.90, innerRadius: 2.10, islandOnly: true }, // Chemistry / Rock Hall Bike Circle
+      { x: -304.25, z: -68.40, innerRadius: 5.10, islandOnly: true }, // North Quad / MU West Bike Circle
+      { x: -52.25, z: 181.20, innerRadius: 4.15, islandOnly: true },  // West Quad / Shields Bike Circle
+      { x: 111.15, z: 144.00, innerRadius: 4.35, islandOnly: true },  // East Quad / Shields Bike Circle
+      { x: -582.40, z: 305.25, innerRadius: 2.95, islandOnly: true }, // Hutchison / Bioletti West Bike Circle
+      { x: 42.80, z: 603.70, innerRadius: 19.60, islandOnly: true },  // Mrak / Law / Arboretum Circle
+    ];
+    const circleList = Array.isArray(roundabouts) && roundabouts.length > 0
       ? roundabouts
-      : [{ x: siloPos.x, z: siloPos.z - 36, innerRadius: 5.5, outerRadius: 11.5 }];
+      : SURVEYED_CAMPUS_ROUNDABOUTS;
 
     const cTurfIsland = new THREE.Color(P.yoloTurf);
     for (const rb of circleList) {
@@ -1216,10 +1729,14 @@ export function createChunkManager(scene, terrain, lighting) {
       const rz = Number(rb.z ?? 0);
       const innerR = Number(rb.innerRadius ?? 5.0);
       const outerR = Number(rb.outerRadius ?? rb.radius ?? 11.0);
-      appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, paint.street, getGround);
-      appendRing(asphaltBuilder, rx, rz, Math.max(0.2, innerR - 0.8), innerR, 20, 0.078, cIsland, getGround);
+      if (!rb.islandOnly) {
+        appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, paint.street, getGround);
+      }
+      const curbInner = Math.max(0.2, innerR - 0.65);
+      const segs = innerR > 10 ? 36 : 24;
+      appendRing(asphaltBuilder, rx, rz, curbInner, innerR, segs, 0.075, cIsland, getGround);
       if (innerR > 1.2) {
-        appendRing(asphaltBuilder, rx, rz, 0.1, innerR - 0.8, 20, 0.076, cTurfIsland, getGround);
+        appendRing(asphaltBuilder, rx, rz, 0.08, curbInner, segs, 0.074, cTurfIsland, getGround);
       }
     }
 
@@ -1230,12 +1747,8 @@ export function createChunkManager(scene, terrain, lighting) {
     ];
 
     for (const item of meshes) {
-      const geo = buildBufferGeometry(item.builder);
-      if (!geo) continue;
-      const m = new THREE.Mesh(geo, roadSurfaceMat);
-      m.name = item.name;
-      m.receiveShadow = true;
-      roadsGroup.add(m);
+      const tiledGroup = buildTiledRoadGroup(item.name, item.builder, roadSurfaceMat);
+      if (tiledGroup) roadsGroup.add(tiledGroup);
     }
 
     roadSegments = normalizedRoads;
@@ -1244,14 +1757,14 @@ export function createChunkManager(scene, terrain, lighting) {
   }
 
   /**
-   * Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call)
+   * Build one 250m chunk's full-detail group + silhouette mesh
    * @param {number} cx
    * @param {number} cz
    * @param {any} chunkData
    * @param {any[] | undefined} autoLamps
-   * @param {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }> | null} [globalBuildingBoxes]
+   * @param {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>> | null} [globalBuildingGrid]
    */
-  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingBoxes = null) {
+  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingGrid = null) {
     const key = `${cx},${cz}`;
     const fullGroup = new THREE.Group();
     fullGroup.name = `Chunk_${key}`;
@@ -1274,7 +1787,15 @@ export function createChunkManager(scene, terrain, lighting) {
       const b = normalizeBuilding(rawBuildings[i]);
       if (!b) continue;
       const baseY = getGround(b.cx, b.cz);
-      if(b.name==='Pence Gallery') { b.height=8.6; b.levels=2; }
+      if (b.name === 'Pence Gallery') { b.height = 9.4; b.levels = 2; }
+      else if (b.name === 'Varsity Theatre') { b.height = 9.8; b.levels = 2; }
+      else if (b.name === 'Quad Parking Structure' || b.name === 'Gateway Parking Structure') { b.height = 13.6; b.levels = 4; }
+      else if (b.name === 'Hallmark Inn at UC Davis') { b.height = 10.8; b.levels = 3; }
+      else if (b.name === 'U.S. Bicycling Hall of Fame') { b.height = 7.8; b.levels = 2; }
+      else if (b.name === 'Hattie Weber Museum of Davis') { b.height = 6.8; b.levels = 1; }
+      else if (b.name === 'Old City Hall') { b.height = 8.8; b.levels = 2; }
+      else if (b.campusId === 1369) { b.height = 11.2; b.levels = 2; }
+      else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // The district supplies full models. Keep the survey collision polygons
       // here, and keep the plain extrusions for the standalone GIS catalog.
       if(isCampusOnlyMode || ![578,1071,1072].includes(b.campusId))
@@ -1284,21 +1805,44 @@ export function createChunkManager(scene, terrain, lighting) {
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
         (!usingFallbackData || !overlapsAnyRoadCenterline(b.aabb))
       ) {
-        colliders.push({
+        const col = {
           ...b.aabb,
           footprint: b.footprint,
           holes: b.holes,
           baseY,
           topY: baseY + b.height,
           height: b.height,
-        });
+        };
+        colliders.push(col);
+        const gx0 = Math.floor(col.minX / COLLIDER_CELL);
+        const gx1 = Math.floor(col.maxX / COLLIDER_CELL);
+        const gz0 = Math.floor(col.minZ / COLLIDER_CELL);
+        const gz1 = Math.floor(col.maxZ / COLLIDER_CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const gk = colCellKey(gx, gz);
+            let cell = colliderGrid.get(gk);
+            if (!cell) {
+              cell = [];
+              colliderGrid.set(gk, cell);
+            }
+            cell.push(col);
+          }
+        }
       }
       totalBuildings++;
     }
 
-    // 2. Trees (merged trunk + 2-tier low-poly canopy with subtle arboretumCanopy hue variation)
+    // 2. Trees (merged multi-species urban forest: Oaks, Redwoods, Date Palms, Golden Ginkgos, Redbuds)
     const rawTrees = Array.isArray(chunkData?.trees) ? chunkData.trees : [];
     const cTrunk = new THREE.Color(0x5c4330);
+    const cPalmTrunk = new THREE.Color(0x6e5642);
+    const cPalmCollar = new THREE.Color(0x584231);
+    const cPalmDark = new THREE.Color(0x3e6b34);
+    const cPalmLight = new THREE.Color(0x53823b);
+    const cGinkgoA = new THREE.Color(0xd99b26);
+    const cGinkgoB = new THREE.Color(0xe5b53a);
+    const cRedbud = new THREE.Color(0xb8527a);
     const cCanopyBase = new THREE.Color(P.arboretumCanopy);
     const cCanopyTmp = new THREE.Color();
 
@@ -1316,22 +1860,51 @@ export function createChunkManager(scene, terrain, lighting) {
 
       const kind = String(t.kind || 'oak').toLowerCase();
       const hv = hashVal(tx * 0.7, tz * 0.7);
-      const trunkH = kind === 'redwood' ? h * 0.28 : h * 0.42;
-      appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
+      const isPalm = ((tx > 420 && tz < 0) || tz > 780) && kind !== 'redwood' && hv > 0.86;
+      const isGinkgo = !isPalm && tx > -450 && tx < 350 && tz > -120 && tz < 560 && kind !== 'redwood' && hv > 0.84;
+      const isRedbud = !isPalm && !isGinkgo && tz > 220 && kind !== 'redwood' && hv < 0.16;
 
-      cCanopyTmp.copy(cCanopyBase).offsetHSL(
-        (hv - 0.5) * 0.06 + (kind === 'redwood' ? -0.02 : 0),
-        (hv - 0.5) * 0.1,
-        (hv - 0.5) * 0.08 + (kind === 'redwood' ? -0.05 : 0.02),
-      );
-
-      if (kind === 'redwood') {
-        // Tall 3-tier coastal redwood spire
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85, tz, r * 0.92, h * 0.44, 6, cCanopyTmp);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.24, tz, r * 0.72, h * 0.38, 6, cCanopyTmp);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.46, tz, r * 0.48, h * 0.32, 6, cCanopyTmp);
+      if (isPalm) {
+        const trunkH = h * 0.62;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.16, trunkH, r * 0.16, cPalmTrunk);
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.58, tz, r * 0.2, h * 0.08, r * 0.2, cPalmCollar);
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.92, tz, r * 0.28, h * 0.1, r * 0.28, cPalmCollar);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.93, tz, r * 1.25, h * 0.18, 7, cPalmDark);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.99, tz, r, h * 0.16, 7, cPalmLight);
+      } else if (isGinkgo) {
+        const trunkH = h * 0.42;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
+        cCanopyTmp.copy(cGinkgoA).lerp(cGinkgoB, (hv - 0.84) / 0.16);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82, tz, r * 0.96, h * 0.42, 6, cCanopyTmp);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82 + h * 0.24, tz, r * 0.68, h * 0.36, 6, cCanopyTmp);
+      } else if (isRedbud) {
+        const trunkH = h * 0.38;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.2, trunkH, r * 0.2, cTrunk);
+        cCanopyTmp.copy(cCanopyBase).lerp(cRedbud, 0.72).offsetHSL(
+          (hv - 0.08) * 0.04,
+          0.04,
+          (hv - 0.08) * 0.06,
+        );
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76, tz, r, h * 0.42, 6, cCanopyTmp);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76 + h * 0.2, tz, r * 0.74, h * 0.36, 6, cCanopyTmp);
       } else {
-        crown(treeBuilder,tx,baseY+h*.58,tz,Math.min(5.2,r),h,cCanopyTmp);
+        const trunkH = kind === 'redwood' ? h * 0.28 : h * 0.42;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
+
+        cCanopyTmp.copy(cCanopyBase).offsetHSL(
+          (hv - 0.5) * 0.06 + (kind === 'redwood' ? -0.02 : 0),
+          (hv - 0.5) * 0.1,
+          (hv - 0.5) * 0.08 + (kind === 'redwood' ? -0.05 : 0.02),
+        );
+
+        if (kind === 'redwood') {
+          // Tall 3-tier coastal redwood spire
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85, tz, r * 0.92, h * 0.44, 6, cCanopyTmp);
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.24, tz, r * 0.72, h * 0.38, 6, cCanopyTmp);
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.46, tz, r * 0.48, h * 0.32, 6, cCanopyTmp);
+        } else {
+          crown(treeBuilder,tx,baseY+h*.58,tz,Math.min(5.2,r),h,cCanopyTmp);
+        }
       }
       totalTrees++;
     }
@@ -1346,6 +1919,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const cPole = new THREE.Color(0x2a2f36);
     const cBulb = new THREE.Color(0xffe0a8);
     const cHaloWhite = new THREE.Color(0xffffff);
+    let chunkFixtures = fixturesByChunk.get(key);
     // Cap streetlamps per chunk to keep vertex count super crisp
     const lampLimit = Math.min(rawLamps.length, 36);
     for (let i = 0; i < lampLimit; i++) {
@@ -1355,12 +1929,16 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
       if (terrain?.isWater?.(lx, lz)) continue;
       let blockedLamp = false;
-      const checkBoxes = globalBuildingBoxes || colliders;
-      for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
-        const col = checkBoxes[cIdx];
-        if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
-          blockedLamp = true;
-          break;
+      const checkBoxes = globalBuildingGrid
+        ? globalBuildingGrid.get(Math.floor(lx / 64) * 65536 + Math.floor(lz / 64))
+        : colliders;
+      if (checkBoxes) {
+        for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
+          const col = checkBoxes[cIdx];
+          if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
+            blockedLamp = true;
+            break;
+          }
         }
       }
       if (blockedLamp) continue;
@@ -1385,7 +1963,11 @@ export function createChunkManager(scene, terrain, lighting) {
       const bulbY = baseY + lh - 0.24;
       const bulbZ = lz + dirZ * 0.85;
 
-      fixtures.push({x:bulbX,y:baseY+lh-.45,z:bulbZ});
+      if (!chunkFixtures) {
+        chunkFixtures = [];
+        fixturesByChunk.set(key, chunkFixtures);
+      }
+      chunkFixtures.push({ x: bulbX, y: baseY + lh - 0.45, z: bulbZ });
       const start=pools.pos.length/3;
       for(let j=0;j<=16;j++) {
         const angle=j*Math.PI/8;
@@ -1406,48 +1988,36 @@ export function createChunkManager(scene, terrain, lighting) {
 
     let drawCalls = 0;
 
-    const mainGeo = buildBufferGeometry(mainBldgBuilder);
-    if (mainGeo) {
-      const m = new THREE.Mesh(mainGeo, buildingMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
+    const addStaticMesh = (geo, mat, shadow = false) => {
+      const m = new THREE.Mesh(geo, mat);
+      if (shadow) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
       fullGroup.add(m);
       drawCalls++;
-    }
+      return m;
+    };
+
+    const mainGeo = buildBufferGeometry(mainBldgBuilder);
+    const mainMesh = mainGeo ? addStaticMesh(mainGeo, buildingMat, true) : null;
 
     const winGeo = buildBufferGeometry(winBuilder, false);
-    if (winGeo) {
-      const m = new THREE.Mesh(winGeo, windowMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (winGeo) addStaticMesh(winGeo, windowMat);
 
     const treeGeo = buildBufferGeometry(treeBuilder);
-    if (treeGeo) {
-      const m = new THREE.Mesh(treeGeo, treeMat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    const treeMesh = treeGeo ? addStaticMesh(treeGeo, treeMat, true) : null;
 
-    const poolGeo=buildBufferGeometry(pools);
-    if(poolGeo) {
-      fullGroup.add(new THREE.Mesh(poolGeo,spill));
-      drawCalls++;
-    }
+    const poolGeo = buildBufferGeometry(pools);
+    if (poolGeo) addStaticMesh(poolGeo, spill);
+
     const lampGeo = buildBufferGeometry(lampBuilder);
-    if (lampGeo) {
-      const m = new THREE.Mesh(lampGeo, streetlampMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (lampGeo) addStaticMesh(lampGeo, streetlampMat);
+
     const lampHaloGeo = buildBufferGeometry(lampHaloBuilder);
-    if (lampHaloGeo) {
-      const m = new THREE.Mesh(lampHaloGeo, lampHaloMat);
-      fullGroup.add(m);
-      drawCalls++;
-    }
+    if (lampHaloGeo) addStaticMesh(lampHaloGeo, lampHaloMat);
 
     /** @type {any} */ // THREE.Mesh (three is shimmed as any)
     let silMesh = null;
@@ -1456,6 +2026,8 @@ export function createChunkManager(scene, terrain, lighting) {
       silMesh = new THREE.Mesh(silGeo, silhouetteMat);
       silMesh.name = `Silhouette_${key}`;
       silMesh.visible = false;
+      silMesh.matrixAutoUpdate = false;
+      silMesh.updateMatrix();
       rootGroup.add(silMesh);
     }
 
@@ -1467,6 +2039,8 @@ export function createChunkManager(scene, terrain, lighting) {
       cz,
       fullGroup,
       silMesh,
+      mainMesh,
+      treeMesh,
       colliders,
       drawCalls,
     });
@@ -1483,8 +2057,9 @@ export function createChunkManager(scene, terrain, lighting) {
         rootGroup.remove(rec.silMesh);
       }
     }
-    fixtures.length=0;
+    fixturesByChunk.clear();
     chunkMap.clear();
+    colliderGrid.clear();
     lastPlayerCx = Number.NaN;
     lastPlayerCz = Number.NaN;
     activeCount = 0;
@@ -1501,10 +2076,24 @@ export function createChunkManager(scene, terrain, lighting) {
   async function load(url = './data/davis_chunks.json', campusRecords=null) {
     /** @type {any} */ // parsed chunk JSON, shape checked below
     let data = null;
+    let campusLoadFailed = false;
+    const campusFetch = campusRecords
+      ? null
+      : loadCampus().catch((error) => {
+        console.warn('Campus layer unavailable', error);
+        campusLoadFailed = true;
+        return [];
+      });
     try {
-      const res = campusRecords ? null : await fetch(/** @type {string} */ (url));
-      if (res?.ok) {
-        data = await res.json();
+      if (!campusRecords) {
+        if (!url || String(url).endsWith('data/davis_chunks.json')) {
+          data = await loadBaseChunks();
+        } else {
+          const res = await fetch(/** @type {string} */ (url));
+          if (res?.ok) {
+            data = await res.json();
+          }
+        }
       }
     } catch {
       // Fall back below if offline or file not yet generated
@@ -1524,14 +2113,11 @@ export function createChunkManager(scene, terrain, lighting) {
       data = campusChunks(campusRecords);
       usingFallbackData = false;
     } else {
-      try {
-        data = campusChunks(await loadCampus(), data);
-      } catch (error) {
-        console.warn('Campus layer unavailable', error);
-        usingFallbackData = true;
-        data = campusChunks([], data);
-      }
+      const campusData = await campusFetch;
+      if (campusLoadFailed) usingFallbackData = true;
+      data = campusChunks(campusData, data);
     }
+    mergedWorldData = data;
     isCampusOnlyMode = Boolean(data.campusOnly);
     clearChunks();
     chunkSize = Number(data.chunkSizeMeters ?? data.chunkSize ?? CHUNK_SIZE) || CHUNK_SIZE;
@@ -1561,15 +2147,31 @@ export function createChunkManager(scene, terrain, lighting) {
     const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
     const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
 
-    // Pre-collect all building AABBs across every chunk so roadside auto-lamps never clip cross-chunk buildings
-    /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
-    const globalBuildingBoxes = [];
+    // Index all building AABBs into 64m grid cells so roadside auto-lamps never clip cross-chunk buildings
+    /** @type {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>>} */
+    const globalBuildingGrid = new Map();
     for (let eIdx = 0; eIdx < entries.length; eIdx++) {
       const chBldgs = entries[eIdx][2]?.buildings;
       if (!Array.isArray(chBldgs)) continue;
       for (let bIdx = 0; bIdx < chBldgs.length; bIdx++) {
         const nb = normalizeBuilding(chBldgs[bIdx]);
-        if (nb && isValidCollider(nb.aabb)) globalBuildingBoxes.push(nb.aabb);
+        if (!nb || !isValidCollider(nb.aabb)) continue;
+        const box = nb.aabb;
+        const x0 = Math.floor((box.minX - 1.2) / 64);
+        const x1 = Math.floor((box.maxX + 1.2) / 64);
+        const z0 = Math.floor((box.minZ - 1.2) / 64);
+        const z1 = Math.floor((box.maxZ + 1.2) / 64);
+        for (let gx = x0; gx <= x1; gx++) {
+          for (let gz = z0; gz <= z1; gz++) {
+            const gk = gx * 65536 + gz;
+            let cell = globalBuildingGrid.get(gk);
+            if (!cell) {
+              cell = [];
+              globalBuildingGrid.set(gk, cell);
+            }
+            cell.push(box);
+          }
+        }
       }
     }
 
@@ -1578,14 +2180,14 @@ export function createChunkManager(scene, terrain, lighting) {
     for (const [cx, cz, ch] of entries) {
       const key = `${cx},${cz}`;
       builtKeys.add(key);
-      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingBoxes);
+      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingGrid);
     }
 
     // Ensure roadside lamp-only chunks along corridor roads also materialize
     for (const [key, lamps] of autoLampsByChunk) {
       if (builtKeys.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
-      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingBoxes);
+      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingGrid);
     }
 
     // Activate initial chunks around spawn (0, 0)
@@ -1593,32 +2195,10 @@ export function createChunkManager(scene, terrain, lighting) {
     return getStats();
   }
 
-  /** Stream active (3x3) and silhouette (5x5) chunks around player position */
-  function update(playerX, playerZ) {
-    const px = Number.isFinite(playerX) ? playerX : 0;
-    const pz = Number.isFinite(playerZ) ? playerZ : 0;
-    const pcx = Math.floor(px / chunkSize);
-    const pcz = Math.floor(pz / chunkSize);
-
-    const night=Math.min(1,lighting?.getState?.().streetlampIntensity??0);
-    spill.opacity=night*.27;
-    const candidates=[];
-    if(night>.02) for(const f of fixtures) {
-      const d=(f.x-px)**2+(f.z-pz)**2;
-      if(d<42**2) candidates.push({f,d});
-    }
-    candidates.sort((a,b)=>a.d-b.d);
-    lights.forEach((light,i)=>{
-      const c=candidates[i];
-      light.intensity=c?night*105*Math.min(1,(42-Math.sqrt(c.d))/14):0;
-      if(c) light.position.set(c.f.x,c.f.y,c.f.z);
-    });
-    if (pcx === lastPlayerCx && pcz === lastPlayerCz) return;
-    lastPlayerCx = pcx;
-    lastPlayerCz = pcz;
-
+  function applyChunkVisibility(pcx, pcz) {
     const fullR = BUDGET.activeChunkRadius;       // 1 -> 3x3
-    const silR = BUDGET.silhouetteChunkRadius;    // 2 -> 5x5
+    const silR = qualityTier === 'low' ? fullR : BUDGET.silhouetteChunkRadius;    // 2 -> 5x5
+    const allowShadows = qualityTier !== 'low';
 
     activeCount = 0;
     silhouetteCount = 0;
@@ -1628,6 +2208,9 @@ export function createChunkManager(scene, terrain, lighting) {
       if (dist <= fullR) {
         rec.fullGroup.visible = true;
         if (rec.silMesh) rec.silMesh.visible = false;
+        if (rec.mainMesh) rec.mainMesh.castShadow = allowShadows;
+        // Only the player's current chunk casts canopy shadows; adjacent chunks keep geometry & receiveShadow
+        if (rec.treeMesh) rec.treeMesh.castShadow = allowShadows && dist === 0;
         activeCount++;
       } else if (dist <= silR) {
         rec.fullGroup.visible = false;
@@ -1640,32 +2223,103 @@ export function createChunkManager(scene, terrain, lighting) {
     }
   }
 
-  /** Return AABB colliders `{ minX, maxX, minZ, maxZ }[]` for buildings within `radius` meters of (x, z) */
-  function getCollidersNear(x, z, radius = 25) {
-    const r = Math.max(1, radius);
-    const minCx = Math.floor((x - r) / chunkSize)-1;
-    const maxCx = Math.floor((x + r) / chunkSize)+1;
-    const minCz = Math.floor((z - r) / chunkSize)-1;
-    const maxCz = Math.floor((z + r) / chunkSize)+1;
+  /** @param {'low' | 'medium' | 'high'} tier */
+  function setQualityTier(tier) {
+    qualityTier = tier === 'low' || tier === 'high' ? tier : 'medium';
+    if (Number.isFinite(lastPlayerCx) && Number.isFinite(lastPlayerCz)) {
+      applyChunkVisibility(lastPlayerCx, lastPlayerCz);
+    }
+  }
 
-    const out = [];
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const rec = chunkMap.get(`${cx},${cz}`);
-        if (!rec) continue;
-        const cols = rec.colliders;
-        for (let i = 0; i < cols.length; i++) {
-          const c = cols[i];
-          if (!isValidCollider(c)) continue;
-          if (c.maxX >= x - r && c.minX <= x + r && c.maxZ >= z - r && c.minZ <= z + r) {
-            if (!isCampusOnlyMode && overlapsAnyRamp(c)) continue;
-            if (usingFallbackData && overlapsAnyRoadCenterline(c)) continue;
-            out.push(c);
+  /** Stream active (3x3) and silhouette (5x5) chunks around player position */
+  function update(playerX, playerZ) {
+    const px = Number.isFinite(playerX) ? playerX : 0;
+    const pz = Number.isFinite(playerZ) ? playerZ : 0;
+    const pcx = Math.floor(px / chunkSize);
+    const pcz = Math.floor(pz / chunkSize);
+
+    const night = Math.min(1, lighting?.getState?.().streetlampIntensity ?? 0);
+    spill.opacity = night * 0.27;
+    spill.visible = spill.opacity > 0.004;
+
+    if (night > 0.02 && qualityTier !== 'low') {
+      /** @type {{ x: number, y: number, z: number } | null} */
+      let best0 = null;
+      /** @type {{ x: number, y: number, z: number } | null} */
+      let best1 = null;
+      let d0 = 42 * 42;
+      let d1 = 42 * 42;
+      for (let dcx = -1; dcx <= 1; dcx++) {
+        for (let dcz = -1; dcz <= 1; dcz++) {
+          const list = fixturesByChunk.get(`${pcx + dcx},${pcz + dcz}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const f = list[i];
+            const dx = f.x - px;
+            const dz = f.z - pz;
+            const dSq = dx * dx + dz * dz;
+            if (dSq >= d1) continue;
+            if (dSq < d0) {
+              best1 = best0; d1 = d0;
+              best0 = f; d0 = dSq;
+            } else {
+              best1 = f; d1 = dSq;
+            }
+          }
+        }
+      }
+      lights[0].visible = Boolean(best0);
+      lights[1].visible = Boolean(best1);
+      applyLightSlot(lights[0], best0, d0, night);
+      applyLightSlot(lights[1], best1, d1, night);
+    } else {
+      for (let i = 0; i < lights.length; i++) {
+        lights[i].intensity = 0;
+        lights[i].visible = false;
+      }
+    }
+    if (pcx === lastPlayerCx && pcz === lastPlayerCz) return;
+    lastPlayerCx = pcx;
+    lastPlayerCz = pcz;
+    applyChunkVisibility(pcx, pcz);
+  }
+
+  /**
+   * Populate and return AABB colliders `{ minX, maxX, minZ, maxZ }[]` within `radius` meters of (x, z).
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [radius]
+   * @param {any[] | null} [out]
+   */
+  function getCollidersNear(x, z, radius = 25, out = null) {
+    const r = Math.max(1, radius);
+    const minX = x - r;
+    const maxX = x + r;
+    const minZ = z - r;
+    const maxZ = z + r;
+    const gx0 = Math.floor(minX / COLLIDER_CELL);
+    const gx1 = Math.floor(maxX / COLLIDER_CELL);
+    const gz0 = Math.floor(minZ / COLLIDER_CELL);
+    const gz1 = Math.floor(maxZ / COLLIDER_CELL);
+
+    const target = out || [];
+    target.length = 0;
+    seenChunkCols.clear();
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const cell = colliderGrid.get(colCellKey(gx, gz));
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const c = cell[i];
+          if (seenChunkCols.has(c)) continue;
+          seenChunkCols.add(c);
+          if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) {
+            target.push(c);
           }
         }
       }
     }
-    return out;
+    return target;
   }
 
   function getRoadSegments() {
@@ -1685,10 +2339,7 @@ export function createChunkManager(scene, terrain, lighting) {
 
   function dispose() {
     clearChunks();
-    while (roadsGroup.children.length > 0) {
-      const ch = roadsGroup.children.pop();
-      ch?.geometry?.dispose?.();
-    }
+    clearRoadGroup(roadsGroup);
     poleBulbEmissiveMap.dispose();
     spill.dispose();
     lampHaloTex?.dispose?.();
@@ -1698,8 +2349,10 @@ export function createChunkManager(scene, terrain, lighting) {
   return {
     load,
     update,
+    setQualityTier,
     getCollidersNear,
     getRoadSegments,
+    getMergedData: () => mergedWorldData,
     getStats,
     dispose,
   };

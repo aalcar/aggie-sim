@@ -5,6 +5,8 @@ import {loadCampus,bounds} from './campus.js';
 import {createChunkManager} from './chunks.js';
 import {createTerrain} from './terrain.js';
 import {createLandmarks} from './landmarks.js';
+import {createBuildings} from './buildings/index.js';
+import {storeWorldPoint} from './storefronts.js';
 import {rideFrame,railCamera,liveries} from './rail.js';
 import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
 
@@ -36,6 +38,8 @@ function resize(){
 orbit.addEventListener('change',render);
 addEventListener('resize',resize);
 let animation=0;
+/** @type {any} */
+let detailedBuildings=null;
 function show(label,target,eye,detail=true) {
   cancelAnimationFrame(animation);
   if(animation) {
@@ -47,6 +51,9 @@ function show(label,target,eye,detail=true) {
   streetScene.visible=false;
   models.visible=detail;
   catalog.visible=!detail;
+  if(detail && detailedBuildings) {
+    detailedBuildings.update(0.016,{x:target[0],y:target[1],z:target[2]},{streetlampIntensity:0.35});
+  }
   $('output').textContent=label;
   const lat=WORLD_ORIGIN.lat-eye[2]/WORLD_ORIGIN.metersPerLatDegree;
   const lon=WORLD_ORIGIN.lon+eye[0]/WORLD_ORIGIN.metersPerLonDegree;
@@ -60,6 +67,7 @@ function show(label,target,eye,detail=true) {
 try {
   const landmarks=createLandmarks(models,terrain,null);
   let trainIndex=0;
+  detailedBuildings=createBuildings(models,terrain,null);
   const station=CAMPUS_LANDMARKS.AMTRAK_DEPOT;
   const {x,z}=latLonToWorld(station.lat,station.lon);
   async function worldView(label,target,eye) {
@@ -117,11 +125,15 @@ try {
     await worldView(...initial);
   }
   $('#fifth').onclick=()=>worldView('5th & G · P line',[854,3,-618],[835,4,-626]);
-  $('#plaza').onclick=()=>worldView('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]);
-  $('#pizza').onclick=()=>worldView("Woodchuck’s Pizza",[915,2,-278],[904,2.4,-274]);
-  $('#dining').onclick=()=>worldView('Woodchuck’s · Dining room',[916,1.6,-282],[913.6,2.1,-277.5]);
-  $('#depot').onclick=()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]);
-  $('#rail').onclick=()=>{
+  const pizzaTarget=storeWorldPoint('WOODCHUCKS_PIZZA',1.5,0);
+  const pizzaEye=storeWorldPoint('WOODCHUCKS_PIZZA',-9,2);
+  const diningTarget=storeWorldPoint('WOODCHUCKS_PIZZA',2.8,-2);
+  const diningEye=storeWorldPoint('WOODCHUCKS_PIZZA',-0.8,1.2);
+  $('#plaza').addEventListener('click', ()=>worldView('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]));
+  $('#pizza').addEventListener('click', ()=>worldView("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]));
+  $('#dining').addEventListener('click', ()=>worldView('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]));
+  $('#depot').addEventListener('click', ()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]));
+  $('#rail').addEventListener('click', ()=>{
     const start=performance.now();
     const departure=rideFrame(0,0);
     const first=railCamera(departure.x,departure.z);
@@ -147,14 +159,12 @@ try {
       }
     }
     animation=requestAnimationFrame(tick);
-  };
-  $('#mu').onclick=()=>show('Memorial Union',[0,4,-24],[2,6,3]);
-  $('#lounge').onclick=()=>show('Memorial Union · Lounge',[6,1.7,-24],[.2,2.1,-17]);
-  $('#coffee').onclick=()=>show('ASUCD Coffee House',[-11,1.8,-28],[-6,2.15,-17]);
-  const library=CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
-  const sh=latLonToWorld(library.lat,library.lon);
-  $('#library').onclick=()=>show('Shields Library',[sh.x,6,sh.z+9],[sh.x-10,5,sh.z-23]);
-  $('#reading').onclick=()=>show('Shields Library · Reading room',[sh.x+11,2,sh.z+16],[sh.x,2,sh.z+10]);
+  });
+  $('#mu').addEventListener('click', ()=>show('Memorial Union',[-8,8,-42],[4,14,18]));
+  $('#lounge').addEventListener('click', ()=>show('Memorial Union · Lounge',[-6,3,-52],[2,4,-36]));
+  $('#coffee').addEventListener('click', ()=>show('ASUCD Coffee House',[-36,3,-24],[-16,5,-10]));
+  $('#library').addEventListener('click', ()=>show('Shields Library',[30,8,226],[16,14,174]));
+  $('#reading').addEventListener('click', ()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]));
   resize();
   const initialTrain=liveries.indexOf(new URLSearchParams(location.search).get('tour')??'');
   if(initialTrain>=0) {
@@ -178,8 +188,8 @@ try {
     if(!options.has(label)) options.set(label,b);
   }
   for(const [name] of views) if(![...options.keys()].some(k=>k.startsWith(name))) options.set(name,null);
-  for(const name of [...options.keys()].sort()) $('#places').append(new Option(name,name));
-  $('form').onsubmit=e=>{
+  for(const name of [...options.keys()].toSorted()) $('#places').append(new Option(name,name));
+  $('form').addEventListener('submit', e=>{
     e.preventDefault();
     const q=$('input').value.trim().toLowerCase();
     const match=[...options].find(([key])=>key.toLowerCase().startsWith(q));
@@ -187,12 +197,12 @@ try {
     const [label,b]=match;
     const view=views.find(([name])=>label.split(' · ')[0]===name);
     if(view) return worldView(view[0],view[1],view[2]);
-    const {x,z,left,right,top,bottom}=bounds(b);
+    const {x:bx,z:bz,left,right,top,bottom}=bounds(b);
     const distance=Math.max(right-left,bottom-top,b.height,18);
-    manager.update(x,z);
+    manager.update(bx,bz);
     const source=(b.photo?'Photo-guided palette':'Estimated palette')+' · '+(b.measured?'GIS height':'Estimated height');
-    show(label+' · '+source,[x,b.height*.4,z],[x+distance*.68,b.height+distance*.55,z+distance],false);
-  };
+    show(label+' · '+source,[bx,b.height*.4,bz],[bx+distance*.68,b.height+distance*.55,bz+distance],false);
+  });
 } catch(error) {
   $('output').textContent=error instanceof Error ? error.message : String(error);
   console.error(error);

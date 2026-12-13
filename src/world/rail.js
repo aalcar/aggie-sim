@@ -62,8 +62,8 @@ export function railCamera(x,z) {
 // Scope the two interaction points to the station level. The shared spot
 // registry drives both the minimap and the existing hold-E payout handlers.
 export function stationServices(spots) {
-  const services=['FENCE','CHOP'].map(kind=>({
-    ...FENCER,kind,id:'SAC_'+kind,radius:4,name:'Amtrak Fence',
+  const services=['FENCE','CHOP'].map((kind)=>Object.assign({}, FENCER, {
+    kind,id:'SAC_'+kind,radius:4,name:'Amtrak Fence',
   }));
   return {
     load() {

@@ -79,44 +79,20 @@ export function siloDistrict(root,{box,cyl,mats:m,geo,mat,sign,collide,shopColli
       for(let j=-3;j<=3;j++) panel(g,0,6+j*.15,z-.24,1.22,.06,.08,cream);
     }
   }
-  const hall=group('Silo',-308.5,345.1,Math.PI/2);
-  barn(hall,10.2,60,5.6,3);
-  for(const [name,x,z,w,d,h] of siloBlocks) collide(x,z,w,d,name,h);
-  const wing=group('Silo west wing',-323,358);
-  barn(wing,14,55,5.9,3.2);
-
-  const tower=group('Ivy silo',-292.8,337.9);
-  circle(siloTower.x,siloTower.z,siloTower.r,'SILO_TOWER',15);
-  cyl(tower,3.1,3.15,11,0,5.5,0,shake,32);
-  cyl(tower,3.81,3.81,.24,0,10.95,0,cedar,32);
-  cyl(tower,.13,3.93,3.5,0,12.75,0,roof,32);
-  cyl(tower,.05,.16,1.2,0,14.9,0,m.steel);
-  panel(tower,.22,15.36,0,.57,.26,.07,black);
+  // B04 supplies both historic towers, the main hall and their colliders.
+  // Dress its western cylinder with ivy, keeping the moving vane clear.
+  for(const [name,x,z,w,d,h] of siloBlocks) if(name==='BIKE_BARN') collide(x,z,w,d,name,h);
+  const tower=group('Ivy silo',siloTower.x,siloTower.z);
   const foliage=geo(new T.IcosahedronGeometry(1,0));
   for(let i=0;i<36;i++){
     const a=i*Math.PI/18,s=Math.sin(a),c=Math.cos(a);
-    panel(tower,3.39*s,10.74,3.39*c,.12,.24,.87,cream).rotation.y=a;
-    if(i%9===0) panel(tower,3.1*s,9.42,3.1*c,.95,1.55,.16,glass).rotation.y=a;
     const h=7.9+Math.sin(i*1.28)*.64;
     for(let j=0;j<8;j++){
       const tuft=new T.Mesh(foliage,(i+j*3)%5?ivy:leaf);
       tuft.scale.set(.62,.96,.62);
-      tuft.position.set(s*3.1,.65+j*h/8,c*3.1);tower.add(tuft);
+      tuft.position.set(s*3.36,.65+j*h/8,c*3.36);tower.add(tuft);
     }
   }
-  // North entrance faces the cycle route. West of it the tower meets the eaves.
-  const doors=group('Silo entrance',-284.6,340);
-  panel(doors,-10,.01,-4,40,.09,8,m.concrete);
-  panel(doors,0,.011,-8.8,4,.09,3,m.concrete);
-  panel(doors,0,1.82,-.28,4.78,3.62,.28,cream);
-  for(const s of [-1,1]){
-    panel(doors,s*1.08,1.61,-.48,1.98,3.08,.17,glass);
-    panel(doors,s*.26,1.52,-.61,.06,.73,.09,silver);
-    for(let i=0;i<3;i++) panel(doors,s*1.08,1+i*.79,-.59,2,.06,.06,cream);
-  }
-  panel(doors,0,4.04,-1.26,6,.21,2.65,roof).rotation.x=-.12;
-  label(doors,'THE  SILO',0,3.75,-2.61,4.05,.64);
-  label(hall,'THE  SILO',0,3.9,-30.12,5,.8);
   const bike=group('ASUCD Bike Barn',-239.8,360.9);
   barn(bike,13.2,39.2,4.85,3.46);
   entry(bike,-19.66);
@@ -282,6 +258,7 @@ export function siloDistrict(root,{box,cyl,mats:m,geo,mat,sign,collide,shopColli
   designCenter(group('Engineering Student Design Center',shop.x,shop.z,shop.yaw),{panel,label,cyl,paint,mat,m});
   shopCollider();
   batchArchitecture(site,disposables);
+  return site;
 }
 
 function rockHall(g,panel,label,cyl,{cream,glass,ash,black,silver}) {

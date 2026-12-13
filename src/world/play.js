@@ -13,9 +13,9 @@ import { objects } from './objects.js';
 const $=selector=>document.querySelector(selector);
 const silo=CAMPUS_LANDMARKS.SILO_CASINO;
 const cabinets=latLonToWorld(silo.lat,silo.lon);
-const stops=[SPOTS.find(s=>s.kind==='COFFEE'),...Object.values(CAMPUS_LANDMARKS).map(l=>({
-  name:l.name,...latLonToWorld(l.lat,l.lon),
-})),...SPOTS.filter(s=>s.kind==='REGISTER')];
+const stops=[SPOTS.find(s=>s.kind==='COFFEE'),...Object.values(CAMPUS_LANDMARKS).map((l)=>Object.assign({
+  name:l.name,
+}, latLonToWorld(l.lat,l.lon))),...SPOTS.filter(s=>s.kind==='REGISTER')];
 
 async function play() {
   const response=await fetch(new URL('../../data/davis.json',import.meta.url));

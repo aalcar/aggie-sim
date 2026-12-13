@@ -1,13 +1,44 @@
-import { campusChunks, loadCampus, bounds } from '../world/campus.js';
+import { campusChunks, loadCampus, loadBaseChunks, loadSurvey, bounds } from '../world/campus.js';
+
+// Surveyed Arboretum bridges across Putah Creek (matches src/world/terrain.js BRIDGES).
+const BRIDGES = [
+  [-649.1, 1071.7, -643.9, 1091.5, 2.4], [634.5, 190.3, 636.5, 203.7, 1.7],
+  [-349.7, 940.6, -336.1, 957.1, 1.7], [-230.8, 885.7, -230.4, 848.7, 5.5],
+  [-236.9, 847.8, -237.8, 888.7, 1.6], [-223.8, 882.3, -223.6, 845.7, 1.6],
+  [-65.4, 792.2, -73.3, 777.4, 1.7], [65.9, 709.2, 60.4, 684.4, 11.4],
+  [115.8, 618.6, 102.2, 611, 1.7], [193.3, 369.7, 209.4, 376.4, 1.7],
+  [326, 263.3, 329.7, 281, 1.7], [334.5, 247.5, 338.9, 267.8, 5.5],
+  [416.1, 228.3, 408.3, 200.8, 2.4], [494.2, 192.8, 496.4, 204.2, 1.7],
+  [659, 197, 653.1, 205.5, 1.7],
+].map(([a, b, c, d, w]) => ({
+  x: (a + c) / 2,
+  z: (b + d) / 2,
+  w,
+  angle: Math.atan2(c - a, d - b),
+  span: Math.max(27, Math.hypot(c - a, d - b) + 5),
+}));
 
 // Prebuild paths once. The two canvases share geometry, not view transforms.
-export async function buildingLayer(landmarks) {
-  const [campus, base, survey] = await Promise.all([
-    loadCampus(),
-    fetch(new URL('../../data/davis_chunks.json', import.meta.url)).then(r => r.json()),
-    fetch(new URL('../../data/davis.json',import.meta.url)).then(r=>r.json()),
-  ]);
-  const { chunks } = campusChunks(campus, base);
+/**
+ * @param {any[]} landmarks
+ * @param {any} [preloadedMerged]
+ */
+export async function buildingLayer(landmarks, preloadedMerged = null) {
+  let merged = preloadedMerged;
+  /** @type {any} */
+  let survey;
+  if (merged && merged.chunks) {
+    survey = await loadSurvey();
+  } else {
+    const [campus, base, surveyData] = await Promise.all([
+      loadCampus(),
+      loadBaseChunks(),
+      loadSurvey(),
+    ]);
+    merged = campusChunks(campus, base);
+    survey = surveyData;
+  }
+  const { chunks } = merged;
   const tiles = [];
   for (const block of Object.values(chunks)) {
     const path = new Path2D();
@@ -28,17 +59,30 @@ export async function buildingLayer(landmarks) {
     }
     tiles.push({path, labels, x:block.cx * 250, z:block.cz * 250});
   }
-  const trails=new Path2D(), lawns=new Path2D(), structures=new Path2D();
+  const trails=new Path2D(), lawns=new Path2D(), parking=new Path2D(), quadPaths=new Path2D(), bridges=new Path2D(), structures=new Path2D();
   for (const [kind,points] of survey.paths) {
     if (kind!=='walk' && kind!=='bike') continue;
     trails.moveTo(points[0][0],points[0][1]);
     for(let i=1;i<points.length;i++) trails.lineTo(points[i][0],points[i][1]);
   }
   for (const [kind,ring] of survey.areas) {
-    if (kind!=='grass') continue;
-    lawns.moveTo(ring[0][0],ring[0][1]);
-    for(let i=1;i<ring.length;i++) lawns.lineTo(ring[i][0],ring[i][1]);
-    lawns.closePath();
+    const target = kind === 'grass' ? lawns : kind === 'parking' ? parking : null;
+    if (!target || !ring?.length) continue;
+    target.moveTo(ring[0][0],ring[0][1]);
+    for(let i=1;i<ring.length;i++) target.lineTo(ring[i][0],ring[i][1]);
+    target.closePath();
+  }
+  // Main Quad Centennial Walk, Centennial Circle, and Central Park Farmers Market Pavilion Promenade
+  quadPaths.moveTo(-2.7, 18.5);
+  quadPaths.lineTo(28.4, 158.3);
+  quadPaths.moveTo(12.60 + 7.2, 87.30);
+  quadPaths.arc(12.60, 87.30, 7.2, 0, Math.PI * 2);
+  quadPaths.moveTo(462.0, -358.4);
+  quadPaths.lineTo(479.4, -280.4);
+  for (const { x, z, w, angle, span } of BRIDGES) {
+    const deck = new Path2D();
+    deck.rect(-w, -span / 2, w * 2, span);
+    bridges.addPath(deck, new DOMMatrix().translate(x, z).rotate((-angle * 180) / Math.PI));
   }
   for (const c of landmarks) {
     if (!c) continue;
@@ -53,7 +97,7 @@ export async function buildingLayer(landmarks) {
       structures.rect(c.minX, c.minZ, c.maxX - c.minX, c.maxZ - c.minZ);
     }
   }
-  return {tiles, trails, lawns, structures};
+  return {tiles, trails, lawns, parking, quadPaths, bridges, structures};
 }
 
 export function drawBase(ctx, layer, roads, project, scale, w, h) {
@@ -65,12 +109,22 @@ export function drawBase(ctx, layer, roads, project, scale, w, h) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   if(layer) {
-    ctx.fillStyle='#1c4943';
+    ctx.fillStyle='#1b4a43';
     ctx.fill(layer.lawns);
+    ctx.strokeStyle='#286357';
+    ctx.lineWidth=0.9/scale;
+    ctx.stroke(layer.lawns);
+    ctx.fillStyle='#182635';
+    ctx.fill(layer.parking);
     if(scale>.48) {
       ctx.strokeStyle='#455e67';
       ctx.lineWidth=Math.max(.85/scale,1.65);
       ctx.stroke(layer.trails);
+    }
+    if(scale>.35) {
+      ctx.strokeStyle='#8a6f5a';
+      ctx.lineWidth=Math.max(1.2/scale,2.2);
+      ctx.stroke(layer.quadPaths);
     }
     ctx.fillStyle='#51677e';
     ctx.strokeStyle='#85a1bc';
@@ -121,6 +175,13 @@ export function drawBase(ctx, layer, roads, project, scale, w, h) {
     ctx.stroke();
     ctx.setLineDash([]);
     if (label?.name && scale>.68 && longest*scale>105) names.push(label);
+  }
+  if (layer && scale > 0.35) {
+    ctx.fillStyle = '#c49a6c';
+    ctx.strokeStyle = '#c49a6c';
+    ctx.lineWidth = Math.max(0.9 / scale, 0.5);
+    ctx.fill(layer.bridges);
+    ctx.stroke(layer.bridges);
   }
   ctx.restore();
   return names;

@@ -183,4 +183,5 @@ export function fifthG(root,{box,cyl,mats:m,geo,collide,disposables,ground,sign}
   part(12.8,.045,30.5,6.4,.117,29,m.concrete);
   part(-11.8,.045,22.5,4.4,.117,17,m.concrete);
   batchArchitecture(block,disposables);
+  return block;
 }

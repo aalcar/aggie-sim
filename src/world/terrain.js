@@ -24,10 +24,6 @@ const CULVERT_CENTER = { x: ARBORETUM_FENCE_POS.x, z: ARBORETUM_FENCE_POS.z };
 const CULVERT_RADIUS = 24;
 const CULVERT_FLOOR_Y = -1.4;
 
-const SILO_PIT_CENTER = { x: -290, z: 360 };
-const SILO_PIT_RADIUS = 14;
-const SILO_PIT_FLOOR_Y = -3.4;
-
 const WATER_SURFACE_Y = -1.6;
 
 // OSM bridge endpoints and half widths. Extend decks onto both dry banks.
@@ -48,6 +44,19 @@ const BRIDGES = [
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
+}
+
+const QUAD_YAW = 0.2189; // Real surveyed UC Davis Main Quad rotation (12.54 deg)
+const QUAD_COS = Math.cos(QUAD_YAW);
+const QUAD_SIN = Math.sin(QUAD_YAW);
+
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq <= 1e-8) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
 }
 
 // Index nearby shoreline features so a normal height query in town is O(1).
@@ -103,26 +112,6 @@ function relief(x,z) {
   return y;
 }
 
-/** Compute Silo Sub-Basement Speakeasy pit height with smooth NE ramp */
-function getSiloPitHeight(x, z) {
-  const dx = x - SILO_PIT_CENTER.x;
-  const dz = z - SILO_PIT_CENTER.z;
-  const r = Math.hypot(dx, dz);
-  if (r >= 21) return 0;
-
-  // Direction toward north-east (+X, -Z) gets a gentle extended ramp out to 20.5m
-  const neDot = r > 0.001 ? ((dx * Math.SQRT1_2 - dz * Math.SQRT1_2) / r) : 0;
-  const rampBias = smoothstep(0.15, 0.85, neDot);
-  const outerRadius = SILO_PIT_RADIUS + rampBias * 6.5; // 14m around pit, 20.5m along NE ramp
-  const innerRadius = 7.2;
-
-  if (r <= innerRadius) return SILO_PIT_FLOOR_Y;
-  if (r >= outerRadius) return 0;
-
-  const t = smoothstep(innerRadius, outerRadius, r);
-  return SILO_PIT_FLOOR_Y * (1 - t);
-}
-
 /** Terrain bed height (used for visual ground mesh so water flows visibly under bridges) */
 function getBedHeight(x, z, shore=shoreDistance(x,z)) {
   let y = shore < 4 ? 2 * WATER_SURFACE_Y * (1-smoothstep(-4,4,shore)) : relief(x,z);
@@ -140,12 +129,6 @@ function getBedHeight(x, z, shore=shoreDistance(x,z)) {
     if (rc < 16 && y < CULVERT_FLOOR_Y) {
       y = CULVERT_FLOOR_Y;
     }
-  }
-
-  // Silo Sub-Basement Speakeasy sunken concrete court
-  const pitY = getSiloPitHeight(x, z);
-  if (pitY < 0 && pitY < y) {
-    y = pitY;
   }
 
   return y;
@@ -207,6 +190,7 @@ function buildGroundMesh() {
   const vertices=new Map();
   const cTurf = new THREE.Color(P.yoloTurf);
   const cQuadLush = new THREE.Color(0x5b8a42);
+  const cQuadPathTint = new THREE.Color(0xc29e7a);
   const cRiparian = new THREE.Color(P.arboretumCanopy);
   const cBankDirt = new THREE.Color(0x8a7958);
   const cCreekBed = new THREE.Color(0x28434a);
@@ -229,10 +213,77 @@ function buildGroundMesh() {
     const n = smoothNoise(wx * 0.015, wz * 0.015);
     cTmp.copy(cTurf).offsetHSL(0, (n - 0.5) * 0.06, (n - 0.5) * 0.06);
 
-    // Lusher UC Davis Quad lawn between MU (0, 0) and Shields (0, 244)
-    const quadDist = Math.hypot(wx * 0.85, (wz - 110) * 0.65);
-    if (quadDist < 170) {
-      cTmp.lerp(cQuadLush, (1 - smoothstep(40, 170, quadDist)) * 0.55);
+    // Lusher UC Davis Main Quad lawns aligned to real 0.2189 rad geometry
+    // (Area[37] West Lawn (-23.55, 97.05) & Area[92] East Lawn (48.00, 79.95))
+    if (wx > -96 && wx < 114 && wz > -18 && wz < 190) {
+      const qdx = wx - 12.60;
+      const qdz = wz - 87.30;
+      const qu = qdx * QUAD_COS - qdz * QUAD_SIN;
+      const qv = qdx * QUAD_SIN + qdz * QUAD_COS;
+      const quadDist = Math.hypot(qu * 0.78, qv * 0.86);
+      let quadGrassW = quadDist < 120 ? (1 - smoothstep(40, 120, quadDist)) * 0.25 : 0;
+
+      // Area[37] West Lawn (-23.55, 97.05) rotated ~70m x 132m
+      const wdx = wx + 23.55;
+      const wdz = wz - 97.05;
+      const wu = Math.abs(wdx * QUAD_COS - wdz * QUAD_SIN);
+      const wv = Math.abs(wdx * QUAD_SIN + wdz * QUAD_COS);
+      if (wu < 37 && wv < 68) {
+        const westW = (1 - smoothstep(28, 37, wu)) * (1 - smoothstep(58, 68, wv));
+        quadGrassW = Math.max(quadGrassW, westW * 0.68);
+      }
+
+      // Area[92] East Lawn (48.00, 79.95) rotated ~69m x 133m
+      const edx = wx - 48.00;
+      const edz = wz - 79.95;
+      const eu = Math.abs(edx * QUAD_COS - edz * QUAD_SIN);
+      const ev = Math.abs(edx * QUAD_SIN + edz * QUAD_COS);
+      if (eu < 37 && ev < 68) {
+        const eastW = (1 - smoothstep(28, 37, eu)) * (1 - smoothstep(58, 68, ev));
+        quadGrassW = Math.max(quadGrassW, eastW * 0.68);
+      }
+
+      if (quadGrassW > 0) {
+        cTmp.lerp(cQuadLush, quadGrassW);
+      }
+    }
+
+    // Lush emerald Central Park lawn shading (x in [375..495], z in [-518..-252])
+    if (wx > 368 && wx < 504 && wz > -526 && wz < -244) {
+      const fx = Math.min(smoothstep(370, 386, wx), 1 - smoothstep(484, 502, wx));
+      const fz = Math.min(smoothstep(-524, -508, wz), 1 - smoothstep(-262, -246, wz));
+      const parkW = fx * fz;
+      if (parkW > 0) {
+        cTmp.lerp(cQuadLush, parkW * 0.75);
+      }
+    }
+
+    // Warm brick-sandstone path under-tinting along real surveyed Main Quad walkways
+    if (wx > -84 && wx < 104 && wz > -6 && wz < 176) {
+      let quadPathW = 0;
+      // Centennial Walk spine: (-2.7, 18.5) -> (28.4, 158.3)
+      const dSpine = distToSegment(wx, wz, -2.7, 18.5, 28.4, 158.3);
+      if (dSpine < 4.8) {
+        quadPathW = Math.max(quadPathW, 1 - smoothstep(1.8, 4.8, dSpine));
+      }
+      // Centennial Center Circle around (12.60, 87.30), r = 8.5m
+      const dCircle = Math.hypot(wx - 12.60, wz - 87.30);
+      if (dCircle < 8.5) {
+        quadPathW = Math.max(quadPathW, 1 - smoothstep(4.5, 8.5, dCircle));
+      }
+      // Quad Perimeter Loop: North, East, South, West walks
+      const dNorth = distToSegment(wx, wz, 70.2, 2.0, -76.2, 36.4);
+      if (dNorth < 4.2) quadPathW = Math.max(quadPathW, 1 - smoothstep(1.4, 4.2, dNorth));
+      const dEast = distToSegment(wx, wz, 70.2, 2.0, 95.8, 138.5);
+      if (dEast < 4.2) quadPathW = Math.max(quadPathW, 1 - smoothstep(1.4, 4.2, dEast));
+      const dSouth = distToSegment(wx, wz, 95.8, 138.5, -45.5, 167.6);
+      if (dSouth < 4.2) quadPathW = Math.max(quadPathW, 1 - smoothstep(1.4, 4.2, dSouth));
+      const dWest = distToSegment(wx, wz, -76.2, 36.4, -45.5, 167.6);
+      if (dWest < 4.2) quadPathW = Math.max(quadPathW, 1 - smoothstep(1.4, 4.2, dWest));
+
+      if (quadPathW > 0) {
+        cTmp.lerp(cQuadPathTint, quadPathW * 0.42);
+      }
     }
 
     // Golden Yolo dirt & pasture near Tercero Dairy Cows
@@ -263,13 +314,6 @@ function buildGroundMesh() {
       cTmp.lerp(rc < 13 ? cCulvert : cCulvertDark, cw * 0.92);
     }
 
-    // Silo Sub-Basement Speakeasy concrete court
-    const rp = Math.hypot(wx - SILO_PIT_CENTER.x, wz - SILO_PIT_CENTER.z);
-    if (rp < 22) {
-      const pw = 1 - smoothstep(9, 22, rp);
-      cTmp.lerp(rp < 9 ? cCulvertDark : cCulvert, pw * 0.94);
-    }
-
     colors.push(cTmp.r,cTmp.g,cTmp.b);
     return index;
   }
@@ -281,15 +325,16 @@ function buildGroundMesh() {
   for (let x=-1536;x<1536;x+=64) {
     for (let z=-768;z<1600;z+=64) {
       const wet=shores.has(cellKey(x,z));
-      const pit=Math.abs(x+32-SILO_PIT_CENTER.x)<56 && Math.abs(z+32-SILO_PIT_CENTER.z)<56;
       for (let u=x;u<x+64;u+=16) {
         for (let v=z;v<z+64;v+=16) {
           // Refine slopes only. Half the tile diagonal plus the bank width
           // is under 16 m, so transitions always meet on level ground.
           const garden=u>=-1312 && u< -464 && v>=1088 && v<1472;
+          const mainQuad = u >= -88 && u < 104 && v >= -8 && v < 184;
+          const centralPark = u >= 368 && u < 512 && v >= -528 && v < -240;
           const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
           const bank=wet && shoreDistance(u+8,v+8)<16;
-          const step=pit || basin || bank ? 2 : garden ? 4 : 16;
+          const step = basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
           for (let a=u;a<u+16;a+=step) {
             for (let b=v;b<v+16;b+=step) patch(a,b,a+step,b+step);
           }
@@ -319,6 +364,8 @@ function buildGroundMesh() {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'YoloPlainTerrain';
   mesh.receiveShadow = true;
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
   return {mesh,water};
 }
 
@@ -326,6 +373,9 @@ function buildGroundMesh() {
 // terrain clips the shoreline naturally, including both open lake basins.
 function buildWaterMesh(tiles) {
   const positions=[], colors=[];
+  const cTmp = new THREE.Color();
+  const cDeep = new THREE.Color(0x146381);
+  const cShallow = new THREE.Color(0x53bfc0);
   for (const [x,z] of tiles) {
     for (let i=x;i<x+64;i+=8) {
       for (let j=z;j<z+64;j+=8) {
@@ -333,8 +383,8 @@ function buildWaterMesh(tiles) {
         for (const [u,v] of [[0,0],[0,8],[8,0],[0,8],[8,8],[8,0]]) {
           positions.push(i+u,WATER_SURFACE_Y,j+v);
           const depth=smoothstep(-8,2,shoreDistance(i+u,j+v));
-          const color=new THREE.Color(0x146381).lerp(new THREE.Color(0x53bfc0),depth);
-          colors.push(color.r,color.g,color.b);
+          cTmp.copy(cDeep).lerp(cShallow,depth);
+          colors.push(cTmp.r,cTmp.g,cTmp.b);
         }
       }
     }
@@ -407,6 +457,13 @@ function buildStructuresMesh() {
   const cConcrete = new THREE.Color(P.deathStarConcrete);
   const cConcreteDark = new THREE.Color(P.concreteShadow);
   const cGoldTrim = new THREE.Color(P.aggieGold);
+  const cBrickWalk = new THREE.Color(0xb56548);
+  const cSandstoneTrim = new THREE.Color(0xd8ccb8);
+  const cStoneSill = new THREE.Color(0x968c7c);
+  const cReedStalk = new THREE.Color(0x2f6b3c);
+  const cCattailHead = new THREE.Color(0x4a3121);
+  const cBoulderSand = new THREE.Color(0xa69882);
+  const cTmp = new THREE.Color();
 
   // Bridge deck, rails and piers share the same local axes as collision.
   for (const {x,z,w,span,angle} of BRIDGES) {
@@ -421,6 +478,20 @@ function buildStructuresMesh() {
         pushBox(out,edge,0.54,(i/posts-0.5)*span,0.17,1.08,0.17,cWoodRail);
       }
       for (const v of [-5,5]) pushBox(out,edge*0.8,-1.8,v,0.6,3.2,0.6,cConcreteDark);
+      // Longitudinal underside steel/timber stringer arch beams
+      pushBox(out, side * w * 0.72, -0.58, 0, 0.24, 0.36, span * 0.94, w > 4 ? cConcreteDark : cWoodRail);
+      // Warm Aggie Gold/Copper cap finials atop corner handrail posts
+      for (const end of [-0.5, 0.5]) {
+        pushBox(out, edge, 1.21, end * span, 0.24, 0.14, 0.24, cGoldTrim);
+      }
+    }
+    // Stone abutment sills at both bank approaches
+    for (const end of [-1, 1]) {
+      const az = end * span * 0.47;
+      pushBox(out, 0, -0.9, az, 2 * w + 0.5, 0.96, 0.9, cStoneSill);
+      for (const side of [-1, 1]) {
+        pushBox(out, side * (w + 0.22), -0.22, az, 0.4, 0.44, 1.0, cStoneSill);
+      }
     }
     const c=Math.cos(angle), s=Math.sin(angle);
     for (let i=start;i<out.pos.length;i+=3) {
@@ -432,18 +503,142 @@ function buildStructuresMesh() {
     }
   }
 
+  // 1b. Main Quad flush brick-paver Centennial Walk & Center Circle apron (rotated 0.2189 rad, visual only, <= 0.025m)
+  function pushWalkwaySegment(axis, fixedCoord, startCoord, endCoord, brickWidth, borderWidth) {
+    const spanLen = endCoord - startCoord;
+    const count = Math.max(1, Math.ceil(spanLen / 32));
+    const segStep = spanLen / count;
+    const joint = 0.06;
+    const borderOffset = brickWidth * 0.5 + borderWidth * 0.5;
+
+    for (let i = 0; i < count; i++) {
+      const s0 = startCoord + i * segStep + (i > 0 ? joint * 0.5 : 0);
+      const s1 = startCoord + (i + 1) * segStep - (i < count - 1 ? joint * 0.5 : 0);
+      const mid = (s0 + s1) * 0.5;
+      const len = s1 - s0;
+      cTmp.copy(cBrickWalk).offsetHSL(0, 0, i % 2 === 0 ? 0.012 : -0.012);
+
+      if (axis === 'z') {
+        pushBox(out, fixedCoord, 0, mid, brickWidth, 0.03, len, cTmp);
+        pushBox(out, fixedCoord - borderOffset, 0.001, mid, borderWidth, 0.03, len, cSandstoneTrim);
+        pushBox(out, fixedCoord + borderOffset, 0.001, mid, borderWidth, 0.03, len, cSandstoneTrim);
+      } else {
+        pushBox(out, mid, 0, fixedCoord, len, 0.03, brickWidth, cTmp);
+        pushBox(out, mid, 0.001, fixedCoord - borderOffset, len, 0.03, borderWidth, cSandstoneTrim);
+        pushBox(out, mid, 0.001, fixedCoord + borderOffset, len, 0.03, borderWidth, cSandstoneTrim);
+      }
+    }
+  }
+
+  // Centennial Walk (-2.7, 18.5) -> (28.4, 158.3) split cleanly around Centennial Center Circle (12.60, 87.30)
+  {
+    const quadStart = out.pos.length;
+    pushWalkwaySegment('z', 0, -70.48, -5.6, 3.4, 0.35);
+    pushWalkwaySegment('z', 0, 5.6, 72.74, 3.4, 0.35);
+    // Centennial Center Circle stepped brick-and-sandstone court pad around (12.60, 87.30)
+    pushBox(out, 0, 0, 0, 11.2, 0.024, 11.2, cSandstoneTrim);
+    pushBox(out, 0, 0.006, 0, 9.8, 0.024, 9.8, cBrickWalk);
+    for (let i = quadStart; i < out.pos.length; i += 3) {
+      const u = out.pos[i];
+      const v = out.pos[i + 2];
+      const nx = out.norm[i];
+      const nz = out.norm[i + 2];
+      out.pos[i] = 12.60 + QUAD_COS * u + QUAD_SIN * v;
+      out.pos[i + 2] = 87.30 - QUAD_SIN * u + QUAD_COS * v;
+      out.norm[i] = QUAD_COS * nx + QUAD_SIN * nz;
+      out.norm[i + 2] = -QUAD_SIN * nx + QUAD_COS * nz;
+    }
+  }
+
   // 2. Arboretum Culvert concrete basin floor pad & drainage headwall accents at ARBORETUM_FENCE
   pushBox(out, CULVERT_CENTER.x, CULVERT_FLOOR_Y - 0.14, CULVERT_CENTER.z, 22, 0.28, 22, cConcrete);
   // Decorative concrete culvert wing walls on the west & east sides (leaving N/S rideable ramps open)
   pushBox(out, CULVERT_CENTER.x - 11.5, CULVERT_FLOOR_Y + 0.75, CULVERT_CENTER.z, 1.2, 1.5, 16, cConcreteDark);
   pushBox(out, CULVERT_CENTER.x + 11.5, CULVERT_FLOOR_Y + 0.75, CULVERT_CENTER.z, 1.2, 1.5, 16, cConcreteDark);
 
-  // 3. Silo Sub-Basement Speakeasy sunken concrete court floor & rim curb at (-290, 360)
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y - 0.12, SILO_PIT_CENTER.z, 14.5, 0.24, 14.5, cConcreteDark);
-  // Subtle Aggie Gold neon trim strip around sunken floor perimeter
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z - 7.1, 14.2, 0.08, 0.18, cGoldTrim);
-  pushBox(out, SILO_PIT_CENTER.x, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z + 7.1, 14.2, 0.08, 0.18, cGoldTrim);
-  pushBox(out, SILO_PIT_CENTER.x - 7.1, SILO_PIT_FLOOR_Y + 0.04, SILO_PIT_CENTER.z, 0.18, 0.08, 14.2, cGoldTrim);
+  // 4. Lake Spafford & Arboretum Waterway natural shoreline boulders and cattail reeds
+  function isValidShoreSite(bx, bz) {
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) return false;
+    const sd = shoreDistance(bx, bz);
+    if (!Number.isFinite(sd) || sd <= 1.7 || sd >= 3.4) return false;
+    if (getBridgeFactor(bx, bz) !== 0) return false;
+    return Math.hypot(bx - CULVERT_CENTER.x, bz - CULVERT_CENTER.z) > 28;
+  }
+
+  /** @type {Array<[number, number]>} */
+  const shoreSites = [];
+
+  function tryPlaceShoreCluster(px, pz, nx, nz, offsets, minSpacing) {
+    const preferSign = hash2(Math.round(px), Math.round(pz)) > 0.5 ? 1 : -1;
+    for (const sign of [preferSign, -preferSign]) {
+      for (const dist of offsets) {
+        const bx = px + nx * dist * sign;
+        const bz = pz + nz * dist * sign;
+        if (!isValidShoreSite(bx, bz)) continue;
+        let tooClose = false;
+        for (let k = 0; k < shoreSites.length; k++) {
+          const [sx, sz] = shoreSites[k];
+          if (Math.hypot(bx - sx, bz - sz) < minSpacing) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        const by = getBedHeight(bx, bz);
+        if (!Number.isFinite(by)) continue;
+
+        shoreSites.push([bx, bz]);
+        const h = hash2(Math.round(bx * 10), Math.round(bz * 10));
+        const bw = 0.55 + h * 0.55;
+        const bd = 0.55 + hash2(bx + 3, bz) * 0.5;
+        const bh = 0.42 + hash2(bx, bz + 7) * 0.36;
+        cTmp.copy(h > 0.45 ? cConcreteDark : cBoulderSand).offsetHSL(0, 0, (h - 0.5) * 0.08);
+        pushBox(out, bx, by + bh * 0.5 - 0.14, bz, bw, bh, bd, cTmp);
+
+        const rx = bx + (hash2(bz, bx) - 0.5) * 0.85;
+        const rz = bz + (hash2(bx + 11, bz + 5) - 0.5) * 0.85;
+        if (isValidShoreSite(rx, rz)) {
+          const ry = getBedHeight(rx, rz);
+          if (Number.isFinite(ry)) {
+            for (let t = 0; t < 3; t++) {
+              const ox = (hash2(rx + t, rz) - 0.5) * 0.26;
+              const oz = (hash2(rx, rz + t) - 0.5) * 0.26;
+              const sx = rx + ox;
+              const sz = rz + oz;
+              if (!isValidShoreSite(sx, sz)) continue;
+              const sh = 0.72 + hash2(rx + t * 5, rz + t * 3) * 0.46;
+              pushBox(out, sx, ry + sh * 0.5 - 0.08, sz, 0.06, sh, 0.06, cReedStalk);
+              if (t < 2) {
+                pushBox(out, sx, ry + sh - 0.2, sz, 0.1, 0.22, 0.1, cCattailHead);
+              }
+            }
+          }
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function samplePolylineShore(points, closed, offsets, minSpacing, minX, maxX) {
+    const startIdx = closed ? 0 : 1;
+    let prevIdx = closed ? points.length - 1 : 0;
+    for (let i = startIdx; i < points.length; prevIdx = i++) {
+      const [x0, z0] = points[prevIdx];
+      const [x1, z1] = points[i];
+      const mx = (x0 + x1) * 0.5;
+      const mz = (z0 + z1) * 0.5;
+      if (mx < minX || mx > maxX) continue;
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) continue;
+      tryPlaceShoreCluster(mx, mz, -dz / len, dx / len, offsets, minSpacing);
+    }
+  }
+
+  samplePolylineShore(LAKES[0], true, [2.4, 2.8, 2.0], 20, -Infinity, Infinity);
+  samplePolylineShore(WATERWAY, false, [7.2, 6.2, 5.0, 7.6], 38, -900, 500);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
@@ -461,6 +656,8 @@ function buildStructuresMesh() {
   mesh.name = 'TerrainBridgesAndCulverts';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
   return mesh;
 }
 
@@ -472,6 +669,8 @@ function buildRedwoods() {
   const crowns=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,9),
     new THREE.MeshStandardMaterial(),REDWOODS.length*5);
   const tree=new THREE.Object3D();
+  const cTmp = new THREE.Color();
+  const cCrownBase = new THREE.Color(0x194936);
   REDWOODS.forEach(([x,z],i)=>{
     const height=25+hash2(x,z)*19;
     const y=getBedHeight(x,z);
@@ -486,11 +685,23 @@ function buildRedwoods() {
       tree.rotation.y=i+j;
       tree.updateMatrix();
       crowns.setMatrixAt(i*5+j,tree.matrix);
-      crowns.setColorAt(i*5+j,new THREE.Color(0x194936).offsetHSL(0,0,j*0.027+hash2(x,j)*0.035));
+      cTmp.copy(cCrownBase).offsetHSL(0,0,j*0.027+hash2(x,j)*0.035);
+      crowns.setColorAt(i*5+j,cTmp);
     }
   });
-  trunks.castShadow=crowns.castShadow=true;
+  trunks.castShadow = true;
+  trunks.receiveShadow = true;
+  crowns.castShadow = true;
+  crowns.receiveShadow = true;
+  trunks.computeBoundingSphere();
+  crowns.computeBoundingSphere();
+  trunks.updateMatrix();
+  trunks.matrixAutoUpdate = false;
+  crowns.updateMatrix();
+  crowns.matrixAutoUpdate = false;
   grove.add(trunks,crowns);
+  grove.updateMatrix();
+  grove.matrixAutoUpdate = false;
   return grove;
 }
 
@@ -500,17 +711,56 @@ export function createTerrain(scene) {
 
   const {mesh:groundMesh,water}=buildGroundMesh();
   const waterMesh=buildWaterMesh(water);
-  group.add(groundMesh, waterMesh, buildStructuresMesh(), buildRedwoods());
+  const structuresMesh = buildStructuresMesh();
+  const grove = buildRedwoods();
+  groundMesh.updateMatrix();
+  groundMesh.matrixAutoUpdate = false;
+  structuresMesh.updateMatrix();
+  structuresMesh.matrixAutoUpdate = false;
+  grove.updateMatrix();
+  grove.matrixAutoUpdate = false;
+  group.add(groundMesh, waterMesh, structuresMesh, grove);
   scene.add(group);
 
   let shimmerTime = 0;
+  const cWaterNoon = new THREE.Color(0x0d4554);
+  const cWaterGolden = new THREE.Color(0x613915);
+  const cWaterNight = new THREE.Color(0x101c33);
+  const cWaterEmissive = new THREE.Color();
 
-  function update(dt) {
+  /**
+   * @param {number} dt
+   * @param {{ streetlampIntensity?: number, windowEmissive?: number } | null} [lightState]
+   */
+  function update(dt, lightState = null) {
     shimmerTime += Math.min(0.1, dt || 0);
     // Subtle shimmering ripple feel on the Arboretum creek surface
     waterMesh.position.y = Math.sin(shimmerTime * 1.6) * 0.035;
-    waterMesh.material.emissiveIntensity = 0.22 + Math.sin(shimmerTime * 2.3) * 0.07;
     waterMesh.material.roughness = 0.18 + Math.sin(shimmerTime * 1.9 + 1.1) * 0.04;
+
+    const shimmer = Math.sin(shimmerTime * 2.3);
+    if (lightState) {
+      const lamp = Number.isFinite(lightState.streetlampIntensity)
+        ? Math.max(0, /** @type {number} */ (lightState.streetlampIntensity))
+        : 0;
+      const win = Number.isFinite(lightState.windowEmissive)
+        ? Math.max(0, /** @type {number} */ (lightState.windowEmissive))
+        : 0;
+      // Golden Hour (lamp ~0.2, win ~0.25) -> warm sunset sheen; Noon (0,0) -> turquoise-teal; 2 AM -> moonlit indigo-slate
+      const warmSignal = Math.max(lamp, win);
+      const goldenRise = THREE.MathUtils.clamp(warmSignal / 0.2, 0, 1);
+      const goldenFall = 1 - THREE.MathUtils.clamp((lamp - 0.28) / 0.62, 0, 1);
+      const goldenMix = goldenRise * goldenFall;
+      const nightMix = THREE.MathUtils.clamp((lamp - 0.3) / 0.85, 0, 1);
+
+      cWaterEmissive.copy(cWaterNoon).lerp(cWaterGolden, goldenMix).lerp(cWaterNight, nightMix);
+      waterMesh.material.emissive.copy(cWaterEmissive);
+      const baseIntensity = 0.22 + 0.13 * goldenMix - 0.04 * nightMix;
+      waterMesh.material.emissiveIntensity = baseIntensity + shimmer * (0.06 - 0.02 * nightMix);
+    } else {
+      waterMesh.material.emissive.copy(cWaterNoon);
+      waterMesh.material.emissiveIntensity = 0.22 + shimmer * 0.07;
+    }
   }
 
   return {

@@ -3,7 +3,6 @@ import {shopFootprint} from './silo-layout.js';
 import {siloDistrict} from './silo.js';
 import {gates} from './gates.js';
 import { fifthG } from './fifth-g.js';
-import { shields } from './shields.js';
 /**
  * Procedural 3D Landmarks, Parody Storefronts, Spot Rings & Sweeping Security Cameras
  * for Aggie Simulator.
@@ -13,9 +12,10 @@ import { shields } from './shields.js';
  */
 import * as THREE from 'three';
 import { shop, plaza } from './downtown.js';
+import { STORE_PLACEMENTS } from './storefronts.js';
 import { buildSacramento } from './sacramento.js';
 import { SAC, STOPS, stationServices, trainRotation } from './rail.js';
-import { station, union, batchArchitecture } from './architecture.js';
+import { station, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -178,10 +178,15 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   const nightWindowMaterials = [];
   const pulseRings = [];
   const cameraVisuals = [];
+  /** @type {Array<{ group: any, x: number, z: number, radius: number }>} */
+  const culledGroups = [];
   const unsubs = [];
 
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
+  const registerCulled = (group, x, z, radius) => {
+    if (group) culledGroups.push({ group, x, z, radius });
+  };
 
   function addCollider(cx, cz, width, depth, label, height = 8) {
     const halfX = width * 0.5;
@@ -353,7 +358,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
-  // 1. MU_SPAWN (Memorial Union, Animated Flagpole & CoHo Espresso Kiosk)
+  // 1. MU_SPAWN (Animated Flagpole & CoHo Espresso Kiosk)
   // =========================================================================
   /** @type {any} */ // THREE.PlaneGeometry (three is shimmed as any)
   let flagGeo = null;
@@ -361,45 +366,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   let flagBasePositions = null;
   {
     const muOrigin = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-    const muGroup = new THREE.Group();
-    const gy = safeGroundY(terrain, muOrigin.x, muOrigin.z - 24);
-    muGroup.position.set(muOrigin.x, gy, muOrigin.z - 24);
-    root.add(muGroup);
-
-    union(muGroup, {
-      box:addBox, cyl:addCyl, mats,
-      collide:(x,z,w,d,h=6)=>addCollider(muGroup.position.x+x,muGroup.position.z+z,w,d,'MU_INTERIOR',h),
-      sign(parent,text,x,y,z,width) {
-        const panel=createSignCanvas(512,96,(ctx,w,h)=>{
-          ctx.fillStyle='#022851'; ctx.fillRect(0,0,w,h);
-          ctx.fillStyle='#ffbf00'; ctx.font='bold 46px sans-serif';
-          ctx.textAlign='center'; ctx.fillText(text,w/2,64,w-16);
-        },disposables);
-        const mesh=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width,width*96/512)),panel.material);
-        mesh.position.set(x,y,z);
-        parent.add(mesh);
-      },
-    });
-    batchArchitecture(muGroup,disposables);
-    // MU Signboard
-    const muSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 42px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('MEMORIAL UNION', w / 2, h / 2 + 2);
-    }, disposables);
-    nightNeonMaterials.push(muSign.material);
-    const muSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(14, 2.6)), muSign.material);
-    muSignMesh.position.set(0, 6.95, 8.21);
-    muGroup.add(muSignMesh);
-
-
 
     // Animated Golden Flagpole offset left of spawn camera sightline (-6.5, -6)
     const fpX = muOrigin.x - 6.5;
@@ -436,7 +402,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     flagBasePositions = new Float32Array(flagGeo.attributes.position.array);
     const flagMesh = new THREE.Mesh(flagGeo, flagSign.material);
     flagMesh.position.set(0.12, 12.6, 0);
+    flagMesh.userData.dynamic = true;
     fpGroup.add(flagMesh);
+    batchArchitecture(fpGroup, disposables);
+    registerCulled(fpGroup, fpX, fpZ, 320);
     addCircleCollider(fpX, fpZ, 1.45, 'MU_FLAGPOLE', 14.3);
 
     // CoHo Espresso Kiosk positioned cleanly north of Opus's COHO_COFFEE spot (mu.x + 10, mu.z + 4),
@@ -482,55 +451,24 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const cohoSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.4, 1.1)), cohoSign.material);
     cohoSignMesh.position.set(0, 3.9, -0.95);
     cohoGroup.add(cohoSignMesh);
+    batchArchitecture(cohoGroup, disposables);
+    registerCulled(cohoGroup, cohoX, cohoZ, 250);
 
     addCollider(cohoX, cohoZ - 2.2, 5.2, 2.6, 'COHO_KIOSK', 3.2);
   }
 
   // =========================================================================
-  // 2. SHIELDS_LIBRARY + 3 Steel Bike Racks with Parked Bikes
+  // 2. CAMPUS BIKE RACKS — Steel U-Racks with Parked Bikes at All BIKE_RACK Spots
   // =========================================================================
   {
-    const sh = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-    const libZ = sh.z + 16;
-    const libY = safeGroundY(terrain, sh.x, libZ);
-    const libGroup = new THREE.Group();
-    libGroup.position.set(sh.x, libY, libZ);
-    root.add(libGroup);
-
-    shields(libGroup, {
-      box:addBox, cyl:addCyl, mats,
-      material:options=>trackMat(new THREE.MeshStandardMaterial(options)),
-      collide:(x,z,w,d)=>addCollider(sh.x+x,libZ+z,w,d,'SHIELDS_LIBRARY'),
-    });
-    batchArchitecture(libGroup,disposables);
-
-    const shSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#F3EAD8';
-      ctx.font = 'bold 40px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SHIELDS LIBRARY', w / 2, h / 2 + 2);
-    }, disposables);
-    nightNeonMaterials.push(shSign.material);
-    const shSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.7, .92)), shSign.material);
-    shSignMesh.position.set(0, 4.36, -9.68);
-    shSignMesh.rotation.y = Math.PI; // face north (-Z)
-    libGroup.add(shSignMesh);
-
-
-    // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
+    const bikeRacks = SPOTS.filter((s) => s.kind === 'BIKE_RACK');
     const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
     const bikeMats = bikeColors.map((c) => trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })));
     const wheelGeo = trackGeo(new THREE.TorusGeometry(0.34, 0.06, 6, 12));
 
-    [-12, 0, 12].forEach((dx, rackIdx) => {
-      const rx = sh.x + dx;
-      const rz = sh.z - 12;
+    bikeRacks.forEach((spot, rackIdx) => {
+      const rx = spot.x;
+      const rz = spot.z - 1.35;
       const ry = safeGroundY(terrain, rx, rz);
       const rack = new THREE.Group();
       rack.position.set(rx, ry, rz);
@@ -571,6 +509,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         addBox(bike, 0.18, 0.08, 0.28, 0, 0.92, 0.25, mats.darkMetal, false, false);
         rack.add(bike);
       }
+
+      batchArchitecture(rack, disposables);
+      registerCulled(rack, rx, rz, 220);
+
+      // Tight waist-high steel rack collider positioned 0.85m+ clear of (spot.x, spot.z)
+      addCollider(rx, rz, 5.2, 1.0, spot.id, 0.95);
     });
   }
 
@@ -607,19 +551,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     reverseSign.position.z = -.16;
     reverseSign.rotation.y = Math.PI;
     dsGroup.add(dsSignMesh, reverseSign);
+    batchArchitecture(dsGroup, disposables);
+    registerCulled(dsGroup, ds.x, ds.z, 280);
   }
-
-  // =========================================================================
-  // 4. SILO_CASINO (Silo district, Bike Barn, Speakeasy & Live Jackpot Sign)
-  // =========================================================================
-  /** @type {any} */ // sign canvas bundle holding Three objects (three is shimmed as any)
-  let jackpotSignObj = null;
-  /** @type {any} */ // THREE.Mesh
-  let jackpotSignMesh = null;
-  let jackpotCurrentPot = 25000;
   {
-    const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-    siloDistrict(root,{box:addBox,cyl:addCyl,mats,geo:trackGeo,mat:trackMat,sign:createSignCanvas,
+    const site=siloDistrict(root,{box:addBox,cyl:addCyl,mats,geo:trackGeo,mat:trackMat,sign:createSignCanvas,
       collide:addCollider,circle:addCircleCollider,disposables,
       shopCollider(){
         const xs=shopFootprint.map(p=>p[0]),zs=shopFootprint.map(p=>p[1]);
@@ -627,239 +563,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         addCollider((left+right)/2,(top+bottom)/2,right-left,bottom-top,'ESDC',6.7);
         colliders.at(-1).footprint=shopFootprint;
       }});
-
-    // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway near (-290, 360)
-    const pitX = -290;
-    const pitZ = 360;
-    const pitY = safeGroundY(terrain, pitX, pitZ);
-    const archX = silo.x;
-    const archZ = silo.z - 1.5;
-    const archY = safeGroundY(terrain, archX, archZ);
-    const archGroup = new THREE.Group();
-    archGroup.position.set(archX, archY, archZ);
-    archGroup.scale.setScalar(.54);
-    root.add(archGroup);
-
-    // Archway pillars well clear of walking center
-    addBox(archGroup, 0.65, 5.6, 0.65, -5.8, 2.8, 0, mats.darkMetal);
-    addBox(archGroup, 0.65, 5.6, 0.65, 5.8, 2.8, 0, mats.darkMetal);
-    addBox(archGroup, 12.4, 0.45, 0.7, 0, 5.7, 0, mats.navy);
-    // Neon accent strips
-    addBox(archGroup, 0.16, 5.2, 0.16, -5.4, 2.7, 0.35, mats.neonMagenta, false, false);
-    addBox(archGroup, 0.16, 5.2, 0.16, 5.4, 2.7, 0.35, mats.neonMagenta, false, false);
-    addBox(archGroup, 11.6, 0.16, 0.16, 0, 5.4, 0.35, mats.neonGold, false, false);
-
-    const speakeasySign = createSignCanvas(640, 128, (ctx, w, h) => {
-      const grad = ctx.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0, '#1B0B2E');
-      grad.addColorStop(0.5, '#022851');
-      grad.addColorStop(1, '#2D0A22');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FF3EA5';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(5, 5, w - 10, h - 10);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 46px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SILO SPEAKEASY • SLOTS', w / 2, h * 0.46);
-      ctx.fillStyle = '#32D7FF';
-      ctx.font = '600 22px Inter, sans-serif';
-      ctx.fillText('24/7 UNDERGROUND CASINO • WALK RIGHT IN', w / 2, h * 0.8);
-    }, disposables, { doubleSide: true });
-    nightNeonMaterials.push(speakeasySign.material);
-    const archBanner = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.2, 2.2)), speakeasySign.material);
-    archBanner.position.set(0, 6.8, 0);
-    archGroup.add(archBanner);
-
-    // Helper to build a glowing 3D Slot Machine Cabinet
-    function createSlotCabinet(variant, wx, wz, rotY = 0) {
-      const cy = safeGroundY(terrain, wx, wz);
-      const cab = new THREE.Group();
-      cab.position.set(wx, cy, wz);
-      cab.rotation.y = rotY;
-      root.add(cab);
-
-      const isCrazy = variant === 'CRAZY_HOT_777';
-      const bodyMat = isCrazy ? mats.hotRed : mats.navy;
-      const trimMat = isCrazy ? mats.neonGold : mats.neonCyan;
-
-      // Base pedestal & upper cabinet
-      addBox(cab, 1.35, 1.05, 1.0, 0, 0.525, 0, bodyMat);
-      addBox(cab, 1.45, 0.18, 1.15, 0, 1.1, 0.1, mats.darkMetal); // button deck
-      addBox(cab, 1.32, 1.35, 0.85, 0, 1.82, -0.06, bodyMat);
-      // Glowing marquee topper
-      addBox(cab, 1.42, 0.55, 0.9, 0, 2.75, -0.06, trimMat, false, false);
-      // Chrome side rails
-      addBox(cab, 0.08, 2.4, 0.1, -0.68, 1.3, 0.42, mats.goldMetal, false, false);
-      addBox(cab, 0.08, 2.4, 0.1, 0.68, 1.3, 0.42, mats.goldMetal, false, false);
-      // Pull lever on right side
-      addCyl(cab, 0.04, 0.04, 0.9, 0.82, 1.55, 0.08, mats.steel, 6);
-      const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.13, 8, 8)), isCrazy ? mats.neonRed : mats.neonGold);
-      knob.position.set(0.82, 2.02, 0.08);
-      cab.add(knob);
-
-      // Glowing reel screen canvas
-      const screenSign = createSignCanvas(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = isCrazy ? '#240707' : '#061529';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = isCrazy ? '#FFBF00' : '#32D7FF';
-        ctx.font = 'bold 26px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(isCrazy ? 'CRAZY HOT 777' : 'COW JACKPOT', w / 2, 34);
-        // Reels
-        const reels = isCrazy ? ['7', '7', '7'] : ['🐄', '🐄', '🐄'];
-        for (let i = 0; i < 3; i++) {
-          ctx.fillStyle = '#FFFDF5';
-          ctx.fillRect(20 + i * 76, 62, 64, 118);
-          ctx.strokeStyle = '#FFBF00';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(20 + i * 76, 62, 64, 118);
-          ctx.fillStyle = isCrazy ? '#D93829' : '#022851';
-          ctx.font = 'bold 52px Inter, sans-serif';
-          ctx.fillText(reels[i], 52 + i * 76, 140);
-        }
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 22px Inter, sans-serif';
-        ctx.fillText('PRESS E TO SPIN', w / 2, 224);
-      }, disposables);
-      nightNeonMaterials.push(screenSign.material);
-      const screenMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.14, 1.14)), screenSign.material);
-      screenMesh.position.set(0, 1.82, 0.39);
-      cab.add(screenMesh);
-
-      return cab;
-    }
-
-    // Two glowing 3D Slot Machine Cabinets in the Speakeasy pit around (-290, 360)
-    // AND quick-access glowing cabinets/kiosks right at (silo.x - 4, silo.z + 4) & (silo.x + 4, silo.z + 4)
-    const crazyX = silo.x - 4;
-    const crazyZ = silo.z + 4;
-    const cowX = silo.x + 4;
-    const cowZ = silo.z + 4;
-
-    createSlotCabinet('CRAZY_HOT_777', crazyX, crazyZ, 0.15);
-    createSlotCabinet('COW_JACKPOT', cowX, cowZ, -0.15);
-    // Additional underground speakeasy floor pair at pit center (-290, 360)
-    createSlotCabinet('CRAZY_HOT_777', pitX - 2.2, pitZ + 3.0, Math.PI * 0.92);
-    createSlotCabinet('COW_JACKPOT', pitX + 2.2, pitZ + 3.0, -Math.PI * 0.92);
-
-    // Quick-access glowing Speakeasy Entry Kiosks at ground level (silo.x, silo.z) & (silo.x - 6, silo.z + 2)
-    for (const [kx, kz, label] of [
-      [silo.x, silo.z, 'SPEAKEASY ENTRY'],
-      [silo.x - 6, silo.z + 2, 'QUICK SLOTS'],
-    ]) {
-      const ky = safeGroundY(terrain, kx, kz);
-      const kiosk = new THREE.Group();
-      kiosk.position.set(kx, ky, kz);
-      root.add(kiosk);
-      addCyl(kiosk, 0.18, 0.24, 1.5, 0, 0.75, 0, mats.darkMetal, 8);
-      addBox(kiosk, 1.25, 0.75, 0.18, 0, 1.75, 0, mats.neonGold, false, false);
-      const ks = createSignCanvas(256, 128, (ctx, w, h) => {
-        ctx.fillStyle = '#022851';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#FFBF00';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(4, 4, w - 8, h - 8);
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 26px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, w / 2, h * 0.42);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '600 18px Inter, sans-serif';
-        ctx.fillText('PRESS E AT CABINETS', w / 2, h * 0.75);
-      }, disposables, { doubleSide: true });
-      nightNeonMaterials.push(ks.material);
-      const km = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.18, 0.65)), ks.material);
-      km.position.set(0, 1.75, 0.11);
-      kiosk.add(km);
-    }
-
-    // Subtle sunken speakeasy carpet floor pad around (-290, 360)
-    const floorPad = new THREE.Mesh(
-      trackGeo(new THREE.CircleGeometry(9.5, 24)),
-      trackMat(new THREE.MeshStandardMaterial({
-        color: 0x2a103b,
-        emissive: new THREE.Color(0x1e0830),
-        emissiveIntensity: 0.45,
-        roughness: 0.85,
-      })),
-    );
-    floorPad.rotation.x = -Math.PI / 2;
-    floorPad.position.set(pitX, pitY + 0.05, pitZ);
-    root.add(floorPad);
-
-    // Register interactive zones for BOTH slot cabinets
-    interactiveZones.push(
-      {
-        id: 'WORLD:SLOTS_CRAZY',
-        kind: 'SLOTS',
-        cabinetId: 'CRAZY_HOT_777',
-        x: crazyX,
-        z: crazyZ,
-        radius: 5.5,
-        label: 'Press E: Play Crazy Deeds Hot Cash 777',
-      },
-      {
-        id: 'WORLD:SLOTS_COW',
-        kind: 'SLOTS',
-        cabinetId: 'COW_JACKPOT',
-        x: cowX,
-        z: cowZ,
-        radius: 5.5,
-        label: 'Press E: Play Tercero Cow Progressive Jackpot',
-      },
-    );
-
-    // Live Glowing 3D Floating Progressive Jackpot Sign above Silo Speakeasy
-    const drawJackpot = (ctx, w, h, pot) => {
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#091B3A');
-      grad.addColorStop(1, '#2B0825');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(6, 6, w - 12, h - 12);
-      ctx.fillStyle = '#32D7FF';
-      ctx.font = 'bold 34px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('TERCERO COW PROGRESSIVE JACKPOT', w / 2, h * 0.27);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 84px Inter, sans-serif';
-      ctx.fillText(`$${Math.round(pot).toLocaleString()}`, w / 2, h * 0.68);
-    };
-
-    jackpotSignObj = createSignCanvas(
-      768,
-      224,
-      (ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot),
-      disposables,
-      { doubleSide: true },
-    );
-    nightNeonMaterials.push(jackpotSignObj.material);
-
-    jackpotSignMesh = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(5.25, 1.55)),
-      jackpotSignObj.material,
-    );
-    const jpBaseY = safeGroundY(terrain, silo.x, silo.z + 4) + 5.1;
-    jackpotSignMesh.position.set(silo.x, jpBaseY, silo.z + 4);
-    jackpotSignMesh.userData.baseY = jpBaseY;
-    root.add(jackpotSignMesh);
-
-    if (bus && typeof bus.on === 'function') {
-      unsubs.push(bus.on('jackpot:update', (detail) => {
-        const pot = Number(detail?.pot);
-        if (Number.isFinite(pot) && pot >= 0) {
-          jackpotCurrentPot = pot;
-          jackpotSignObj.redraw((ctx, w, h) => drawJackpot(ctx, w, h, jackpotCurrentPot));
-        }
-      }));
-    }
+    registerCulled(site,-267,395,410);
   }
 
   // =========================================================================
@@ -906,6 +610,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const barnSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10, 1.85)), barnSign.material);
     barnSignMesh.position.set(0, 5.4, 6.16);
     barnGroup.add(barnSignMesh);
+    batchArchitecture(barnGroup, disposables);
+    registerCulled(barnGroup, cows.x, barnZ, 340);
 
     addCollider(cows.x, barnZ, 22, 12, 'TERCERO_DAIRY_BARN', 10.5);
 
@@ -964,6 +670,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     // Water trough
     addBox(fenceGroup, 4.2, 0.85, 1.5, -10, 0.425, 11, mats.steel);
     addBox(fenceGroup, 3.8, 0.15, 1.2, -10, 0.78, 11, mats.water, false, false);
+    batchArchitecture(fenceGroup, disposables);
+    registerCulled(fenceGroup, cows.x, cows.z, 320);
     addCollider(cows.x - 10, cows.z + 11, 4.2, 1.5, 'TERCERO_TROUGH', 0.85);
   }
 
@@ -972,10 +680,14 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   /** @type {any} */ // THREE.PointLight
   let fenceLanternLight = null;
+  let fencePosX = 0;
+  let fencePosZ = 0;
   /** @type {any} */ // THREE.MeshStandardMaterial
   let fenceLanternMat = null;
   {
     const f = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+    fencePosX = f.x;
+    fencePosZ = f.z;
     const fy = safeGroundY(terrain, f.x, f.z);
     const fGroup = new THREE.Group();
     fGroup.position.set(f.x, fy, f.z);
@@ -1041,9 +753,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       roughness: 0.2,
     }));
     addCyl(fGroup, 0.16, 0.2, 0.42, 5.3, 2.32, -1.6, fenceLanternMat, 8);
-    fenceLanternLight = new THREE.PointLight(0xffa742, 3.2, 18, 1.6);
+    fenceLanternLight = new THREE.PointLight(0xffa742, 0, 18, 1.6);
     fenceLanternLight.position.set(5.3, 2.6, -1.6);
+    fenceLanternLight.visible = false;
     fGroup.add(fenceLanternLight);
+    batchArchitecture(fGroup, disposables);
+    registerCulled(fGroup, f.x, f.z, 280);
   }
 
   // =========================================================================
@@ -1068,7 +783,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       box:addBox, mats, geometry:trackGeo, material:trackMat,
       collide:(x,z,w,d,h=5)=>addCollider(dep.x+x,stZ+z,w,d,'DEPOT_PIER',h),
     });
-    batchArchitecture(depGroup,disposables);
     // Depot Clock
     const clockSign = createSignCanvas(160, 160, (ctx, w, h) => {
       ctx.beginPath();
@@ -1105,6 +819,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       depGroup.add(plate);
     }
 
+    batchArchitecture(depGroup, disposables);
+    registerCulled(depGroup, dep.x, stZ, 380);
     addCollider(dep.x, stZ, 25, 9, 'AMTRAK_DEPOT_STATION', 9.2);
 
     // Chop Shop lean-to awning right beside DEPOT_CHOP (dep.x, dep.z + 10)
@@ -1144,6 +860,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     chopSignMesh.position.set(-2.35, 3.9, 0);
     chopSignMesh.rotation.y = -Math.PI / 2;
     chopGroup.add(chopSignMesh);
+    batchArchitecture(chopGroup, disposables);
+    registerCulled(chopGroup, chopX + 6.2, chopZ, 280);
 
     // Exact workbench (1.35 x 4.25) + 4 lean-to timber posts (zero invisible overhang past bench ends!)
     addCollider(chopX + 7.7, chopZ, 1.35, 4.25, 'DEPOT_CHOP_BENCH', 1.05);
@@ -1174,6 +892,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }
     ties.instanceMatrix.needsUpdate = true;
     trackGroup.add(ties);
+    batchArchitecture(trackGroup, disposables);
+    registerCulled(trackGroup, trainTrackCenterX, trainTrackZ, 420);
 
     trainGroup=new THREE.Group();
     trainGroup.name='Amtrak';
@@ -1184,7 +904,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
-  buildSacramento(root,{
+  const sacBuilt = buildSacramento(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,material:trackMat,collide:addCollider,disposables,
     sign(parent,text,x,y,z,width,height,stone) {
       const panel=createSignCanvas(1024,128,(ctx,w,h)=>{
@@ -1200,6 +920,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       parent.add(plate);
     },
   });
+  registerCulled(sacBuilt.stationGroup, SAC.x, SAC.z, 520);
+  for (const sb of sacBuilt.stopBoards) {
+    registerCulled(sb.group, sb.x, sb.z, 280);
+  }
   const services=stationServices(SPOTS);
   let inSac=false;
   let nearDepot=false;
@@ -1285,7 +1009,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       return new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(.87,.87)),board.material);
     },
     collide:addCollider,ground:(x,z)=>safeGroundY(terrain,x,z)});
-  fifthG(root,{
+  const fifthBlock=fifthG(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
     ground:(x,z)=>safeGroundY(terrain,x,z),
     sign(text) {
@@ -1298,7 +1022,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       return new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.1,.525)),board.material);
     },
   });
-  plaza(root,{
+  registerCulled(fifthBlock,827,-621,360);
+  const plazaGroup = plaza(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
     ground:(x,z)=>safeGroundY(terrain,x,z),
     label(parent,name,x,y,z) {
@@ -1316,24 +1041,59 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       parent.add(panel);
     },
   });
+  registerCulled(plazaGroup, 900, -289, 380);
+
+  const walkUpSign = createSignCanvas(256, 72, (ctx, w, h) => {
+    ctx.fillStyle = '#1E150C';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#FFBF00';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#FFBF00';
+    ctx.font = 'bold 24px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('WALK-UP COUNTER', w / 2, h / 2 + 1);
+  }, disposables);
+  nightNeonMaterials.push(walkUpSign.material);
 
   for (const store of Object.values(PARODY_TARGETS)) {
-    const pos = latLonToWorld(store.lat, store.lon);
-    const sy = safeGroundY(terrain, pos.x, pos.z);
+    const place = STORE_PLACEMENTS[/** @type {keyof typeof STORE_PLACEMENTS} */ (store.id)];
+    const sy = safeGroundY(terrain, place.x, place.z);
     const theme = STORE_THEMES[store.id] || STORE_THEMES.CRAZY_DEEDS;
 
     const sGroup = new THREE.Group();
-    sGroup.position.set(pos.x, sy, pos.z);
+    sGroup.position.set(place.x, sy, place.z);
+    sGroup.rotation.y = place.yaw;
     root.add(sGroup);
 
-    sGroup.name=store.displayName;
-    shop(sGroup,store.id,theme,{box:addBox,mats,collide:addCollider,glass:shopGlass});
+    sGroup.name = store.displayName;
+    shop(sGroup, store.id, theme, {
+      box: addBox,
+      mats,
+      collide: (cx, cz, w, d, label, h = 4, rotY = 0) =>
+        (rotY ? addRotatedBoxCollider(cx, cz, w, d, rotY, label, h) : addCollider(cx, cz, w, d, label, h)),
+      glass: shopGlass,
+    });
 
     // Glowing 3D Cash Register on a counter right at (0.6, 0) — NO collider blocking (0, 0)!
     addBox(sGroup, 0.9, 1.05, 1.9, 0.95, 0.525, 0, mats.wood);
     addBox(sGroup, 0.55, 0.36, 0.68, 0.85, 1.23, 0, mats.darkMetal);
     addBox(sGroup, 0.45, 0.12, 0.6, 0.85, 1.12, 0, mats.neonGold, false, false); // glowing cash drawer
     addBox(sGroup, 0.18, 0.26, 0.36, 0.72, 1.5, 0, mats.neonRed, false, false); // price display
+
+    // 3D Walk-Up Order Window Counter flush against the south front bay (local x = -1.55, z = +2.35)
+    addBox(sGroup, 0.55, 0.1, 1.5, -1.58, 1.05, 2.35, mats.woodLight);
+    addBox(sGroup, 0.34, 0.28, 0.1, -1.48, 0.85, 2.35 - 0.62, mats.darkMetal);
+    addBox(sGroup, 0.34, 0.28, 0.1, -1.48, 0.85, 2.35 + 0.62, mats.darkMetal);
+    addBox(sGroup, 0.14, 1.25, 0.1, -1.42, 1.72, 2.35 - 0.72, mats.darkMetal);
+    addBox(sGroup, 0.14, 1.25, 0.1, -1.42, 1.72, 2.35 + 0.72, mats.darkMetal);
+    addBox(sGroup, 0.14, 0.1, 1.54, -1.42, 2.34, 2.35, mats.darkMetal);
+    addCyl(sGroup, 0.08, 0.1, 0.08, -1.62, 1.14, 2.35, mats.goldMetal, 8);
+    const walkUpMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.5, 0.42)), walkUpSign.material);
+    walkUpMesh.position.set(-1.52, 2.58, 2.35);
+    walkUpMesh.rotation.y = -Math.PI / 2;
+    sGroup.add(walkUpMesh);
 
     // Neon Storefront Sign (displayName + parodyAddress) facing -X toward G Street
     const storeSign = createSignCanvas(512, 128, (ctx, w, h) => {
@@ -1389,6 +1149,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     sGroup.add(restSignMesh);
 
     batchArchitecture(sGroup,disposables);
+    registerCulled(sGroup, place.x, place.z, 320);
   }
 
   // =========================================================================
@@ -1426,13 +1187,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }));
     nightNeonMaterials.push(glassJarMat);
 
-    // 1. MU Bookstore Textbook Cart beside (mu.x - 18, mu.z - 8)
-    const cartX = mu.x - 20.6;
-    const cartZ = mu.z - 10.4;
+    // 1. MU Bookstore Textbook Cart tucked on MU south patio behind (mu.x - 13.0, mu.z - 10.6)
+    const cartX = mu.x - 13.0;
+    const cartZ = mu.z - 12.8;
     const cartY = safeGroundY(terrain, cartX, cartZ);
     const cartGroup = new THREE.Group();
     cartGroup.position.set(cartX, cartY, cartZ);
-    cartGroup.rotation.y = 0.45;
     root.add(cartGroup);
 
     // 4 caster wheels + rolling steel cart frame + 2 Aggie Navy shelves
@@ -1483,16 +1243,17 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const calcSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 0.56)), calcSign.material);
     calcSignMesh.position.set(0, 2.38, -0.3);
     cartGroup.add(calcSignMesh);
+    batchArchitecture(cartGroup, disposables);
+    registerCulled(cartGroup, cartX, cartZ, 220);
 
-    addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0.45, 'MU_BOOKSTORE_CART', 1.8);
+    addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0, 'MU_BOOKSTORE_CART', 1.8);
 
-    // 2. CoHo Espresso Tip Jar stand beside (mu.x + 14, mu.z + 9)
-    const tipX = mu.x + 16.5;
-    const tipZ = mu.z + 9.0;
+    // 2. CoHo Espresso Tip Jar stand flush alongside CoHo Kiosk behind (mu.x + 14.2, mu.z - 1.4)
+    const tipX = mu.x + 14.2;
+    const tipZ = mu.z - 3.4;
     const tipY = safeGroundY(terrain, tipX, tipZ);
     const tipGroup = new THREE.Group();
     tipGroup.position.set(tipX, tipY, tipZ);
-    tipGroup.rotation.y = -Math.PI / 2; // Face west toward (mu.x + 14, mu.z + 9)
     root.add(tipGroup);
 
     // Outdoor espresso bar counter + slatted wood base
@@ -1535,15 +1296,18 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const tipSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.5, 0.45)), tipSign.material);
     tipSignMesh.position.set(0, 0.62, 0.57);
     tipGroup.add(tipSignMesh);
+    batchArchitecture(tipGroup, disposables);
+    registerCulled(tipGroup, tipX, tipZ, 220);
 
-    addCollider(tipX, tipZ, 1.22, 2.32, 'COHO_TIP_STAND', 1.15);
+    addCollider(tipX, tipZ, 2.32, 1.22, 'COHO_TIP_STAND', 1.15);
 
-    // 3. TAPS Citation Lockbox behind (135, 235) — collider strictly behind z - 3.5!
-    const tapsX = 135;
-    const tapsZ = 235 - 4.8; // 230.2 -> south collider face at 231.3 < 231.5 (235 - 3.5)
+    // 3. TAPS Citation Lockbox Booth backed against Transportation Services wall (facing east toward -765.6, 121)
+    const tapsX = -768.2;
+    const tapsZ = 121.0;
     const tapsY = safeGroundY(terrain, tapsX, tapsZ);
     const tapsGroup = new THREE.Group();
     tapsGroup.position.set(tapsX, tapsY, tapsZ);
+    tapsGroup.rotation.y = Math.PI / 2;
     root.add(tapsGroup);
 
     // Concrete curb plinth + Navy/Neon-Yellow enforcement kiosk booth
@@ -1581,8 +1345,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const tapsSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 0.92)), tapsSign.material);
     tapsSignMesh.position.set(0, 3.05, 1.14);
     tapsGroup.add(tapsSignMesh);
+    batchArchitecture(tapsGroup, disposables);
+    registerCulled(tapsGroup, tapsX, tapsZ, 240);
 
-    addCollider(tapsX, tapsZ, 4.4, 2.2, 'TAPS_CITATION_VAULT', 3.8);
+    addCollider(tapsX, tapsZ, 2.2, 4.4, 'TAPS_CITATION_VAULT', 3.8);
 
   }
 
@@ -1601,10 +1367,21 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     CAMPUS_HEIST: 0xf43f5e,
   };
 
+  const RING_OUTER_RADIUS = {
+    REGISTER: 1.05,
+    COUNTERFEIT: 0.90,
+    BATHROOM: 0.85,
+    COFFEE: 1.10,
+    CAMPUS_HEIST: 1.25,
+    BIKE_RACK: 1.45,
+    CHOP: 1.65,
+    FENCE: 2.5,
+  };
+
   for (const spot of SPOTS) {
     const colorHex = SPOT_COLORS[spot.kind] ?? 0xffbf00;
-    const rOuter = Math.min(spot.radius * 0.72, 3.6);
-    const rInner = Math.max(0.4, rOuter - 0.32);
+    const rOuter = RING_OUTER_RADIUS[spot.kind] ?? Math.min(spot.radius * 0.65, 2.0);
+    const rInner = Math.max(0.35, rOuter - 0.22);
     const ringGeo = trackGeo(new THREE.RingGeometry(rInner, rOuter, 28));
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = trackMat(new THREE.MeshBasicMaterial({
@@ -1627,6 +1404,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const dashed = buildDashedRingMesh(hz.radius, 0x30d158, segs, disposables, 0.45);
     dashed.group.position.set(hz.x, safeGroundY(terrain, hz.x, hz.z) + 0.11, hz.z);
     root.add(dashed.group);
+    registerCulled(dashed.group, hz.x, hz.z, 320);
   }
 
   // =========================================================================
@@ -1685,14 +1463,20 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     beamMesh.position.set(0.6, 0, 0);
     headPivot.add(beamMesh);
 
-    cameraVisuals.push({ cam, headPivot, sectorPivot, led });
+    cameraVisuals.push({ cam, camRoot, headPivot, sectorPivot, led });
   }
 
   // =========================================================================
   // LIGHTING STATE TRACKING + ANIMATION UPDATE
   // =========================================================================
+  const FLAG_WAVE_DIST_SQ = 230 * 230;
+  const LANDMARK_ANIM_DIST_SQ = 260 * 260;
+
   let lastWindowEmissive = 0.25;
   let isNightOrRobbery = false;
+  let lastAppliedNeon = -1;
+  let lastAppliedWindow = -1;
+  let initialized = false;
 
   if (bus && typeof bus.on === 'function') {
     unsubs.push(bus.on('time:tick', (d) => {
@@ -1703,11 +1487,32 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
 
   let internalTime = 0;
 
-  function update(dt, clockT, lightingState) {
+  /**
+   * @param {number} dt
+   * @param {number} [clockT]
+   * @param {any} [lightingState]
+   * @param {{ x?: number, z?: number } | null} [playerPos]
+   */
+  function update(dt, clockT, lightingState, playerPos = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     moveGates(safeDt);
     internalTime += safeDt;
-    const t = Number.isFinite(clockT) ? clockT : internalTime;
+    const t = typeof clockT === 'number' && Number.isFinite(clockT) ? clockT : internalTime;
+
+    const hasPlayer = Boolean(playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z));
+    const px = hasPlayer ? /** @type {number} */ (playerPos?.x) : 0;
+    const pz = hasPlayer ? /** @type {number} */ (playerPos?.z) : 0;
+    const updateAll = !hasPlayer || !initialized;
+
+    if (hasPlayer) {
+      for (let i = 0; i < culledGroups.length; i++) {
+        const cg = culledGroups[i];
+        const r = cg.group.visible ? cg.radius + 10 : cg.radius;
+        const dx = px - cg.x;
+        const dz = pz - cg.z;
+        cg.group.visible = dx * dx + dz * dz <= r * r;
+      }
+    }
 
     // 1. Update lighting-driven window & neon glow
     if (lightingState && typeof lightingState === 'object') {
@@ -1725,15 +1530,22 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }
 
     const neonBoost = isNightOrRobbery ? 1.55 : 0.78;
-    for (const m of nightNeonMaterials) {
-      m.emissiveIntensity = neonBoost;
+    if (Math.abs(neonBoost - lastAppliedNeon) >= 0.002) {
+      lastAppliedNeon = neonBoost;
+      for (let i = 0; i < nightNeonMaterials.length; i++) {
+        nightNeonMaterials[i].emissiveIntensity = neonBoost;
+      }
     }
-    for (const m of nightWindowMaterials) {
-      m.emissiveIntensity = Math.max(0.15, lastWindowEmissive);
+    const windowBoost = Math.max(0.15, lastWindowEmissive);
+    if (Math.abs(windowBoost - lastAppliedWindow) >= 0.002) {
+      lastAppliedWindow = windowBoost;
+      for (let i = 0; i < nightWindowMaterials.length; i++) {
+        nightWindowMaterials[i].emissiveIntensity = windowBoost;
+      }
     }
 
     // 2. Wave the MU Flagpole flag
-    if (flagGeo && flagBasePositions) {
+    if (flagGeo && flagBasePositions && (!hasPlayer || (px * px + pz * pz) <= FLAG_WAVE_DIST_SQ)) {
       const posAttr = flagGeo.attributes.position;
       const arr = posAttr.array;
       for (let i = 0; i < arr.length; i += 3) {
@@ -1745,44 +1557,66 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       posAttr.needsUpdate = true;
     }
 
-    // 3. Gently bob the floating Silo Progressive Jackpot Sign
-    if (jackpotSignMesh) {
-      jackpotSignMesh.position.y = jackpotSignMesh.userData.baseY + Math.sin(t * 2.1) * 0.25;
-    }
-
-    // 4. Flicker the Arboretum Fence lantern
+    // 4. Flicker the Arboretum Fence lantern (PointLight only when nearby & night/robbery so daytime uses 0 PointLights)
     if (fenceLanternLight && fenceLanternMat) {
       const flick = 0.85 + Math.sin(t * 13.0) * 0.1 + Math.sin(t * 29.0) * 0.06;
-      fenceLanternLight.intensity = (isNightOrRobbery ? 4.8 : 2.2) * flick;
+      const nearFence = !hasPlayer || ((px - fencePosX) * (px - fencePosX) + (pz - fencePosZ) * (pz - fencePosZ) <= 95 * 95);
+      const showFencePointLight = isNightOrRobbery && nearFence;
+      fenceLanternLight.visible = showFencePointLight;
+      fenceLanternLight.intensity = showFencePointLight ? 4.8 * flick : 0;
       fenceLanternMat.emissiveIntensity = 1.6 * flick;
     }
 
     // Trains wait on the platform when the player approaches.
     if (!riding) {
-      const stop=STOPS[inSac?1:0];
+      const stop = STOPS[inSac ? 1 : 0];
       const before=rotation.index;
       const offset=rotation.pass(safeDt,inSac || nearDepot);
       if(rotation.index!==before) paintTrain(rotation.index);
-      trainGroup.position.set(stop.x+offset,0,stop.track);
-      trainGroup.rotation.y=inSac?Math.PI:0;
-      trainGroup.visible=Math.abs(offset)<148;
+      const nearRailStop = !hasPlayer || inSac || ((px - STOPS[0].x) * (px - STOPS[0].x) + (pz - STOPS[0].z) * (pz - STOPS[0].z) <= 420 * 420);
+      trainGroup.position.set(stop.x + offset, 0, stop.track);
+      trainGroup.rotation.y = inSac ? Math.PI : 0;
+      trainGroup.visible = nearRailStop && Math.abs(offset) < 148;
     }
 
     // 6. Pulse spot marker rings
-    for (const pr of pulseRings) {
+    for (let i = 0; i < pulseRings.length; i++) {
+      const pr = pulseRings[i];
+      if (hasPlayer) {
+        const dx = px - pr.mesh.position.x;
+        const dz = pz - pr.mesh.position.z;
+        const vis = dx * dx + dz * dz <= LANDMARK_ANIM_DIST_SQ;
+        pr.mesh.visible = vis;
+        if (!vis && !updateAll) continue;
+      } else {
+        pr.mesh.visible = true;
+      }
       const s = 0.94 + Math.sin(t * 3.2 + pr.phase) * 0.08;
       pr.mesh.scale.set(s, 1, s);
       pr.mat.opacity = 0.45 + Math.sin(t * 3.2 + pr.phase) * 0.22;
     }
 
     // 7. Sweep all 3D Security Camera Cones using exact spots.js cameraAngle()
-    for (const cv of cameraVisuals) {
+    const ledVisible = Math.floor(t * 2.5) % 2 === 0;
+    for (let i = 0; i < cameraVisuals.length; i++) {
+      const cv = cameraVisuals[i];
+      if (hasPlayer) {
+        const dx = px - cv.cam.x;
+        const dz = pz - cv.cam.z;
+        const vis = dx * dx + dz * dz <= LANDMARK_ANIM_DIST_SQ;
+        cv.camRoot.visible = vis;
+        if (!vis && !updateAll) continue;
+      } else {
+        cv.camRoot.visible = true;
+      }
       const ang = cameraAngle(cv.cam, t);
       // Sector geometry is centered on +X with +Z = +PI/2; Three.js rotation.y = -ang aligns exactly.
       cv.headPivot.rotation.y = -ang;
       cv.sectorPivot.rotation.y = -ang;
-      cv.led.visible = Math.floor(t * 2.5) % 2 === 0;
+      cv.led.visible = ledVisible;
     }
+
+    initialized = true;
   }
 
   function dispose() {

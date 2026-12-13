@@ -12,6 +12,7 @@ import { createLighting } from './lighting.js';
 import { createTerrain } from '../world/terrain.js';
 import { createChunkManager } from '../world/chunks.js';
 import { createLandmarks } from '../world/landmarks.js';
+import { createBuildings } from '../world/buildings/index.js';
 import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
@@ -19,6 +20,65 @@ import { createToys } from '../world/toys.js';
 import { createUnitrans } from '../world/unitrans.js';
 import { createPlayerController } from '../player/controller.js';
 import { createWorldInteract } from '../player/world_interact.js';
+
+const STATIC_COL_CELL = 32;
+
+function pushRingPrism(out, ring, y0, y1) {
+  const n = ring.length;
+  if (n < 3) return;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i];
+    const [x1, z1] = ring[(i + 1) % n];
+    // Bottom edge, top edge, vertical corner post
+    out.push(x0, y0, z0, x1, y0, z1);
+    out.push(x0, y1, z0, x1, y1, z1);
+    out.push(x0, y0, z0, x0, y1, z0);
+  }
+}
+
+/**
+ * Spatial hash key for 32m static collider grid cells.
+ * @param {number} gx
+ * @param {number} gz
+ */
+function staticCellKey(gx, gz) {
+  return gx * 65536 + gz;
+}
+
+/**
+ * Index static colliders into a 32m spatial hash grid once at boot.
+ * @param {Map<number, any[]>} grid
+ * @param {any[]} list
+ */
+function indexStaticColliders(grid, list) {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (
+      !c ||
+      !Number.isFinite(c.minX) ||
+      !Number.isFinite(c.maxX) ||
+      !Number.isFinite(c.minZ) ||
+      !Number.isFinite(c.maxZ)
+    ) {
+      continue;
+    }
+    const gx0 = Math.floor(c.minX / STATIC_COL_CELL);
+    const gx1 = Math.floor(c.maxX / STATIC_COL_CELL);
+    const gz0 = Math.floor(c.minZ / STATIC_COL_CELL);
+    const gz1 = Math.floor(c.maxZ / STATIC_COL_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const k = staticCellKey(gx, gz);
+        let cell = grid.get(k);
+        if (!cell) {
+          cell = [];
+          grid.set(k, cell);
+        }
+        cell.push(c);
+      }
+    }
+  }
+}
 
 function findBillboardId(obj) {
   let cur = obj;
@@ -65,20 +125,51 @@ export async function createWorld({
   ]);
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
+  const buildings = createBuildings(engine.scene, terrain, lighting, { bus });
   const billboards = createBillboards(engine.scene, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
-  function getColliders(x, z, radius = 25) {
-    const chunkCols = chunks.getCollidersNear(x, z, radius) || [];
-    const r = radius + 24;
-    const nearLandmarks = [];
-    for (let i = 0; i < landmarkColliders.length; i++) {
-      const c = landmarkColliders[i];
-      if (c.minX<=x+r && c.maxX>=x-r && c.minZ<=z+r && c.maxZ>=z-r) {
-        nearLandmarks.push(c);
+  const buildingColliders = buildings.colliders || [];
+  /** @type {Map<number, any[]>} */
+  const staticColGrid = new Map();
+  const seenStaticCols = new Set();
+  indexStaticColliders(staticColGrid, landmarkColliders);
+  indexStaticColliders(staticColGrid, buildingColliders);
+
+  /**
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [radius]
+   * @param {any[] | null} [out]
+   */
+  function getColliders(x, z, radius = 25, out = null) {
+    const target = Array.isArray(out) ? out : [];
+    const chunkCols = chunks.getCollidersNear(x, z, radius, target) || target;
+    const r = radius + 2;
+    const minX = x - r;
+    const maxX = x + r;
+    const minZ = z - r;
+    const maxZ = z + r;
+    const gx0 = Math.floor(minX / STATIC_COL_CELL);
+    const gx1 = Math.floor(maxX / STATIC_COL_CELL);
+    const gz0 = Math.floor(minZ / STATIC_COL_CELL);
+    const gz1 = Math.floor(maxZ / STATIC_COL_CELL);
+    seenStaticCols.clear();
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const cell = staticColGrid.get(staticCellKey(gx, gz));
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const c = cell[i];
+          if (seenStaticCols.has(c)) continue;
+          seenStaticCols.add(c);
+          if (c.minX <= maxX && c.maxX >= minX && c.minZ <= maxZ && c.maxZ >= minZ) {
+            chunkCols.push(c);
+          }
+        }
       }
     }
-    return chunkCols.length ? chunkCols.concat(nearLandmarks) : nearLandmarks;
+    return chunkCols;
   }
 
   const ambient = createAmbient(engine.scene, terrain, { getColliders });
@@ -127,19 +218,6 @@ export async function createWorld({
     const cols = getColliders(px, pz, 95);
     const bldgVerts = [];
     const lmVerts = [];
-
-    const pushRingPrism = (out, ring, y0, y1) => {
-      const n = ring.length;
-      if (n < 3) return;
-      for (let i = 0; i < n; i++) {
-        const [x0, z0] = ring[i];
-        const [x1, z1] = ring[(i + 1) % n];
-        // Bottom edge, top edge, vertical corner post
-        out.push(x0, y0, z0, x1, y0, z1);
-        out.push(x0, y1, z0, x1, y1, z1);
-        out.push(x0, y0, z0, x0, y1, z0);
-      }
-    };
 
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -216,12 +294,57 @@ export async function createWorld({
     player,
     landmarks,
     ambient,
-    billboards, transit,
+    billboards,
+    transit,
+    buildings,
+    engine,
   });
 
-  // Prime initial chunk streaming around spawn before first frame
+  function applyQualityTier(rawTier, { notify = true } = {}) {
+    const preset = engine.setQualityTier(rawTier);
+    const t = preset.tier;
+    (/** @type {any} */ (chunks)).setQualityTier?.(t);
+    (/** @type {any} */ (buildings)).setQualityTier?.(t);
+    (/** @type {any} */ (ambient)).setQualityTier?.(t);
+    const st = player.getState();
+    chunks.update(st.x, st.z);
+    if (notify) {
+      const desc = t === 'low'
+        ? 'Low (Max FPS / Battery Saver)'
+        : t === 'high'
+          ? 'High (Max Detail & Draw Distance)'
+          : 'Balanced (Crisp & Cool)';
+      bus.emit('toast', { text: `⚡ Graphics Quality: ${desc}`, tone: 'info' });
+    }
+    bus.emit('perf:qualityState', { tier: t, label: preset.label });
+    return preset;
+  }
+
+  applyQualityTier(engine.getQualityTier(), { notify: false });
+
+  const unsubQuality = bus.on('perf:quality', (d) => {
+    const raw = typeof d === 'string' ? d : d?.tier;
+    applyQualityTier(raw, { notify: d?.notify !== false });
+  });
+
+  const unsubAdminQuality = bus.on('admin:command', (d) => {
+    const cmd = String(d?.cmd || '').toLowerCase();
+    if (cmd !== 'quality' && cmd !== 'perf' && cmd !== 'gfx') return;
+    const raw = d?.tier || d?.args?.[0];
+    if (raw) {
+      applyQualityTier(raw, { notify: true });
+    } else {
+      const cur = engine.getQualityTier();
+      const next = cur === 'medium' ? 'low' : cur === 'low' ? 'high' : 'medium';
+      applyQualityTier(next, { notify: true });
+    }
+  });
+
+  // Prime initial chunk streaming & landmark/building distance culling around spawn before first frame
   const initState = player.getState();
   chunks.update(initState.x, initState.z);
+  (/** @type {any} */ (landmarks)).update(0, 0, lighting.getState(), initState);
+  buildings.update(0, initState, lighting.getState());
 
   // Crime clock synchronization for sweeping security camera cones
   let clockT = 0;
@@ -259,15 +382,17 @@ export async function createWorld({
     const p = player.getState();
 
     lighting.update(dt, p);
-    terrain.update(dt);
+    const lightState = lighting.getState();
+    // any: terrain.update and landmarks.update accept extra args once terrain.js / landmarks.js update their JSDoc/params.
+    (/** @type {any} */ (terrain)).update(dt, lightState);
     chunks.update(p.x, p.z);
     if (showHitboxes && Math.hypot(p.x - lastHitboxBuildX, p.z - lastHitboxBuildZ) > 12) {
       rebuildHitboxOverlay(p.x, p.z);
     }
 
-    const lightState = lighting.getState();
     const camClock = resolveClockT();
-    landmarks.update(dt, camClock, lightState);
+    (/** @type {any} */ (landmarks)).update(dt, camClock, lightState, p);
+    buildings.update(dt, p, lightState);
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
     entities.update(dt);
@@ -288,6 +413,7 @@ export async function createWorld({
     terrain,
     chunks,
     landmarks,
+    buildings,
     billboards,
     ambient,
     entities,
@@ -303,12 +429,15 @@ export async function createWorld({
     dispose() {
       unsubGpsPin?.();
       unsubAdminWorld?.();
+      unsubQuality?.();
+      unsubAdminQuality?.();
       clearHitboxMeshes();
       hitboxBldgMat.dispose();
       hitboxLandmarkMat.dispose();
       engine.scene.remove(hitboxDebugGroup);
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
+      staticColGrid.clear();
       worldInteract.dispose();
       transit?.dispose();
       player.dispose();
@@ -316,6 +445,7 @@ export async function createWorld({
       entities.dispose();
       ambient.dispose();
       billboards.dispose();
+      buildings.dispose();
       landmarks.dispose();
       chunks.dispose?.();
       terrain.dispose?.();

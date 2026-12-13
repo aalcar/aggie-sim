@@ -26,6 +26,24 @@ const SPOT_COLORS = {
   CAMPUS_HEIST: '#f43f5e',
 };
 
+const waterwayPath = typeof Path2D !== 'undefined' ? new Path2D() : null;
+const lakesPath = typeof Path2D !== 'undefined' ? new Path2D() : null;
+if (waterwayPath && lakesPath) {
+  for (let i = 0; i < WATERWAY.length; i++) {
+    const [x, z] = WATERWAY[i];
+    if (i === 0) waterwayPath.moveTo(x, z);
+    else waterwayPath.lineTo(x, z);
+  }
+  for (const lake of LAKES) {
+    for (let i = 0; i < lake.length; i++) {
+      const [x, z] = lake[i];
+      if (i === 0) lakesPath.moveTo(x, z);
+      else lakesPath.lineTo(x, z);
+    }
+    lakesPath.closePath();
+  }
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x
@@ -63,7 +81,8 @@ const LANDMARKS = Object.values(CAMPUS_LANDMARKS).map((l) => {
 });
 
 const TARGETS = Object.values(PARODY_TARGETS).map((t) => {
-  const pos = latLonToWorld(t.lat, t.lon);
+  const reg = SPOTS.find((s) => s.kind === 'REGISTER' && s.storeId === t.id);
+  const pos = reg ? { x: reg.x, z: reg.z } : latLonToWorld(t.lat, t.lon);
   return {
     id: t.id,
     displayName: t.displayName,
@@ -79,9 +98,10 @@ const TARGETS = Object.values(PARODY_TARGETS).map((t) => {
  * @param {HTMLCanvasElement} canvas
  * @param {number} cssW
  * @param {number} cssH
+ * @param {number} [maxDpr]
  */
-function fitCanvas(canvas, cssW, cssH) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function fitCanvas(canvas, cssW, cssH, maxDpr = 1.75) {
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.max(1, Math.round(cssW * dpr));
   const h = Math.max(1, Math.round(cssH * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -143,6 +163,21 @@ function drawCowMarker(ctx, px, py, { isFull = false, tipped = false, golden = f
   ctx.restore();
 }
 
+const ATLAS_ICONS = [
+  { id: 'POI_VARSITY', name: 'Varsity Theatre', shortName: 'Varsity', x: 793.3, z: -151.8, kind: 'atlas' },
+  { id: 'POI_FARMERS_MKT', name: 'Farmers Market Pavilion', shortName: 'Farmers Mkt', x: 470.7, z: -319.4, kind: 'atlas' },
+  { id: 'POI_EGGHEADS', name: 'Arneson Eggheads (Quad)', shortName: 'Eggheads', x: 26.5, z: 166.5, kind: 'atlas' },
+  { id: 'POI_QUAD_COMPASS', name: 'Quad Centennial Walk', shortName: 'Centennial Walk', x: 12.6, z: 87.3, kind: 'atlas' },
+  { id: 'POI_SPAFFORD_GAZEBO', name: 'Lake Spafford Gazebo', shortName: 'Spafford Deck', x: 165.0, z: 472.0, kind: 'atlas' },
+  { id: 'POI_WATER_TOWER', name: 'UC Davis Water Tower', shortName: 'Water Tower', x: -125.0, z: 748.0, kind: 'atlas' },
+  { id: 'POI_KING_HALL', name: 'King Hall Law School', shortName: 'King Hall', x: -40.6, z: 626.7, kind: 'atlas' },
+  { id: 'POI_BAINER_ENG', name: 'Bainer Hall Engineering', shortName: 'Bainer Hall', x: -334.7, z: 523.0, kind: 'atlas' },
+  { id: 'POI_CHEETO_CAT', name: 'Cheeto @ Roessler Hall', shortName: 'Cheeto Cat', x: -184.2, z: 535.6, kind: 'atlas' },
+  { id: 'POI_UCU_PAVILION', name: 'UCU Center (Pavilion)', shortName: 'The Pavilion', x: -843.7, z: 9.7, kind: 'atlas' },
+  { id: 'POI_GATEWAY_ARCH', name: 'South Gateway Monument', shortName: 'Gateway Arch', x: 25.8, z: 932.1, kind: 'atlas' },
+  { id: 'POI_E_STREET_PLAZA', name: 'E Street Festoon Plaza', shortName: 'E St. Plaza', x: 736.5, z: -222.5, kind: 'atlas' },
+];
+
 const MAP_POIS = [
   ...LANDMARKS.map((l) => ({
     id: l.id,
@@ -160,6 +195,7 @@ const MAP_POIS = [
     z: t.z,
     kind: 'target',
   })),
+  ...ATLAS_ICONS,
 ];
 
 function normalizePeers(detail) {
@@ -178,12 +214,13 @@ function normalizePeers(detail) {
 }
 
 /**
- * @param {{ bus?: typeof DavisBus, landmarks?: any[], getRoadSegments?: () => any[], getClockT?: () => number, getLiveCows?: (() => any[] | null) | null }} [opts]
+ * @param {{ bus?: typeof DavisBus, landmarks?: any[], mergedChunks?: any, getRoadSegments?: () => any[], getClockT?: () => number, getLiveCows?: (() => any[] | null) | null }} [opts]
  */
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
   landmarks = [],
+  mergedChunks = null,
   getClockT = () => performance.now() / 1000,
   getLiveCows = null,
 } = {}) {
@@ -209,6 +246,15 @@ export function createMinimap({
   let fullMapOpen = false;
   let lastPointerWasDrag = false;
   let disposed = false;
+  let miniCssW = 0;
+  let miniCssH = 0;
+  let fullCssW = 0;
+  let fullCssH = 0;
+  let miniDirty = true;
+  let lastMiniDrawMs = -Infinity;
+  let lastDrawnX = NaN;
+  let lastDrawnZ = NaN;
+  let lastDrawnYaw = NaN;
   let layer;
   const miniBase=baseCache(), fullBase=baseCache();
   let miniWidth = 120;
@@ -221,7 +267,7 @@ export function createMinimap({
   const pointers = new Map();
   const events = new AbortController();
   const options = {signal:events.signal};
-  buildingLayer(landmarks).then(result => {layer=result; return result;}).catch(error => console.warn('Map buildings unavailable',error));
+  buildingLayer(landmarks, mergedChunks).then(result => {layer=result; miniDirty = true; update(); return result;}).catch(error => console.warn('Map buildings unavailable',error));
 
   // ---------- Minimap DOM ----------
 
@@ -292,6 +338,30 @@ export function createMinimap({
   const fullTooltipEl = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-tooltip'));
   const fullCloseBtn = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-close-btn'));
   const clearButton = /** @type {HTMLButtonElement} */ (fullOverlay.querySelector('[data-map="clear"]'));
+  const resizeObserver = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver((entries) => {
+        let fullChanged = false;
+        for (const entry of entries) {
+          const w = entry.contentRect.width;
+          const h = entry.contentRect.height;
+          if (w <= 0 || h <= 0) continue;
+          if (entry.target === miniWrap && (w !== miniCssW || h !== miniCssH)) {
+            miniCssW = w;
+            miniCssH = h;
+            miniDirty = true;
+          } else if (entry.target === fullCanvasWrap && (w !== fullCssW || h !== fullCssH)) {
+            fullCssW = w;
+            fullCssH = h;
+            fullChanged = true;
+          }
+        }
+        if (fullMapOpen && fullChanged) update();
+      })
+    : null;
+  if (resizeObserver) {
+    resizeObserver.observe(miniWrap);
+    resizeObserver.observe(fullCanvasWrap);
+  }
 
   // Precompute full-map world bounds from all landmarks, targets, spots, waterway
   const bounds = (() => {
@@ -305,6 +375,7 @@ export function createMinimap({
     };
     LANDMARKS.forEach((l) => include(l.x, l.z));
     TARGETS.forEach((t) => include(t.x, t.z));
+    ATLAS_ICONS.forEach((a) => include(a.x, a.z));
     SPOTS.forEach((s) => include(s.x, s.z));
     for (const path of [WATERWAY, ...LAKES]) {
       for (const [x, z] of path) include(x, z);
@@ -359,19 +430,27 @@ export function createMinimap({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = ctx.fillStyle = '#327b96';
-    ctx.lineWidth = Math.max(2, 10 * scale);
-    for (const path of [WATERWAY, ...LAKES]) {
-      ctx.beginPath();
-      path.forEach(([x, z], idx) => {
-        const p = toCanvas(x, z);
-        if (idx === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      if (path === WATERWAY) {
-        ctx.stroke();
-      } else {
-        ctx.closePath();
-        ctx.fill();
+    if (waterwayPath && lakesPath && scale > 0) {
+      ctx.translate(origin.x, origin.y);
+      ctx.scale(scale, scale);
+      ctx.lineWidth = Math.max(2, 10 * scale) / scale;
+      ctx.stroke(waterwayPath);
+      ctx.fill(lakesPath);
+    } else {
+      ctx.lineWidth = Math.max(2, 10 * scale);
+      for (const path of [WATERWAY, ...LAKES]) {
+        ctx.beginPath();
+        path.forEach(([x, z], idx) => {
+          const p = toCanvas(x, z);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        if (path === WATERWAY) {
+          ctx.stroke();
+        } else {
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
     ctx.restore();
@@ -548,6 +627,26 @@ export function createMinimap({
 
       if (scale>1.45) label(t.displayName,p,'#ffd1cd');
       else if (t===TARGETS[0]) label('G Street',p,'#ffd1cd');
+    }
+    if (isFull) {
+      const sz = 4.6;
+      for (const poi of ATLAS_ICONS) {
+        const p = toCanvas(poi.x, poi.z);
+        if (p.x < -10 || p.x > w + 10 || p.y < -10 || p.y > h + 10) continue;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - sz);
+        ctx.lineTo(p.x + sz, p.y);
+        ctx.lineTo(p.x, p.y + sz);
+        ctx.lineTo(p.x - sz, p.y);
+        ctx.closePath();
+        ctx.fillStyle = '#38bdf8';
+        ctx.fill();
+        ctx.strokeStyle = '#0a101d';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        label(poi.shortName, p, '#7dd3fc', true);
+      }
     }
     for (const name of names) {
       if (!isFull && !name.road) continue;
@@ -788,12 +887,20 @@ export function createMinimap({
   }
 
   function drawMini() {
+    lastDrawnX = player.x;
+    lastDrawnZ = player.z;
+    lastDrawnYaw = player.yaw;
 
     // Keep the player centered independently of the full map camera.
-    const rect = miniWrap.getBoundingClientRect();
-    const cssW = rect.width || 186;
-    const cssH = rect.height || 186;
-    const { dpr } = fitCanvas(miniCanvas, cssW, cssH);
+    if (miniCssW <= 0 || miniCssH <= 0) {
+      const rect = miniWrap.getBoundingClientRect();
+      miniCssW = rect.width || 186;
+      miniCssH = rect.height || 186;
+    }
+    const cssW = miniCssW;
+    const cssH = miniCssH;
+    const isLow = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
+    const { dpr } = fitCanvas(miniCanvas, cssW, cssH, isLow ? 1.0 : 1.5);
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
     const miniScale = cssW / miniWidth;
@@ -813,12 +920,32 @@ export function createMinimap({
 
   function update() {
     if (disposed) return;
-    if (!fullMapOpen) drawMini();
+    if (!fullMapOpen) {
+      const now = performance.now();
+      const isLow = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
+      const movingCadence = isLow ? 66 : 50;
+      const idle = !miniDirty
+        && cops.length === 0
+        && cowTipRipples.length === 0
+        && Math.abs(player.x - lastDrawnX) < 0.06
+        && Math.abs(player.z - lastDrawnZ) < 0.06
+        && Math.abs(player.yaw - lastDrawnYaw) < 0.008;
+      const cadenceMs = miniDirty ? movingCadence : (idle ? 250 : movingCadence);
+      if (now - lastMiniDrawMs >= cadenceMs) {
+        miniDirty = false;
+        lastMiniDrawMs = now;
+        drawMini();
+      }
+    }
     // Draw Full Map if visible
     if (fullMapOpen) {
-      const fRect = fullCanvasWrap.getBoundingClientRect();
-      const fw = fRect.width || 800;
-      const fh = fRect.height || 520;
+      if (fullCssW <= 0 || fullCssH <= 0) {
+        const fRect = fullCanvasWrap.getBoundingClientRect();
+        fullCssW = fRect.width || 800;
+        fullCssH = fRect.height || 520;
+      }
+      const fw = fullCssW;
+      const fh = fullCssH;
       const { dpr: fDpr } = fitCanvas(fullCanvas, fw, fh);
       fullCtx.save();
       fullCtx.scale(fDpr, fDpr);
@@ -921,8 +1048,16 @@ export function createMinimap({
     bus.emit('ui:modalOpen', { open: anyOpen });
     pointers.clear();
     lastPointerWasDrag = false;
-    if (fullMapOpen) locate();
-    else update();
+    if (fullMapOpen) {
+      const fRect = fullCanvasWrap.getBoundingClientRect();
+      fullCssW = fRect.width || 800;
+      fullCssH = fRect.height || 520;
+      locate();
+    } else {
+      miniDirty = true;
+      lastMiniDrawMs = -Infinity;
+      update();
+    }
   }
 
   function toggleFullMap() {
@@ -936,11 +1071,13 @@ export function createMinimap({
   if (!clearButton) throw new Error('Missing clear button');
   function locate() {
     center={x:player.x,z:player.z};
-    zoom=Math.max(.75,fullCanvasWrap.clientWidth/560);
+    zoom=Math.max(.75,(fullCssW || fullCanvasWrap.clientWidth)/560);
     update();
   }
   function adjustMini(step) {
     miniWidth=Math.max(60,Math.min(300,miniWidth-step*30));
+    miniDirty = true;
+    lastMiniDrawMs = -Infinity;
     update();
   }
   function worldPoint(x,z) {
@@ -971,6 +1108,7 @@ export function createMinimap({
       gpsPin = null;
       syncClearButton();
       bus.emit('gps:pin', /** @type {any} */ (null));
+      miniDirty = true;
       update();
     }
   },options);
@@ -1115,35 +1253,43 @@ export function createMinimap({
     }),
     bus.on('cops:update', (d) => {
       cops = Array.isArray(d?.cops) ? d.cops : [];
+      miniDirty = true;
     }),
     bus.on('net:peers', (d) => {
       peers = normalizePeers(d);
+      miniDirty = true;
     }),
     bus.on('unitrans:update', (d) => {
       unitransBuses = Array.isArray(d?.buses) ? d.buses : [];
+      miniDirty = true;
     }),
     bus.on('cows:update', (d) => {
       busCows = Array.isArray(d?.cows) ? d.cows : [];
+      miniDirty = true;
     }),
     bus.on('cow:tipped', (d) => {
       const cx = Number.isFinite(Number(d?.x)) ? Number(d.x) : player.x;
       const cz = Number.isFinite(Number(d?.z)) ? Number(d.z) : player.z;
       cowTipRipples.push({ x: cx, z: cz, at: performance.now() });
+      miniDirty = true;
       update();
     }),
     bus.on('cow:remoteTipped', (d) => {
       if (Number.isFinite(Number(d?.x)) && Number.isFinite(Number(d?.z))) {
         cowTipRipples.push({ x: Number(d.x), z: Number(d.z), at: performance.now() });
+        miniDirty = true;
         update();
       }
     }),
     bus.on('lore:update', (d) => {
       unlockedLoreIds = new Set(Array.isArray(d?.unlockedIds) ? d.unlockedIds : []);
+      miniDirty = true;
       update();
     }),
     bus.on('lore:discovered', (d) => {
       if (d?.entry?.id) {
         unlockedLoreIds.add(d.entry.id);
+        miniDirty = true;
         update();
       }
     }),
@@ -1161,6 +1307,8 @@ export function createMinimap({
         waypoint = null;
       }
       syncClearButton();
+      miniDirty = true;
+      lastMiniDrawMs = -Infinity;
       update();
     }),
   ];
@@ -1176,6 +1324,7 @@ export function createMinimap({
     },
     dispose() {
       disposed = true;
+      resizeObserver?.disconnect();
       events.abort();
       offs.forEach((off) => off());
       miniWrap.removeEventListener('click', onMiniClick);

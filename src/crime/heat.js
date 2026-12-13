@@ -80,7 +80,7 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
     while (cops.length < t.count) cops.push(spawn(t.unit, p));
     if (t.chopper && !chopper) chopper = { ...spawn('CHOPPER', p), id: 'chopper' };
 
-    const hidden = !!inHideZone(p.x, p.z);
+    const hidden = Boolean(inHideZone(p.x, p.z));
     let allFar = true;
     for (const c of cops) {
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
@@ -113,7 +113,7 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
   return {
     get stars() { return stars; },
     get cops() { return cops; },
-    get hidden() { const p = getPlayer(); return !!inHideZone(p.x, p.z); },
+    get hidden() { const p = getPlayer(); return Boolean(inHideZone(p.x, p.z)); },
     add(n) { setStars(stars + n); },
     atLeast(n) { if (stars < n) setStars(n); },
     /** Directly sets 0..5 heat stars and unfreezes pursuit (used by admin commands). */
@@ -122,6 +122,23 @@ export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBus
     setImmune(flag) { immune = Boolean(flag); if (immune) { frozen = false; for (const c of cops) c.catchT = 0; } },
     /** Clears heat and unfreezes after a bust is resolved. */
     clear() { frozen = false; setStars(0); },
+    /** Resets cooldown and tightens pursuit when the player is caught in a 4★–5★ spotlight beam. */
+    spotlightLock(spotX, spotZ) {
+      if (frozen || stars < 4) return;
+      cool = 0;
+      const sx = Number.isFinite(spotX) ? spotX : getPlayer().x;
+      const sz = Number.isFinite(spotZ) ? spotZ : getPlayer().z;
+      for (const c of cops) {
+        if (c.stunned > 0) continue;
+        const dx = sx - c.x;
+        const dz = sz - c.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 6) {
+          c.x += (dx / d) * 1.4;
+          c.z += (dz / d) * 1.4;
+        }
+      }
+    },
     spray() {
       if (sprayCd > 0) return -1;
       sprayCd = tuning.sprayCooldown;

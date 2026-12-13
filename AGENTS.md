@@ -16,13 +16,13 @@ Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js`
 
 Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero via CDN importmap in `index.html`.
 
-- Run: `python3 -m http.server 8000` then open http://localhost:8000
+- Run: `node tools/serve.mjs --open` (fast local dev server with gzip + ETag revalidation) or `python3 -m http.server 8000` then open http://localhost:8000
 - Gate: `node tools/verify.mjs` must pass before every push (CI runs it too).
 - Types: TypeScript strict via JSDoc (`tsconfig.json`), CI job `typecheck`; the repo is at 0 errors and must stay there (no `@ts-ignore`).
 - Lint: `npx oxlint@1` (config `.oxlintrc.json`). CI fails a PR on lint errors in any JS file it touches, so fix a file's errors when you edit it.
 - 2D crime sandbox (dev only, the real world is 3D): http://localhost:8000/src/crime/sandbox.html
 - Deploy: Vercel, static, no build. Until `index.html` exists, `/` serves the sandbox (`vercel.json`); a real `index.html` wins automatically.
-  - **Open a PR and you're done:** it auto-merges the moment `verify`, `guard`, `smoke`, `lint` and `typecheck` pass, then auto-deploys to production (https://aggie-sim.vercel.app), then prod gets smoke-tested (auto-rollback on failure). Open it as a **draft** to hold it back. PRs get Vercel preview links.
+  - **Open a PR and you're done:** it auto-merges the moment `verify`, `guard`, `smoke`, `lint` and `typecheck` pass, then ships to production (https://aggie-sim.vercel.app) at the top of the next hour (the `deploy` workflow's hourly batch, to stay under Vercel Hobby's 100 deployments/day), then prod gets smoke-tested (auto-rollback on failure). Open it as a **draft** to hold it back. No automatic preview links: run **deploy** with preview if you need one.
   - Manual deploy (any collaborator): GitHub, then Actions, then **deploy**, then Run workflow, picking preview or production (production from `main` only). It runs the gate, deploys, then smoke-tests prod.
 
 ## Git
@@ -69,6 +69,17 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `unitrans:airbrake` | world (unitrans) | `{ line, stopId, dist, gainScale }` — bus arriving and kneeling at a shelter within 70m |
 | `unitrans:depart` | world (unitrans) | `{ line, dist, gainScale }` — bus spooling up to leave a shelter within 70m |
 | `unitrans:passby` | world (unitrans) | `{ line, speed, dist, gainScale }` — moving double-decker passing within 18m |
+| `input:trick` | UI | `{ trick?: 'barspin'\|'tailwhip'\|'superman'\|'tabletop'\|'manual' }` — trigger freestyle trick |
+| `stunt:combo` | player | `{ active, points?, multiplier?, totalScore?, timerRatio?, chainText?, grade? }` — live trick combo meter |
+| `stunt:bank` | player | `{ totalPoints, basePoints?, multiplier?, cashReward?, xpReward?, bestTrick?, bailed? }` — combo banked or bailed |
+| `egghead:awaken` | world / admin | `{ x, z, zoneId?, buildingId?, forced? }` — summons secret 2:00 AM Arneson Egghead Colossus boss |
+| `egghead:bossState` | world (entities) | `{ active, hp?, maxHp?, name?, phase?, dizzy?, defeated? }` — updates Egghead boss fight HUD & altars |
+| `egghead:hit` | world (entities) | `{ hp, maxHp, damage, reason }` — boss took trick/orb/bell/spray damage |
+| `egghead:defeated` | world (entities) | `{ x, z, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
+| `perf:quality` | UI (HUD) | `{ tier: 'low'\|'medium'\|'high', notify?: boolean }` — switch live graphics/performance preset |
+| `perf:qualityState` | world (engine) | `{ tier: 'low'\|'medium'\|'high', label }` — confirms active graphics preset |
+| `pursuit:spotlight` | world (entities) | `{ source: 'CHOPPER'\|'PD_CRUISER', x, z }` — player illuminated by 4★–5★ searchlight outside hide zones |
+| `pursuit:roadblockClear` | world (entities) | `{ id, x, z }` — player bunny-hopped cleanly over a 4★–5★ TAPS bike roadblock |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

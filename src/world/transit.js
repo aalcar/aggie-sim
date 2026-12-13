@@ -6,7 +6,7 @@ export const terminalIslands=[
 
 // GTFS trips are clipped at the city model boundary, never joined across gaps.
 export function service(data) {
-  const stops=Object.entries(data.stops).map(([id,s])=>({id,...s,departures:[]}));
+  const stops=Object.entries(data.stops).map(([id,s])=>Object.assign({id}, s, {departures:[]}));
   const byId=new Map(stops.map(s=>[s.id,s]));
   const routes=data.routes.map(r=>{
     const distance=[0];

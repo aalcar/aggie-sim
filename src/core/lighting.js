@@ -10,10 +10,9 @@ const HOURS_PER_DAY = 24;
 const TICK_EMIT_INTERVAL = 0.2; // ~5 Hz
 
 // Sort keyframes by hour ascending for cyclic wrap interpolation (2.0, 12.0, 17.5, 20.0)
-const SORTED_KEYFRAMES = [...STYLE_GUIDE.lightingKeyframes]
-  .sort((a, b) => a.hour - b.hour)
-  .map((kf) => ({
-    ...kf,
+const SORTED_KEYFRAMES = STYLE_GUIDE.lightingKeyframes
+  .toSorted((a, b) => a.hour - b.hour)
+  .map((kf) => Object.assign({}, kf, {
     skyColor: new THREE.Color(kf.skyHex),
     fogColor: new THREE.Color(kf.fogHex),
     sunColor: new THREE.Color(kf.sunHex),
@@ -32,6 +31,37 @@ function wrapHour(h) {
   return r < 0 ? r + HOURS_PER_DAY : r;
 }
 
+function computeRobberyWindow(h) {
+  const start = CLOCK_CONFIG.robberyStartHour;
+  const end = CLOCK_CONFIG.robberyEndHour;
+  if (start <= end) {
+    return h >= start && h < end;
+  }
+  return h >= start || h < end;
+}
+
+function computeCelestialDir(h, outVec) {
+  // Daytime sun arc: rises East (+X) around 6:00, zenith at 12:30 (slightly South +Z for Davis 38.5N), sets West (-X) around 19:30
+  // Nighttime moon arc: gentle high arc so 2 AM still has directional rim shading & soft moonlight shadows
+  const isDay = h >= 5.75 && h <= 19.75;
+  if (isDay) {
+    const p = (h - 5.75) / (19.75 - 5.75); // 0..1
+    const elev = Math.max(0.11, Math.sin(p * Math.PI) * 1.18);
+    const az = (0.5 - p) * Math.PI * 0.92; // +East to -West
+    const cosE = Math.cos(elev);
+    outVec.set(Math.sin(az) * cosE, Math.sin(elev), Math.cos(az) * cosE * 0.45 + 0.25).normalize();
+  } else {
+    // Nighttime moon arc from 19:75 -> 24 -> 5.75 (10 hours)
+    const nightElapsed = h > 19.75 ? (h - 19.75) : (HOURS_PER_DAY - 19.75 + h);
+    const p = nightElapsed / 10.0;
+    const elev = Math.max(0.24, Math.sin(p * Math.PI) * 0.85);
+    const az = (0.5 - p) * Math.PI * 0.75;
+    const cosE = Math.cos(elev);
+    outVec.set(-Math.sin(az) * cosE, Math.sin(elev), -Math.cos(az) * cosE * 0.35 - 0.2).normalize();
+  }
+  return outVec;
+}
+
 function smoothstep01(t) {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
@@ -43,9 +73,11 @@ function cyclicHourDist(a, b) {
 }
 
 function createSkyDome() {
-  const geo = new THREE.SphereGeometry(880, 28, 18);
+  const geo = new THREE.SphereGeometry(620, 24, 14);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
     depthWrite: false,
     fog: false,
     uniforms: {
@@ -62,7 +94,9 @@ function createSkyDome() {
       varying vec3 vDir;
       void main() {
         vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // Place sky at clip depth 1.0 (xyww) and render after opaque scene for hardware Early-Z culling
+        vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = clipPos.xyww;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -76,10 +110,27 @@ function createSkyDome() {
       uniform float uTime;
       varying vec3 vDir;
 
+      float hash21(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
       float hash31(vec3 p) {
         p = fract(p * vec3(443.8975, 397.2973, 491.1871));
         p += dot(p, p.yxz + 19.19);
         return fract((p.x + p.y) * p.z);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
       void main() {
@@ -102,14 +153,35 @@ function createSkyDome() {
           col += vec3(0.55, 0.34, 0.16) * cityBand * uNightFactor * 0.28;
         }
 
-        // Sun / cool silver-blue moon halo & crisp disc
+        // Sun / cool silver-blue moon halo, sunset scatter lobe & crisp disc
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-        float halo = pow(sunDot, 10.0) * (0.28 + 0.35 * uGoldenFactor) * (1.0 - 0.55 * uNightFactor);
+        float halo = pow(sunDot, 10.0) * (0.28 + 0.38 * uGoldenFactor) * (1.0 - 0.55 * uNightFactor);
+        float sunsetScatter = pow(sunDot, 2.8) * (0.14 + 0.36 * uGoldenFactor) * (1.0 - 0.8 * uNightFactor) * smoothstep(-0.08, 0.36, h);
         float moonHalo = pow(sunDot, 16.0) * 0.24 * max(0.0, (uNightFactor - 0.2) / 0.8);
         float core = smoothstep(0.9975, 0.9992, sunDot);
         vec3 haloColor = mix(uSunColor, vec3(0.72, 0.84, 1.0), uNightFactor * 0.65);
+        vec3 scatterColor = mix(uSunColor, vec3(1.0, 0.48, 0.26), clamp(uGoldenFactor, 0.0, 1.0) * 0.65);
         vec3 discColor = mix(uSunColor * 1.45, vec3(0.86, 0.92, 1.0), uNightFactor * 0.85);
-        col += haloColor * (halo + moonHalo);
+        col += haloColor * (halo + moonHalo) + scatterColor * sunsetScatter;
+
+        // High-altitude drifting Yolo Valley cirrus wisps (2-octave procedural noise)
+        if (h > 0.06) {
+          vec2 skyUv = d.xz / (h + 0.18) + vec2(uTime * 0.012, uTime * 0.005);
+          vec2 cirrusP = vec2(skyUv.x * 1.35 + sin(skyUv.y * 1.6) * 0.35, skyUv.y * 2.15);
+          float n1 = vnoise(cirrusP * 1.4);
+          float n2 = vnoise(cirrusP * 3.1 + vec2(cos(skyUv.x * 0.8) * 0.25 + uTime * 0.006, 2.7));
+          float cirrus = smoothstep(0.54, 0.88, n1 * 0.65 + n2 * 0.35);
+          float wispFade = smoothstep(0.06, 0.28, h) * (1.0 - smoothstep(0.72, 0.98, h) * 0.35);
+          vec3 dayWisp = vec3(0.98, 0.96, 0.91);
+          vec3 goldenWisp = mix(vec3(1.0, 0.78, 0.45), vec3(0.98, 0.56, 0.42), 0.45 + 0.35 * (1.0 - smoothstep(0.06, 0.45, h)));
+          vec3 nightWisp = vec3(0.48, 0.62, 0.84);
+          vec3 wispColor = mix(dayWisp, goldenWisp, clamp(uGoldenFactor, 0.0, 1.0));
+          wispColor = mix(wispColor, nightWisp, clamp(uNightFactor, 0.0, 1.0));
+          wispColor += scatterColor * pow(sunDot, 4.0) * 0.35 * (1.0 - uNightFactor);
+          float wispAlpha = cirrus * wispFade * mix(0.28, 0.14, uNightFactor) * (1.0 + 0.35 * uGoldenFactor);
+          col = mix(col, wispColor, clamp(wispAlpha, 0.0, 0.55));
+        }
+
         col = mix(col, discColor, core * 0.92);
 
         // Subtle animated starfield twinkling at dusk/night in the upper hemisphere
@@ -132,7 +204,7 @@ function createSkyDome() {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'DavisSkyDome';
-  mesh.renderOrder = -100;
+  mesh.renderOrder = 1;
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -177,25 +249,20 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   hemiLight.position.set(0, 120, 0);
   scene.add(hemiLight);
 
-  // Directional Sun / Moon light with player-tracking shadow frustum
+  // Directional Sun / Moon light with tightly-fitted player-tracking shadow frustum
   const sunLight = new THREE.DirectionalLight(0xff9e44, 1.45);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(maxShadow, maxShadow);
-  sunLight.shadow.camera.left = -85;
-  sunLight.shadow.camera.right = 85;
-  sunLight.shadow.camera.top = 85;
-  sunLight.shadow.camera.bottom = -85;
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 360;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.camera.left = -56;
+  sunLight.shadow.camera.right = 56;
+  sunLight.shadow.camera.top = 56;
+  sunLight.shadow.camera.bottom = -56;
+  sunLight.shadow.camera.near = 8;
+  sunLight.shadow.camera.far = 270;
+  sunLight.shadow.bias = -0.00042;
+  sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
   scene.add(sunLight.target);
-
-  // Warm nocturnal streetlamp / bike headlight fill following player at dusk & 2 AM
-  const nightFillLight = new THREE.PointLight(0xffbe68, 0, 44, 1.35);
-  nightFillLight.position.set(0, 6, 0);
-  scene.add(nightFillLight);
 
   // Sky Dome
   const skyDome = createSkyDome();
@@ -214,15 +281,6 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     streetlampIntensity: 0.2,
     sunIntensity: 1.45,
   };
-
-  function computeRobberyWindow(h) {
-    const start = CLOCK_CONFIG.robberyStartHour;
-    const end = CLOCK_CONFIG.robberyEndHour;
-    if (start <= end) {
-      return h >= start && h < end;
-    }
-    return h >= start || h < end;
-  }
 
   function evaluateKeyframes(h) {
     const kfs = SORTED_KEYFRAMES;
@@ -284,29 +342,19 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     };
   }
 
-  function computeCelestialDir(h, outVec) {
-    // Daytime sun arc: rises East (+X) around 6:00, zenith at 12:30 (slightly South +Z for Davis 38.5N), sets West (-X) around 19:30
-    // Nighttime moon arc: gentle high arc so 2 AM still has directional rim shading & soft moonlight shadows
-    const isDay = h >= 5.75 && h <= 19.75;
-    if (isDay) {
-      const p = (h - 5.75) / (19.75 - 5.75); // 0..1
-      const elev = Math.max(0.11, Math.sin(p * Math.PI) * 1.18);
-      const az = (0.5 - p) * Math.PI * 0.92; // +East to -West
-      const cosE = Math.cos(elev);
-      outVec.set(Math.sin(az) * cosE, Math.sin(elev), Math.cos(az) * cosE * 0.45 + 0.25).normalize();
-    } else {
-      // Nighttime moon arc from 19:75 -> 24 -> 5.75 (10 hours)
-      const nightElapsed = h > 19.75 ? (h - 19.75) : (HOURS_PER_DAY - 19.75 + h);
-      const p = nightElapsed / 10.0;
-      const elev = Math.max(0.24, Math.sin(p * Math.PI) * 0.85);
-      const az = (0.5 - p) * Math.PI * 0.75;
-      const cosE = Math.cos(elev);
-      outVec.set(-Math.sin(az) * cosE, Math.sin(elev), -Math.cos(az) * cosE * 0.35 - 0.2).normalize();
-    }
-    return outVec;
-  }
+  let lastAppliedWin = NaN;
+  let lastAppliedLamp = NaN;
 
-  function applyMaterialEmissives() {
+  function applyMaterialEmissives(force = false) {
+    if (
+      !force &&
+      Math.abs(state.windowEmissive - lastAppliedWin) <= 0.0015 &&
+      Math.abs(state.streetlampIntensity - lastAppliedLamp) <= 0.0015
+    ) {
+      return;
+    }
+    lastAppliedWin = state.windowEmissive;
+    lastAppliedLamp = state.streetlampIntensity;
     for (const [mat, cfg] of trackedMaterials) {
       if (!mat) continue;
       if (cfg.kind === 'glow') {
@@ -352,7 +400,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     hemiLight.color.copy(tmpSky).lerp(nightHemiSky, nightFactor * 0.55);
     tmpHemiGround.copy(dayHemiGround).lerp(nightHemiGround, nightFactor);
     hemiLight.groundColor.copy(tmpHemiGround);
-    hemiLight.intensity = Math.max(evald.hemiIntensity, 0.48 * nightFactor);
+    hemiLight.intensity = Math.max(evald.hemiIntensity, 0.56 * nightFactor);
 
     sunLight.color.copy(tmpSun).lerp(moonSunColor, nightFactor * 0.45);
     sunLight.intensity = Math.max(evald.sunIntensity, 0.34 * nightFactor);
@@ -369,15 +417,12 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     const snapX = Math.round(px / 2) * 2;
     const snapZ = Math.round(pz / 2) * 2;
 
-    nightFillLight.position.set(px, py + 5.8, pz);
-    nightFillLight.intensity = Math.max(0, evald.streetlampIntensity) * 2.1;
-
     sunLight.target.position.set(snapX, 0, snapZ);
     sunLight.target.updateMatrixWorld();
     sunLight.position.set(
-      snapX + sunDir.x * 165,
-      sunDir.y * 165,
-      snapZ + sunDir.z * 165,
+      snapX + sunDir.x * 135,
+      sunDir.y * 135,
+      snapZ + sunDir.z * 135,
     );
 
     // Keep sky dome centered on player
@@ -479,7 +524,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
       kind = mat.userData.lightingRole;
     }
     trackedMaterials.set(mat, { kind: /** @type {'window'|'streetlamp'|'neon'|'glow'|'headlight'} */ (kind), scale });
-    applyMaterialEmissives();
+    applyMaterialEmissives(true);
     return mat;
   }
 
@@ -531,6 +576,10 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   applyLighting({ x: 0, y: 0, z: 0 });
   emitTick();
 
+  function setShadowEnabled(enabled) {
+    sunLight.castShadow = Boolean(enabled);
+  }
+
   function dispose() {
     offTimeSet?.();
     offTimeCommand?.();
@@ -539,7 +588,6 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     scene.remove(hemiLight);
     scene.remove(sunLight);
     scene.remove(sunLight.target);
-    scene.remove(nightFillLight);
     scene.remove(skyDome);
     skyDome.geometry.dispose();
     skyDome.material.dispose();
@@ -551,6 +599,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     resetGlobalSync,
     getOffsetSeconds,
     getState,
+    setShadowEnabled,
     registerWindowMaterial,
     dispose,
   };

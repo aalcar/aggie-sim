@@ -12,6 +12,86 @@ const MAX_CAM_DIST = 18;
 const MIN_CAM_PITCH = 0.08;
 const MAX_CAM_PITCH = 1.18;
 
+const QUALITY_STORAGE_KEY = 'aggie_quality_tier';
+const getNativeDpr = () => (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+function onContextMenu(e) {
+  // Prevent context menu on canvas so right-drag orbiting is seamless
+  e.preventDefault();
+}
+
+/**
+ * Graphics quality presets balancing sharpness, shadow cost, and world detail distance.
+ * @type {Record<'low' | 'medium' | 'high', { tier: 'low' | 'medium' | 'high', label: string, maxDpr: number, minDpr: number, shadows: boolean, shadowInterval: number, cameraFar: number, detailScale: number, propDist: number }>}
+ */
+export const QUALITY_PRESETS = Object.freeze({
+  low: Object.freeze({
+    tier: 'low',
+    label: 'Low',
+    maxDpr: 1.0,
+    minDpr: 0.7,
+    shadows: false,
+    shadowInterval: 0,
+    cameraFar: 680,
+    detailScale: 0.72,
+    propDist: 70,
+  }),
+  medium: Object.freeze({
+    tier: 'medium',
+    label: 'Balanced',
+    maxDpr: 1.35,
+    minDpr: 0.8,
+    shadows: true,
+    shadowInterval: 3,
+    cameraFar: 880,
+    detailScale: 0.88,
+    propDist: 105,
+  }),
+  high: Object.freeze({
+    tier: 'high',
+    label: 'High',
+    maxDpr: 1.75,
+    minDpr: 0.9,
+    shadows: true,
+    shadowInterval: 2,
+    cameraFar: 1050,
+    detailScale: 1.0,
+    propDist: 145,
+  }),
+});
+
+/** @param {string | null | undefined} raw @returns {'low' | 'medium' | 'high'} */
+export function normalizeQualityTier(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'low' || s === 'l' || s === 'fast' || s === 'saver') return 'low';
+  if (s === 'high' || s === 'h' || s === 'ultra' || s === 'max') return 'high';
+  return 'medium';
+}
+
+function loadSavedQualityTier() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+      if (saved) return normalizeQualityTier(saved);
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return 'medium';
+}
+
+function persistQualityTier(tier) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(QUALITY_STORAGE_KEY, tier);
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.quality = tier;
+  }
+}
+
 function shortestAngleDiff(from, to) {
   let d = (to - from) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -32,18 +112,36 @@ export function createEngine({ container = null, lighting = null, terrain = null
   const initWidth = (host && host.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1280);
   const initHeight = (host && host.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 720);
 
-  const camera = new THREE.PerspectiveCamera(60, Math.max(1, initWidth) / Math.max(1, initHeight), 0.3, 1100);
+  let qualityTier = loadSavedQualityTier();
+  let activePreset = QUALITY_PRESETS[qualityTier];
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.quality = qualityTier;
+  }
+
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    Math.max(1, initWidth) / Math.max(1, initHeight),
+    0.3,
+    activePreset.cameraFar,
+  );
   camera.position.set(0, 6, 12);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     powerPreference: 'high-performance',
   });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.setPixelRatio(Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2));
+  renderer.shadowMap.enabled = activePreset.shadows;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = activePreset.shadows;
+
+  let maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
+  let currentDpr = maxDpr;
+  let forceShadowUpdate = true;
+  renderer.setPixelRatio(currentDpr);
   renderer.setSize(initWidth, initHeight, false);
 
   const canvas = renderer.domElement;
@@ -63,8 +161,37 @@ export function createEngine({ container = null, lighting = null, terrain = null
     if (w <= 0 || h <= 0) return;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2));
+    maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
+    currentDpr = THREE.MathUtils.clamp(currentDpr, activePreset.minDpr, maxDpr);
+    renderer.setPixelRatio(currentDpr);
     renderer.setSize(w, h, false);
+  }
+
+  /** @param {string} nextTier */
+  function setQualityTier(nextTier) {
+    qualityTier = normalizeQualityTier(nextTier);
+    activePreset = QUALITY_PRESETS[qualityTier];
+    persistQualityTier(qualityTier);
+    maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
+    currentDpr = maxDpr;
+    renderer.setPixelRatio(currentDpr);
+    renderer.shadowMap.enabled = activePreset.shadows;
+    if (activePreset.shadows) {
+      forceShadowUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    if (camera.far !== activePreset.cameraFar) {
+      camera.far = activePreset.cameraFar;
+      camera.updateProjectionMatrix();
+    }
+    if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
+      activeLighting.setShadowEnabled(activePreset.shadows);
+    }
+    return activePreset;
+  }
+
+  function requestShadowUpdate() {
+    forceShadowUpdate = true;
   }
 
   if (typeof window !== 'undefined') {
@@ -83,9 +210,11 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let baseDistance = 10.5;  // User-controlled zoom distance in [6, 18]
   let currentDist = 10.5;
 
-  // Dynamic speed FOV & micro camera shake
+  // Dynamic speed FOV, bike-turn bank & micro camera shake
   let targetFov = 60;
   let currentFov = 60;
+  let prevCamYaw = 0;
+  let currentBank = 0;
   let shakeIntensity = 0;
   let shakeTimeLeft = 0;
   let shakeDuration = 0;
@@ -169,11 +298,6 @@ export function createEngine({ container = null, lighting = null, terrain = null
     baseDistance = THREE.MathUtils.clamp(baseDistance + step, MIN_CAM_DIST, MAX_CAM_DIST);
   }
 
-  function onContextMenu(e) {
-    // Prevent context menu on canvas so right-drag orbiting is seamless
-    e.preventDefault();
-  }
-
   canvas.addEventListener('pointerdown', onPointerDown);
   if (typeof window !== 'undefined') {
     window.addEventListener('pointermove', onPointerMove);
@@ -193,6 +317,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       camera.position.set(tx+Math.sin(targetYaw)*16,ty+10,tz+Math.cos(targetYaw)*16);
       camera.lookAt(tx,ty+1,tz);
       cameraInitialized=false;
+      prevCamYaw = camYaw;
+      currentBank = 0;
       return;
     }
     if (targetPos?.ridingTrain) {
@@ -200,6 +326,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       camera.position.set(eye[0],eye[1],eye[2]);
       camera.lookAt(target[0],target[1],target[2]);
       cameraInitialized=false;
+      prevCamYaw = camYaw;
+      currentBank = 0;
       return;
     }
     if (!cameraInitialized || Math.hypot(tx-lastTargetX,tz-lastTargetZ)>500) {
@@ -209,6 +337,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       lastTargetX = tx;
       lastTargetZ = tz;
       if (typeof targetYaw === 'number') camYaw = targetYaw;
+      prevCamYaw = camYaw;
+      currentBank = 0;
     }
 
     const moveDist = Math.hypot(tx - lastTargetX, tz - lastTargetZ);
@@ -224,6 +354,13 @@ export function createEngine({ container = null, lighting = null, terrain = null
         camYaw += shortestAngleDiff(camYaw, targetYaw) * alpha;
       }
     }
+
+    // Subtle buttery bike-turn camera bank
+    const camYawDelta = shortestAngleDiff(prevCamYaw, camYaw);
+    prevCamYaw = camYaw;
+    const yawRate = isBiking && moveDist > 0.05 ? camYawDelta / safeDt : 0;
+    const targetBank = THREE.MathUtils.clamp(-yawRate * 0.014, -0.026, 0.026);
+    currentBank += (targetBank - currentBank) * (1 - Math.exp(-8.5 * safeDt));
 
     // Pull back slightly when biking for better speed awareness
     const targetDist = THREE.MathUtils.clamp(baseDistance + (isBiking ? 1.8 : 0), MIN_CAM_DIST, MAX_CAM_DIST + 2);
@@ -273,21 +410,6 @@ export function createEngine({ container = null, lighting = null, terrain = null
       }
     }
 
-    // Shorten the chase camera through the Union doorway and under the ceiling.
-    if (Math.abs(tx)<17 && tz>-32 && tz<-14) {
-      const eyeY=ty+1.65;
-      const dx=smoothCamPos.x-tx, dz=smoothCamPos.z-tz;
-      let fraction=1;
-      for(let step=1;step<=40;step++) {
-        const t=step/40, x=tx+t*dx, z=tz+t*dz;
-        if (Math.abs(x)>16.5 || z<=-31.5 || (z>=-16.5 && Math.abs(x)>2.7) ||
-            (z<-20.1 && (tx+5)*(x+5)<=0)) {
-          fraction=(step-1)/40;
-          break;
-        }
-      }
-      smoothCamPos.set(tx+dx*fraction,Math.min(ty+4.5,eyeY+(smoothCamPos.y-eyeY)*fraction),tz+dz*fraction);
-    }
     camera.position.copy(smoothCamPos);
     indoorCamera(tx,tz,camera.position);
 
@@ -315,6 +437,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
     }
 
     camera.lookAt(smoothLookAt);
+    if (Math.abs(currentBank) > 0.0004) camera.rotateZ(currentBank);
   }
 
   function getCameraYaw() {
@@ -350,6 +473,10 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let rafId = null;
   let running = false;
   let lastTimeMs = 0;
+  let emaDt = 0.016;
+  let slowFrames = 0;
+  let fastFrames = 0;
+  let frameCounter = 0;
 
   function startLoop(onFrame) {
     if (running) return;
@@ -360,12 +487,48 @@ export function createEngine({ container = null, lighting = null, terrain = null
       if (!running) return;
       rafId = requestAnimationFrame(frame);
 
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTimeMs = nowMs;
+        return;
+      }
+
       const rawDt = (nowMs - lastTimeMs) * 0.001;
       lastTimeMs = nowMs;
       const dt = Math.max(0.0001, Math.min(0.05, rawDt));
+      frameCounter += 1;
+
+      // Smooth adaptive DPR with hysteresis: down quickly if <45 FPS, back up slowly only when locked >70 FPS
+      emaDt = emaDt * 0.9 + Math.min(0.1, Math.max(0.004, rawDt)) * 0.1;
+      if (emaDt > 0.022 && currentDpr > activePreset.minDpr) {
+        fastFrames = 0;
+        slowFrames += 1;
+        if (slowFrames >= 40) {
+          slowFrames = 0;
+          currentDpr = Math.max(activePreset.minDpr, Number((currentDpr - 0.15).toFixed(2)));
+          renderer.setPixelRatio(currentDpr);
+        }
+      } else if (emaDt < 0.014 && currentDpr < maxDpr) {
+        slowFrames = 0;
+        fastFrames += 1;
+        if (fastFrames >= 240) {
+          fastFrames = 0;
+          currentDpr = Math.min(maxDpr, Number((currentDpr + 0.1).toFixed(2)));
+          renderer.setPixelRatio(currentDpr);
+        }
+      } else {
+        slowFrames = 0;
+        fastFrames = 0;
+      }
 
       if (typeof onFrame === 'function') {
         onFrame(dt, nowMs * 0.001);
+      }
+
+      if (renderer.shadowMap.enabled && activePreset.shadowInterval > 0) {
+        if (forceShadowUpdate || (frameCounter % activePreset.shadowInterval) === 0) {
+          renderer.shadowMap.needsUpdate = true;
+          forceShadowUpdate = false;
+        }
       }
 
       renderer.render(scene, camera);
@@ -392,6 +555,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
 
   function setLighting(l) {
     activeLighting = l;
+    if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
+      activeLighting.setShadowEnabled(activePreset.shadows);
+    }
   }
 
   function dispose() {
@@ -426,6 +592,10 @@ export function createEngine({ container = null, lighting = null, terrain = null
     getDrawCalls,
     setTerrain,
     setLighting,
+    setQualityTier,
+    getQualityTier: () => qualityTier,
+    getQualityPreset: () => activePreset,
+    requestShadowUpdate,
     dispose,
     get lighting() { return activeLighting; },
     get terrain() { return activeTerrain; },
