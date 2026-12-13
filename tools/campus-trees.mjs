@@ -5,8 +5,7 @@ import {latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 const service='https://gis.ucdavis.edu/server/rest/services/UC_Davis_Tree_Database_2020B/FeatureServer/0/query';
 const trees=[];
 const ids=new Set();
-let last=0;
-for(;;) {
+async function collectPage(last) {
   const params=new URLSearchParams({
     where:"Status='Alive' AND OBJECTID>"+last,geometry:'-121.762,38.532,-121.745,38.547',geometryType:'esriGeometryEnvelope',
     inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'OBJECTID,Genus,Height_ft',
@@ -27,9 +26,9 @@ for(;;) {
     if(p.Genus==='Sequoia'||p.Genus==='Sequoiadendron') point.push(1);
     trees.push(point);
   }
-  if(!features.length) break;
-  last=features.at(-1).properties.OBJECTID;
+  if(features.length) await collectPage(features.at(-1).properties.OBJECTID);
 }
+await collectPage(0);
 if(!trees.length) throw Error('Empty campus tree survey');
 await writeFile(new URL('../data/campus-trees.json',import.meta.url),JSON.stringify(trees));
 console.log(trees.length,'survey tree positions');

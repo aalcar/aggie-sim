@@ -926,9 +926,9 @@ const engineeringPalettes={
 function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet) {
   const pts = bldg.footprint;
   const n = pts.length;
-  const beam=(x,z,nx,nz,w,h,d,y,out,color)=>
+  const modelBeam=(x,z,nx,nz,w,h,d,y,out,color)=>
     facadeBeam(mainBuilder,x,z,nx,nz,w,h,d,y,out,new THREE.Color(color));
-  function face(a,b,c,color) {
+  function modelFace(a,b,c,color) {
     const vertices=[a,b,c].map(v=>new THREE.Vector3(...v));
     const normal=new THREE.Triangle(...vertices).getNormal(new THREE.Vector3());
     const rgb=new THREE.Color(color).toArray();
@@ -943,8 +943,8 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       vertices.reverse();
     }
   }
-  const custom=parking(bldg,baseY,beam)||latitude(bldg,baseY,beam,face)||booth(bldg,baseY,beam,face);
-  engineering(bldg,baseY,beam);
+  const custom=parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
+  engineering(bldg,baseY,modelBeam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
   const yTop = baseY + h;

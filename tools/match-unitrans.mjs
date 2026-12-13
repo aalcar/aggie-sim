@@ -1,3 +1,13 @@
+function deviation(p,line) {
+  let best=Infinity;
+  for(let i=1;i<line.length;i++) {
+    const [x,z]=line[i-1],[a,b]=line[i],dx=a-x,dz=b-z;
+    const t=Math.max(0,Math.min(1,((p.x-x)*dx+(p.z-z)*dz)/(dx*dx+dz*dz||1)));
+    best=Math.min(best,(p.x-x-t*dx)**2+(p.z-z-t*dz)**2);
+  }
+  return best;
+}
+
 // Match each GTFS leg to a connected sequence of surveyed streets. Only
 // shared paths explicitly designated for buses are part of this graph.
 export function matchRoutes(routes,roads) {
@@ -31,37 +41,6 @@ export function matchRoutes(routes,roads) {
     }
     return found;
   }
-  function deviation(p,line) {
-    let best=Infinity;
-    for(let i=1;i<line.length;i++) {
-      const [x,z]=line[i-1],[a,b]=line[i],dx=a-x,dz=b-z;
-      const t=Math.max(0,Math.min(1,((p.x-x)*dx+(p.z-z)*dz)/(dx*dx+dz*dz||1)));
-      best=Math.min(best,(p.x-x-t*dx)**2+(p.z-z-t*dz)**2);
-    }
-    return best;
-  }
-  function path(start,end,line) {
-    const cost=new Map([[start,0]]),prev=new Map(),open=new Set([start]);
-    while(open.size) {
-      let p,low=Infinity;
-      for(const n of open) if((cost.get(n)??Infinity)<low) {p=n;low=cost.get(n)??Infinity;}
-      if(p===end) {
-        const result=[];
-        while(p) {result.push([+p.x.toFixed(3),+p.z.toFixed(3)]);p=prev.get(p);}
-        return result.reverse();
-      }
-      open.delete(p);
-      for(const q of p.edges) {
-        if((cost.get(q)??Infinity)<=low) continue;
-        const d=deviation(q,line);
-        if(d>45**2) continue;
-        const next=low+Math.hypot(p.x-q.x,p.z-q.z)*(1+d/45);
-        if(next<(cost.get(q)??Infinity)) {
-          cost.set(q,next);prev.set(q,p);open.add(q);
-        }
-      }
-    }
-  }
   for(const r of routes) {
     const stops=r.at.map(i=>nearest(r.points[i]));
     const points=[],at=[0];
@@ -75,5 +54,28 @@ export function matchRoutes(routes,roads) {
       at.push(points.length-1);
     }
     r.points=points;r.at=at;
+  }
+}
+
+function path(start,end,line) {
+  const cost=new Map([[start,0]]),prev=new Map(),open=new Set([start]);
+  while(open.size) {
+    let p,low=Infinity;
+    for(const n of open) if((cost.get(n)??Infinity)<low) {p=n;low=cost.get(n)??Infinity;}
+    if(p===end) {
+      const result=[];
+      while(p) {result.push([Number(p.x.toFixed(3)),Number(p.z.toFixed(3))]);p=prev.get(p);}
+      return result.toReversed();
+    }
+    open.delete(p);
+    for(const q of p.edges) {
+      if((cost.get(q)??Infinity)<=low) continue;
+      const d=deviation(q,line);
+      if(d>45**2) continue;
+      const next=low+Math.hypot(p.x-q.x,p.z-q.z)*(1+d/45);
+      if(next<(cost.get(q)??Infinity)) {
+        cost.set(q,next);prev.set(q,p);open.add(q);
+      }
+    }
   }
 }

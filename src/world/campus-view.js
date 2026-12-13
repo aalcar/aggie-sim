@@ -106,12 +106,12 @@ try {
     ['Hutchison & Dairy gate',[-629,2,314],[-654,4,309]],
   ];
   for(const [label] of views) $('#tour').append(new Option(label,label));
-  $('#tour').onchange=()=>{
+  $('#tour').addEventListener('change',()=>{
     const view=views.find(([name])=>name===$('#tour').value);
     if(view) worldView(view[0],view[1],view[2]);
     const train=liveries.indexOf($('#tour').value);
     if(train>=0) previewTrain(train);
-  };
+  });
   for(const name of liveries) $('#tour').append(new Option(name,name));
   function previewTrain(index){
     trainIndex=index;
@@ -124,7 +124,7 @@ try {
     $('#tour').value=initial[0];
     await worldView(...initial);
   }
-  $('#fifth').onclick=()=>worldView('5th & G · P line',[854,3,-618],[835,4,-626]);
+  $('#fifth').addEventListener('click',()=>worldView('5th & G · P line',[854,3,-618],[835,4,-626]));
   const pizzaTarget=storeWorldPoint('WOODCHUCKS_PIZZA',1.5,0);
   const pizzaEye=storeWorldPoint('WOODCHUCKS_PIZZA',-9,2);
   const diningTarget=storeWorldPoint('WOODCHUCKS_PIZZA',2.8,-2);

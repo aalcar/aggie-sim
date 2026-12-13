@@ -28,7 +28,7 @@ const spans=[
   ['Gateway Parking Structure',134,87],['Quad Parking Structure',106,72],
 ];
 for(const [name,width,depth] of spans){
-  const b=buildings.find(b=>b.name===name);
+  const b=buildings.find(item=>item.name===name);
   assert(b,'Missing '+name);
   const {left,right,top,bottom}=bounds(b);
   assert(Math.abs(right-left-width)<1 && Math.abs(bottom-top-depth)<1,name+' scale');
