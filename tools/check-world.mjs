@@ -208,6 +208,50 @@ const landmarkColliders = [
   }),
 ];
 
+const CELL_SIZE = 64;
+const gridKey = (gx, gz) => gx * 65536 + gz;
+
+/** @type {Map<number, typeof bldgPolys>} */
+const bldgGrid = new Map();
+for (const b of bldgPolys) {
+  const x0 = Math.floor((b.minX - 1.5) / CELL_SIZE);
+  const x1 = Math.floor((b.maxX + 1.5) / CELL_SIZE);
+  const z0 = Math.floor((b.minZ - 1.5) / CELL_SIZE);
+  const z1 = Math.floor((b.maxZ + 1.5) / CELL_SIZE);
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gz = z0; gz <= z1; gz++) {
+      const k = gridKey(gx, gz);
+      let cell = bldgGrid.get(k);
+      if (!cell) {
+        cell = [];
+        bldgGrid.set(k, cell);
+      }
+      cell.push(b);
+    }
+  }
+}
+
+/** @type {Map<number, typeof allTrees>} */
+const treeGrid = new Map();
+for (const t of allTrees) {
+  const [tx, tz] = t;
+  const x0 = Math.floor((tx - 1.8) / CELL_SIZE);
+  const x1 = Math.floor((tx + 1.8) / CELL_SIZE);
+  const z0 = Math.floor((tz - 1.8) / CELL_SIZE);
+  const z1 = Math.floor((tz + 1.8) / CELL_SIZE);
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gz = z0; gz <= z1; gz++) {
+      const k = gridKey(gx, gz);
+      let cell = treeGrid.get(k);
+      if (!cell) {
+        cell = [];
+        treeGrid.set(k, cell);
+      }
+      cell.push(t);
+    }
+  }
+}
+
 let shelterCollisions = 0;
 for (const stop of UNITRANS_STOPS) {
   const cy = Math.cos(stop.shelterYaw);
@@ -216,17 +260,24 @@ for (const stop of UNITRANS_STOPS) {
     for (const lz of [-1.5, 0, 1.5]) {
       const px = stop.shelterX + lx * cy + lz * sy;
       const pz = stop.shelterZ - lx * sy + lz * cy;
-      for (const b of bldgPolys) {
-        if (px < b.minX - 1.5 || px > b.maxX + 1.5 || pz < b.minZ - 1.5 || pz > b.maxZ + 1.5) continue;
-        if (wallDistance(b, px, pz).distance < 1.2) shelterCollisions++;
+      const k = gridKey(Math.floor(px / CELL_SIZE), Math.floor(pz / CELL_SIZE));
+      const nearBldgs = bldgGrid.get(k);
+      if (nearBldgs) {
+        for (const b of nearBldgs) {
+          if (px < b.minX - 1.5 || px > b.maxX + 1.5 || pz < b.minZ - 1.5 || pz > b.maxZ + 1.5) continue;
+          if (wallDistance(b, px, pz).distance < 1.2) shelterCollisions++;
+        }
       }
       for (const lm of landmarkColliders) {
         if (px >= lm.minX - 1.0 && px <= lm.maxX + 1.0 && pz >= lm.minZ - 1.0 && pz <= lm.maxZ + 1.0) {
           shelterCollisions++;
         }
       }
-      for (const [tx, tz] of allTrees) {
-        if (Math.hypot(tx - px, tz - pz) < 1.8) shelterCollisions++;
+      const nearTrees = treeGrid.get(k);
+      if (nearTrees) {
+        for (const [tx, tz] of nearTrees) {
+          if (Math.hypot(tx - px, tz - pz) < 1.8) shelterCollisions++;
+        }
       }
     }
   }
@@ -299,15 +350,22 @@ for (const route of UNITRANS_ROUTES) {
       for (const lz of [-5.4, -2.7, 0, 2.7, 5.4]) {
         const px = pose.x + lx * cy - lz * sy;
         const pz = pose.z - lx * sy - lz * cy;
-        for (const b of bldgPolys) {
-          if (px < b.minX || px > b.maxX || pz < b.minZ || pz > b.maxZ) continue;
-          if (wallDistance(b, px, pz).distance <= 0.1) unitransBusCollisions++;
+        const k = gridKey(Math.floor(px / CELL_SIZE), Math.floor(pz / CELL_SIZE));
+        const nearBldgs = bldgGrid.get(k);
+        if (nearBldgs) {
+          for (const b of nearBldgs) {
+            if (px < b.minX || px > b.maxX || pz < b.minZ || pz > b.maxZ) continue;
+            if (wallDistance(b, px, pz).distance <= 0.1) unitransBusCollisions++;
+          }
         }
         for (const lm of landmarkColliders) {
           if (px >= lm.minX && px <= lm.maxX && pz >= lm.minZ && pz <= lm.maxZ) unitransBusCollisions++;
         }
-        for (const [tx, tz] of allTrees) {
-          if (Math.hypot(tx - px, tz - pz) < 0.8) unitransBusCollisions++;
+        const nearTrees = treeGrid.get(k);
+        if (nearTrees) {
+          for (const [tx, tz] of nearTrees) {
+            if (Math.hypot(tx - px, tz - pz) < 0.8) unitransBusCollisions++;
+          }
         }
         for (const stop of UNITRANS_STOPS) {
           const scy = Math.cos(stop.shelterYaw);

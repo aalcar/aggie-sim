@@ -16,7 +16,7 @@ Read `docs/` first. `contracts/WORLD_CONTRACT.js` and `contracts/STYLE_GUIDE.js`
 
 Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero via CDN importmap in `index.html`.
 
-- Run: `python3 -m http.server 8000` then open http://localhost:8000
+- Run: `node tools/serve.mjs --open` (fast local dev server with gzip + ETag revalidation) or `python3 -m http.server 8000` then open http://localhost:8000
 - Gate: `node tools/verify.mjs` must pass before every push (CI runs it too).
 - Types: TypeScript strict via JSDoc (`tsconfig.json`), CI job `typecheck`; the repo is at 0 errors and must stay there (no `@ts-ignore`).
 - Lint: `npx oxlint@1` (config `.oxlintrc.json`). CI fails a PR on lint errors in any JS file it touches, so fix a file's errors when you edit it.

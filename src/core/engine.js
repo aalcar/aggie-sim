@@ -43,7 +43,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.setPixelRatio(Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2));
+  let maxDpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
+  let currentDpr = maxDpr;
+  renderer.setPixelRatio(currentDpr);
   renderer.setSize(initWidth, initHeight, false);
 
   const canvas = renderer.domElement;
@@ -63,7 +65,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
     if (w <= 0 || h <= 0) return;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2));
+    maxDpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
+    if (currentDpr > maxDpr) currentDpr = maxDpr;
+    renderer.setPixelRatio(currentDpr);
     renderer.setSize(w, h, false);
   }
 
@@ -350,6 +354,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let rafId = null;
   let running = false;
   let lastTimeMs = 0;
+  let emaDt = 0.016;
+  let slowFrames = 0;
+  let fastFrames = 0;
 
   function startLoop(onFrame) {
     if (running) return;
@@ -360,9 +367,37 @@ export function createEngine({ container = null, lighting = null, terrain = null
       if (!running) return;
       rafId = requestAnimationFrame(frame);
 
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTimeMs = nowMs;
+        return;
+      }
+
       const rawDt = (nowMs - lastTimeMs) * 0.001;
       lastTimeMs = nowMs;
       const dt = Math.max(0.0001, Math.min(0.05, rawDt));
+
+      // Lossless-first adaptive DPR: preserve max native Retina sharpness unless sustained <38 FPS
+      emaDt = emaDt * 0.9 + Math.min(0.1, Math.max(0.004, rawDt)) * 0.1;
+      if (emaDt > 0.026) {
+        fastFrames = 0;
+        slowFrames += 1;
+        if (slowFrames >= 45 && currentDpr > 1) {
+          slowFrames = 0;
+          currentDpr = Math.max(1, currentDpr - 0.25);
+          renderer.setPixelRatio(currentDpr);
+        }
+      } else if (emaDt < 0.0135 && currentDpr < maxDpr) {
+        slowFrames = 0;
+        fastFrames += 1;
+        if (fastFrames >= 90) {
+          fastFrames = 0;
+          currentDpr = Math.min(maxDpr, currentDpr + 0.25);
+          renderer.setPixelRatio(currentDpr);
+        }
+      } else {
+        slowFrames = 0;
+        fastFrames = 0;
+      }
 
       if (typeof onFrame === 'function') {
         onFrame(dt, nowMs * 0.001);

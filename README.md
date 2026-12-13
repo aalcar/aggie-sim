@@ -7,7 +7,8 @@ Open-world UC Davis sandbox: bike the campus, pull 2 AM register heists on G Str
 ## Run locally
 
 ```sh
-python3 -m http.server 8000   # then open http://localhost:8000
+node tools/serve.mjs --open   # recommended fast dev server (gzip + ETags + auto port/browser)
+python3 -m http.server 8000   # alternative static server at http://localhost:8000
 node tools/verify.mjs         # test gate
 ```
 

@@ -166,32 +166,39 @@ function isCowColor(val) {
   return norm === 'cow' || norm === 'cow_print' || norm === 'dairy' || norm === 'tercero_cow';
 }
 
+/** @type {WeakMap<object, any>} */
+const colliderCache = new WeakMap();
+
 function normalizeCollider(c) {
   if (!c) return null;
+  if (typeof c === 'object' && colliderCache.has(c)) {
+    return colliderCache.get(c);
+  }
   const topY = Number.isFinite(c.topY)
     ? c.topY
     : (Number.isFinite(c.height) ? (Number(c.baseY) || 0) + c.height : Infinity);
   const baseY = Number.isFinite(c.baseY) ? c.baseY : -Infinity;
+  /** @type {any} */
+  let normalized = null;
   if (c.kind === 'circle' && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius) && c.radius > 0) {
-    return { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
-  }
-  if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
-    return { kind: 'aabb', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, baseY, topY };
-  }
-  if (c.min && c.max && Number.isFinite(c.min.x) && Number.isFinite(c.max.x)) {
-    return { kind: 'aabb', minX: c.min.x, maxX: c.max.x, minZ: c.min.z, maxZ: c.max.z, baseY, topY };
-  }
-  if (Number.isFinite(c.x) && Number.isFinite(c.z)) {
+    normalized = { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
+  } else if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
+    normalized = { kind: 'aabb', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, baseY, topY };
+  } else if (c.min && c.max && Number.isFinite(c.min.x) && Number.isFinite(c.max.x)) {
+    normalized = { kind: 'aabb', minX: c.min.x, maxX: c.max.x, minZ: c.min.z, maxZ: c.max.z, baseY, topY };
+  } else if (Number.isFinite(c.x) && Number.isFinite(c.z)) {
     const hw = c.hw ?? c.halfW ?? (Number.isFinite(c.w) ? c.w * 0.5 : Number.isFinite(c.width) ? c.width * 0.5 : null);
     const hd = c.hd ?? c.halfD ?? (Number.isFinite(c.d) ? c.d * 0.5 : Number.isFinite(c.depth) ? c.depth * 0.5 : null);
     if (Number.isFinite(hw) && Number.isFinite(hd)) {
-      return { kind: 'aabb', minX: c.x - hw, maxX: c.x + hw, minZ: c.z - hd, maxZ: c.z + hd, baseY, topY };
-    }
-    if (Number.isFinite(c.radius) && c.radius > 0) {
-      return { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
+      normalized = { kind: 'aabb', minX: c.x - hw, maxX: c.x + hw, minZ: c.z - hd, maxZ: c.z + hd, baseY, topY };
+    } else if (Number.isFinite(c.radius) && c.radius > 0) {
+      normalized = { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
     }
   }
-  return null;
+  if (typeof c === 'object') {
+    colliderCache.set(c, normalized);
+  }
+  return normalized;
 }
 
 function buildPlayerVisuals() {
@@ -819,7 +826,7 @@ function buildPlayerVisuals() {
  *   scene?: any,
  *   terrain?: any,
  *   engine?: any,
- *   getColliders?: (x: number, z: number, radius?: number) => any[],
+ *   getColliders?: (x: number, z: number, radius?: number, out?: any[] | null) => any[],
  *   ambient?: any,
  *   toys?: any,
  *   unitrans?: any,
@@ -905,6 +912,10 @@ export function createPlayerController({
   let trailSpawnAccum = 0;
   let driftSparkAccum = 0;
   let particleCursor = 0;
+  let liveParticleCount = 0;
+  /** @type {any[]} */
+  const frameColliders = [];
+  const hitScratch = { maxImpact: 0, nx: 0, nz: 0 };
 
   // Power Drift + Mini-Turbo state
   let isPowerDrifting = false;
@@ -1166,6 +1177,7 @@ export function createPlayerController({
   function spawnParticle(px, py, pz, pvx, pvy, pvz, colorHex, scale, maxLife) {
     const p = visuals.particles[particleCursor];
     particleCursor = (particleCursor + 1) % visuals.particles.length;
+    if (p.life <= 0) liveParticleCount += 1;
     p.mesh.position.set(px, py, pz);
     p.mesh.scale.setScalar(scale);
     p.mesh.visible = true;
@@ -1729,10 +1741,14 @@ export function createPlayerController({
     camRight.set(-camFwd.z, 0, camFwd.x);
   }
 
-  function resolveWorldCollisions(radius) {
-    if (noclipActive || typeof getColliders !== 'function') return { maxImpact: 0, nx: 0, nz: 0 };
-    const raw = getColliders(x, z, TUNING.colliderQueryRadius);
-    if (!Array.isArray(raw) || raw.length === 0) return { maxImpact: 0, nx: 0, nz: 0 };
+  /** @param {number} radius @param {any[] | null} [preloadedCols] */
+  function resolveWorldCollisions(radius, preloadedCols = null) {
+    hitScratch.maxImpact = 0;
+    hitScratch.nx = 0;
+    hitScratch.nz = 0;
+    if (noclipActive || typeof getColliders !== 'function') return hitScratch;
+    const raw = preloadedCols || getColliders(x, z, TUNING.colliderQueryRadius, frameColliders);
+    if (!Array.isArray(raw) || raw.length === 0) return hitScratch;
 
     let maxImpact = 0;
     let hitNx = 0;
@@ -1820,13 +1836,22 @@ export function createPlayerController({
       }
     }
 
-    return { maxImpact, nx: hitNx, nz: hitNz };
+    hitScratch.maxImpact = maxImpact;
+    hitScratch.nx = hitNx;
+    hitScratch.nz = hitNz;
+    return hitScratch;
   }
 
-  /** Support landing & riding on top of 3D building roofs, benches, and planters when above their topY */
-  function getColliderRoofFloorY(px, pz, refY) {
+  /**
+   * Support landing & riding on top of 3D building roofs, benches, and planters when above their topY
+   * @param {number} px
+   * @param {number} pz
+   * @param {number} refY
+   * @param {any[] | null} [preloadedCols]
+   */
+  function getColliderRoofFloorY(px, pz, refY, preloadedCols = null) {
     if (noclipActive || typeof getColliders !== 'function') return -Infinity;
-    const raw = getColliders(px, pz, TUNING.colliderQueryRadius);
+    const raw = preloadedCols || getColliders(px, pz, TUNING.colliderQueryRadius, frameColliders);
     if (!Array.isArray(raw) || raw.length === 0) return -Infinity;
     let bestTop = -Infinity;
     for (let i = 0; i < raw.length; i++) {
@@ -2079,20 +2104,23 @@ export function createPlayerController({
       trailSpawnAccum = 0;
     }
 
-    for (let i = 0; i < visuals.particles.length; i++) {
-      const p = visuals.particles[i];
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.mesh.visible = false;
-        continue;
+    if (liveParticleCount > 0) {
+      for (let i = 0; i < visuals.particles.length; i++) {
+        const p = visuals.particles[i];
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.mesh.visible = false;
+          liveParticleCount = Math.max(0, liveParticleCount - 1);
+          continue;
+        }
+        const ratio = p.life / p.maxLife;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(p.baseScale * (0.4 + ratio * 0.85));
+        p.mat.opacity = ratio * 0.85;
       }
-      const ratio = p.life / p.maxLife;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      p.mesh.scale.setScalar(p.baseScale * (0.4 + ratio * 0.85));
-      p.mat.opacity = ratio * 0.85;
     }
   }
 
@@ -2347,15 +2375,24 @@ export function createPlayerController({
     const stepDist = speedBeforeCollision * dt;
     const subSteps = noclipActive ? 1 : Math.max(1, Math.min(6, Math.ceil(stepDist / 0.32)));
     const subDt = dt / subSteps;
-    let wallHit = { maxImpact: 0, nx: 0, nz: 0 };
+    const frameCols = !noclipActive && typeof getColliders === 'function'
+      ? getColliders(x, z, TUNING.colliderQueryRadius + stepDist + 1, frameColliders)
+      : null;
+    let maxWallImpact = 0;
+    let wallNx = 0;
+    let wallNz = 0;
     for (let s = 0; s < subSteps; s++) {
       x += vx * subDt;
       z += vz * subDt;
-      const hit = resolveWorldCollisions(radius);
-      if (hit.maxImpact > wallHit.maxImpact) wallHit = hit;
+      const hit = resolveWorldCollisions(radius, frameCols);
+      if (hit.maxImpact > maxWallImpact) {
+        maxWallImpact = hit.maxImpact;
+        wallNx = hit.nx;
+        wallNz = hit.nz;
+      }
     }
-    if (!godModeActive && wallHit.maxImpact > TUNING.ragdollSpeedThreshold && !isBusted) {
-      triggerRagdoll(wallHit.nx, wallHit.nz, 'Slammed into a wall at full bike speed! 💥');
+    if (!godModeActive && maxWallImpact > TUNING.ragdollSpeedThreshold && !isBusted) {
+      triggerRagdoll(wallNx, wallNz, 'Slammed into a wall at full bike speed! 💥');
     }
 
     // Run over wild Davis turkeys at speed / on bike (never ragdolls or slows player!)
@@ -2514,7 +2551,7 @@ export function createPlayerController({
     isInWater = checkWater(x, z, groundY);
     const waterSurfaceY = Number.isFinite(terrain?.waterLevel) ? terrain.waterLevel : -1.6;
     const baseFloorY = isInWater ? Math.max(groundY, waterSurfaceY - 0.75) : groundY;
-    const roofFloorY = getColliderRoofFloorY(x, z, prevY);
+    const roofFloorY = getColliderRoofFloorY(x, z, prevY, frameCols);
     let floorY = roofFloorY > baseFloorY ? roofFloorY : baseFloorY;
     if (busRoofY !== null && busRoofY > floorY) floorY = busRoofY;
     const wasAirborne = !isGrounded;

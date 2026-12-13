@@ -68,17 +68,23 @@ export async function createWorld({
   const billboards = createBillboards(engine.scene, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
-  function getColliders(x, z, radius = 25) {
-    const chunkCols = chunks.getCollidersNear(x, z, radius) || [];
+  /**
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [radius]
+   * @param {any[] | null} [out]
+   */
+  function getColliders(x, z, radius = 25, out = null) {
+    const target = Array.isArray(out) ? out : [];
+    const chunkCols = chunks.getCollidersNear(x, z, radius, target) || target;
     const r = radius + 24;
-    const nearLandmarks = [];
     for (let i = 0; i < landmarkColliders.length; i++) {
       const c = landmarkColliders[i];
-      if (c.minX<=x+r && c.maxX>=x-r && c.minZ<=z+r && c.maxZ>=z-r) {
-        nearLandmarks.push(c);
+      if (c.minX <= x + r && c.maxX >= x - r && c.minZ <= z + r && c.maxZ >= z - r) {
+        chunkCols.push(c);
       }
     }
-    return chunkCols.length ? chunkCols.concat(nearLandmarks) : nearLandmarks;
+    return chunkCols;
   }
 
   const ambient = createAmbient(engine.scene, terrain, { getColliders });

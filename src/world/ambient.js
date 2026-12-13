@@ -32,18 +32,20 @@ function seededRng(seed = 2026) {
 /**
  * @param {any} scene
  * @param {any} terrain
- * @param {{ getColliders?: ((x: number, z: number, radius?: number) => any[]) | null, bus?: { emit: (name: string, detail?: any) => void } }} [options]
+ * @param {{ getColliders?: ((x: number, z: number, radius?: number, out?: any[] | null) => any[]) | null, bus?: { emit: (name: string, detail?: any) => void } }} [options]
  */
 export function createAmbient(scene, terrain, { getColliders = null, bus = DavisBus } = {}) {
   let cowEmitT = 0;
   const root = new THREE.Group();
   root.name = 'AggieAmbientLife';
   scene.add(root);
+  /** @type {any[]} */
+  const ambientColliderBuf = [];
 
   /** Push an ambient entity (biker/turkey) outside any building polygon, AABB, or circle collider */
   function resolveAmbientWalls(ent, radius = 0.6) {
     if (typeof getColliders !== 'function') return;
-    const cols = getColliders(ent.x, ent.z, 12);
+    const cols = getColliders(ent.x, ent.z, 12, ambientColliderBuf);
     if (!Array.isArray(cols) || cols.length === 0) return;
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c];
@@ -196,6 +198,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   // =========================================================================
   const COW_COUNT = 12;
   const cows = [];
+  const cowTelemetry = [];
   for (let i = 0; i < COW_COUNT; i++) {
     const ox = (rng() - 0.5) * 32;
     const oz = (rng() - 0.5) * 22;
@@ -216,6 +219,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       roll: 0,
       mooTimer: 0,
     });
+    cowTelemetry.push({ id: i, x: cowsHome.x + ox, z: cowsHome.z + oz, tipped: false });
   }
 
   const cowBodyGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.92, 1.85));
@@ -720,7 +724,12 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     cowEmitT -= safeDt;
     if (cowEmitT <= 0) {
       cowEmitT = 0.2; // 5 Hz: crime tips these live cows, minimap draws them
-      bus.emit('cows:update', { cows: cows.map((c, id) => ({ id, x: c.x, z: c.z, tipped: c.tipTimer > 0 })) });
+      for (let i = 0; i < COW_COUNT; i++) {
+        cowTelemetry[i].x = cows[i].x;
+        cowTelemetry[i].z = cows[i].z;
+        cowTelemetry[i].tipped = cows[i].tipTimer > 0;
+      }
+      bus.emit('cows:update', { cows: cowTelemetry });
     }
     for (let i = 0; i < COW_COUNT; i++) {
       const c = cows[i];
@@ -908,13 +917,15 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       } else if (hasPlayer) {
         const dxP = px - tk.x;
         const dzP = pz - tk.z;
-        const distP = Math.hypot(dxP, dzP);
-        if (tk.chaseTimer <= 0 && tk.chaseCooldown <= 0 && distP < 11.5 && distP > 1.0) {
-          tk.chaseTimer = 4.5; // Chase nearby player with attitude!
+        const distSqP = dxP * dxP + dzP * dzP;
+        if (tk.chaseTimer <= 0) {
+          if (tk.chaseCooldown <= 0 && distSqP < 132.25 && distSqP > 1.0) {
+            tk.chaseTimer = 4.5; // Chase nearby player with attitude!
+          }
         }
         if (tk.chaseTimer > 0) {
           tk.chaseTimer = Math.max(0, tk.chaseTimer - safeDt);
-          if (distP > 22) {
+          if (distSqP > 484) {
             tk.chaseTimer = 0;
             tk.chaseCooldown = 5.0;
           } else {
