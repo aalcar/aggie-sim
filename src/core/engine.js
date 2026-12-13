@@ -252,6 +252,21 @@ export function createEngine({ container = null, lighting = null, terrain = null
       }
     }
 
+    // Shorten the chase camera through the Union doorway and under the ceiling.
+    if (Math.abs(tx)<17 && tz>-32 && tz<-14) {
+      const eyeY=ty+1.65;
+      const dx=smoothCamPos.x-tx, dz=smoothCamPos.z-tz;
+      let fraction=1;
+      for(let step=1;step<=40;step++) {
+        const t=step/40, x=tx+t*dx, z=tz+t*dz;
+        if (Math.abs(x)>16.5 || z<=-31.5 || (z>=-16.5 && Math.abs(x)>2.7) ||
+            (z<-20.1 && (tx+5)*(x+5)<=0)) {
+          fraction=(step-1)/40;
+          break;
+        }
+      }
+      smoothCamPos.set(tx+dx*fraction,Math.min(ty+4.5,eyeY+(smoothCamPos.y-eyeY)*fraction),tz+dz*fraction);
+    }
     camera.position.copy(smoothCamPos);
 
     // Subtle high-frequency micro camera shake (applied strictly after copy so smoothCamPos never drifts)

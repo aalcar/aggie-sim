@@ -6,6 +6,7 @@
  * so buildings, registers, restrooms, bike racks, hide zones, and camera cones align to the meter.
  */
 import * as THREE from 'three';
+import { station, union, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -287,29 +288,21 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     muGroup.position.set(muOrigin.x, gy, muOrigin.z - 24);
     root.add(muGroup);
 
-    // Main Memorial Union massing
-    addBox(muGroup, 34, 10.5, 13, 0, 5.25, 0, mats.stucco);
-    // Upper cornice & Aggie Navy fascia
-    addBox(muGroup, 35.2, 1.1, 14.2, 0, 10.8, 0, mats.stuccoTrim);
-    addBox(muGroup, 34.4, 0.9, 13.4, 0, 11.7, 0, mats.navy);
-    // Central raised pavilion
-    addBox(muGroup, 14, 3.2, 10, 0, 13.2, -0.5, mats.stucco);
-    addBox(muGroup, 14.8, 0.6, 10.8, 0, 15.0, -0.5, mats.navy);
-    // Front colonnade porch (facing +Z toward spawn)
-    addBox(muGroup, 26, 0.5, 4.2, 0, 0.25, 7.6, mats.stuccoTrim);
-    addBox(muGroup, 26, 0.7, 4.2, 0, 5.6, 7.6, mats.stuccoTrim);
-    addBox(muGroup, 26.2, 0.35, 4.4, 0, 6.1, 7.6, mats.navy);
-    for (let i = -5; i <= 5; i++) {
-      if (i === 0) continue; // open center entrance
-      addBox(muGroup, 0.75, 5.2, 0.75, i * 2.4, 2.9, 9.2, mats.stuccoTrim);
-    }
-    // Glowing lobby windows & grand entry doors
-    addBox(muGroup, 6.4, 3.8, 0.3, 0, 2.3, 6.55, mats.windowWarm, false, false);
-    for (let i = -3; i <= 3; i++) {
-      if (i === 0) continue;
-      addBox(muGroup, 2.8, 2.4, 0.25, i * 4.4, 7.8, 6.55, mats.windowWarm, false, false);
-      addBox(muGroup, 2.6, 2.6, 0.25, i * 4.4, 2.8, 6.55, mats.windowWarm, false, false);
-    }
+    union(muGroup, {
+      box:addBox, cyl:addCyl, mats,
+      collide:(x,z,w,d)=>addCollider(muGroup.position.x+x,muGroup.position.z+z,w,d,'MU_INTERIOR'),
+      sign(parent,text,x,y,z,width) {
+        const panel=createSignCanvas(512,96,(ctx,w,h)=>{
+          ctx.fillStyle='#022851'; ctx.fillRect(0,0,w,h);
+          ctx.fillStyle='#ffbf00'; ctx.font='bold 46px sans-serif';
+          ctx.textAlign='center'; ctx.fillText(text,w/2,64,w-16);
+        },disposables);
+        const mesh=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width,width*96/512)),panel.material);
+        mesh.position.set(x,y,z);
+        parent.add(mesh);
+      },
+    });
+    batchArchitecture(muGroup,disposables);
     // MU Signboard
     const muSign = createSignCanvas(512, 96, (ctx, w, h) => {
       ctx.fillStyle = '#022851';
@@ -325,10 +318,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }, disposables);
     nightNeonMaterials.push(muSign.material);
     const muSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(14, 2.6)), muSign.material);
-    muSignMesh.position.set(0, 12.9, 4.56);
+    muSignMesh.position.set(0, 6.95, 8.21);
     muGroup.add(muSignMesh);
 
-    addCollider(muOrigin.x, muOrigin.z - 24, 34, 14, 'MU_BUILDING');
+
 
     // Animated Golden Flagpole offset left of spawn camera sightline (-6.5, -6)
     const fpX = muOrigin.x - 6.5;
@@ -1042,28 +1035,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     depGroup.position.set(dep.x, stY, stZ);
     root.add(depGroup);
 
-    // Mission-Revival Davis Train Depot station
-    addBox(depGroup, 26, 6.2, 9.2, 0, 3.1, 0, mats.stucco);
-    // Mission curved gable accent in center
-    addBox(depGroup, 8.2, 2.4, 1.0, 0, 7.2, 4.4, mats.stucco);
-    addBox(depGroup, 8.2, 2.4, 1.0, 0, 7.2, -4.4, mats.stucco);
-    // Terracotta hipped roof
-    const depotRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(16.8, 3.4, 4)), mats.terracotta);
-    depotRoof.scale.set(1.2, 1, 0.55);
-    depotRoof.rotation.y = Math.PI / 4;
-    depotRoof.position.set(0, 7.8, 0);
-    depotRoof.castShadow = true;
-    depGroup.add(depotRoof);
-
-    // Platform canopy & columns on south side (facing dep.z)
-    addBox(depGroup, 30, 0.35, 4.2, 0, 4.1, 6.5, mats.terracotta);
-    for (let cx = -13; cx <= 13; cx += 6.5) {
-      addBox(depGroup, 0.45, 4.0, 0.45, cx, 2.0, 8.2, mats.stuccoTrim);
-    }
-    // Glowing station windows
-    for (const wx of [-9, -5, 5, 9]) {
-      addBox(depGroup, 2.2, 2.6, 0.22, wx, 2.6, 4.65, mats.windowWarm, false, false);
-    }
+    station(depGroup,{
+      box:addBox, mats, geometry:trackGeo, material:trackMat,
+      collide:(x,z,w,d)=>addCollider(dep.x+x,stZ+z,w,d,'DEPOT_PIER'),
+    });
+    batchArchitecture(depGroup,disposables);
     // Depot Clock
     const clockSign = createSignCanvas(160, 160, (ctx, w, h) => {
       ctx.beginPath();
@@ -1083,29 +1059,24 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       ctx.stroke();
     }, disposables, { transparent: true });
     nightNeonMaterials.push(clockSign.material);
-    const clockMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.0, 2.0)), clockSign.material);
-    clockMesh.position.set(0, 7.3, 4.96);
+    const clockMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(.76, .76)), clockSign.material);
+    clockMesh.position.set(0, 4.37, 7.76);
     depGroup.add(clockMesh);
 
-    // Station nameplate
-    const depSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 42px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('DAVIS AMTRAK DEPOT', w / 2, h / 2 + 2);
-    }, disposables);
-    nightNeonMaterials.push(depSign.material);
-    const depSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11, 2.0)), depSign.material);
-    depSignMesh.position.set(0, 5.0, 4.72);
-    depGroup.add(depSignMesh);
+    const depSign = createSignCanvas(512,112,(ctx,w,h)=>{
+      ctx.fillStyle='#302f31'; ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#f4e4cd'; ctx.fillRect(12,12,w-24,h-24);
+      ctx.fillStyle='#302f31'; ctx.font='bold 82px Georgia, serif';
+      ctx.textAlign='center'; ctx.fillText('D A V I S',w/2,84);
+    },disposables);
+    for(const side of [-1,1]) {
+      const plate=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.7,.81)),depSign.material);
+      plate.position.set(0,7.72,side*6.04);
+      plate.rotation.y=side===1 ? 0 : Math.PI;
+      depGroup.add(plate);
+    }
 
-    addCollider(dep.x, stZ, 26, 10, 'AMTRAK_DEPOT_STATION');
+    addCollider(dep.x, stZ, 25, 9, 'AMTRAK_DEPOT_STATION');
 
     // Chop Shop lean-to awning right beside DEPOT_CHOP (dep.x, dep.z + 10)
     const chopX = dep.x;
@@ -1536,6 +1507,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   function dispose() {
     for (const off of unsubs) off();
     scene.remove(root);
+    for (const mesh of disposables.instances ?? []) mesh.dispose();
     for (const g of disposables.geometries) g.dispose();
     for (const m of disposables.materials) m.dispose();
     for (const t of disposables.textures) t.dispose();

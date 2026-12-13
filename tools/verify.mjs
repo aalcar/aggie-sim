@@ -46,6 +46,8 @@ function fakeTimers() {
   return {
     setTimeoutFn: (fn, ms) => { q.set(++id, { fn, at: t + ms }); return id; },
     clearTimeoutFn: (i) => q.delete(i),
+    // Snapshot on purpose: timers scheduled during this advance must wait for the next one.
+    // oxlint-disable-next-line no-useless-spread
     advance(ms) { t += ms; for (const [i, j] of [...q]) if (j.at <= t) { q.delete(i); j.fn(); } },
   };
 }
@@ -355,7 +357,7 @@ section('extra ads');
   const bus = new Bus(); const storage = memStorage(); const t = fakeTimers();
   storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 100 }));
   const wallet = createWallet({ bus, storage });
-  let clock = 1e12;
+  const clock = 1e12;
   const casino = createCasino({ bus, wallet, storage, rng: seeded(1), ...t, now: () => clock });
   bus.emit('slots:open', { cabinetId: 'CRAZY_HOT_777' });
   check('slots:open offers timed spins', bus.last('ads:offer')?.placementId === 'reward_timed_spins');

@@ -42,6 +42,7 @@ if (process.argv[2] === '--self-test') {
   assert.ok(isGate('.github/workflows/verify.yml') && isGate('tools/verify.mjs') && !isGate('tools/x.mjs'));
   assert.ok(findSecret('token=ghp_' + 'a'.repeat(36)));
   assert.ok(findSecret('KEY=AKIA' + 'A'.repeat(16)));
+  // oxlint-disable-next-line no-useless-concat -- split so the secret scan doesn't flag its own fixture
   assert.ok(findSecret('-----BEGIN RSA ' + 'PRIVATE KEY-----'));
   assert.ok(!findSecret('const ghp = 1; // sk-short'));
   assert.ok(isEnvFile('.env') && isEnvFile('.env.local') && isEnvFile('a/.env.production') && !isEnvFile('.env.example') && !isEnvFile('env.js'));
