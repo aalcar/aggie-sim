@@ -9,6 +9,7 @@ import {
   PARODY_TARGETS,
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
+import { buildingLayer, baseCache, mapLabels } from './cartography.js';
 import { SPOTS, CAMERAS, HIDE_ZONES, RESPAWN, cameraAngle } from '../crime/spots.js';
 
 const SPOT_COLORS = {
@@ -61,64 +62,10 @@ function normalizePeers(detail) {
     .filter(Boolean);
 }
 
-function drawRoadSegments(ctx, segments, toCanvas, scale) {
-  if (!Array.isArray(segments) || segments.length === 0) return;
-
-  const traceAll = () => {
-    for (const seg of segments) {
-      if (!seg) continue;
-      if (Array.isArray(seg.points) && seg.points.length >= 2) {
-        const p0 = toCanvas(seg.points[0].x, seg.points[0].z);
-        ctx.moveTo(p0.x, p0.y);
-        for (let i = 1; i < seg.points.length; i++) {
-          const pi = toCanvas(seg.points[i].x, seg.points[i].z);
-          ctx.lineTo(pi.x, pi.y);
-        }
-        continue;
-      }
-      let x1, z1, x2, z2;
-      if (Array.isArray(seg) && seg.length >= 2) {
-        [x1, z1] = seg[0];
-        [x2, z2] = seg[1];
-      } else if (seg.a && seg.b) {
-        x1 = seg.a.x; z1 = seg.a.z; x2 = seg.b.x; z2 = seg.b.z;
-      } else if (seg.start && seg.end) {
-        x1 = seg.start.x; z1 = seg.start.z; x2 = seg.end.x; z2 = seg.end.z;
-      } else {
-        x1 = seg.x1; z1 = seg.z1; x2 = seg.x2; z2 = seg.z2;
-      }
-      if (!Number.isFinite(x1) || !Number.isFinite(z1) || !Number.isFinite(x2) || !Number.isFinite(z2)) continue;
-      const p1 = toCanvas(x1, z1);
-      const p2 = toCanvas(x2, z2);
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-    }
-  };
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  // Outer road casing
-  ctx.beginPath();
-  traceAll();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = Math.max(3, 10 * scale);
-  ctx.stroke();
-
-  // Asphalt fill
-  ctx.beginPath();
-  traceAll();
-  ctx.strokeStyle = 'rgba(130, 148, 178, 0.32)';
-  ctx.lineWidth = Math.max(1.8, 7 * scale);
-  ctx.stroke();
-
-  ctx.restore();
-}
-
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
+  landmarks = [],
   getClockT = () => performance.now() / 1000,
 } = {}) {
   const mount = document.getElementById('ui-root') || document.body;
@@ -128,6 +75,17 @@ export function createMinimap({
   let peers = [];
   let fullMapOpen = false;
   let disposed = false;
+  let layer;
+  const miniBase=baseCache(), fullBase=baseCache();
+  let miniWidth = 120;
+  let zoom = 1;
+  let center = null;
+  let viewScale = 1;
+  let waypoint = null;
+  const pointers = new Map();
+  const events = new AbortController();
+  const options = {signal:events.signal};
+  buildingLayer(landmarks).then(result => {layer=result; return result;}).catch(error => console.warn('Map buildings unavailable',error));
 
   // ---------- Minimap DOM ----------
 
@@ -139,6 +97,8 @@ export function createMinimap({
     <canvas class="minimap-canvas" id="minimap-canvas"></canvas>
     <span class="minimap-compass">N</span>
     <span class="minimap-hint">M</span>
+    <span class="map-distance"></span>
+    <div class="mini-zoom"><button type="button" aria-label="Zoom minimap in" data-step="1">+</button><button type="button" aria-label="Zoom minimap out" data-step="-1">−</button></div>
   `;
 
   // ---------- Full Map Modal DOM ----------
@@ -151,20 +111,28 @@ export function createMinimap({
       <div class="fullmap-header">
         <div>
           <h2 class="fullmap-title">${GAME_TITLE} — UC Davis &amp; Downtown Map</h2>
-          <div class="fullmap-subtitle">G Street Heist Targets • Arboretum Fence • Security Cameras • Live Patrols</div>
+          <div class="fullmap-subtitle">Drag to pan · Scroll or pinch to zoom · Tap to mark a destination</div>
         </div>
-        <button type="button" class="glass-btn" id="fullmap-close-btn">Close (M)</button>
+        <div class="map-actions">
+          <button type="button" data-map="follow">Find me</button>
+          <button type="button" data-map="all">Overview</button>
+          <button type="button" data-map="clear" hidden>Clear pin</button>
+          <button type="button" id="fullmap-close-btn" aria-label="Close map">×</button>
+        </div>
       </div>
       <div class="fullmap-canvas-wrap" id="fullmap-canvas-wrap">
         <canvas class="fullmap-canvas" id="fullmap-canvas"></canvas>
+        <div class="map-zoom"><button type="button" data-step="1" aria-label="Zoom map in">+</button><button type="button" data-step="-1" aria-label="Zoom map out">−</button></div>
+        <span class="map-distance"></span>
       </div>
       <div class="fullmap-legend">
-        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#FFBF00"></span>You / Landmarks</span>
-        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#FF453A"></span>2 AM Heist Targets &amp; Cameras</span>
+        <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#FFBF00"></span>You</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#FF453A"></span>Targets &amp; cameras</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#30D158"></span>Hide Zones &amp; Bike Racks</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA"></span>Online Players</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#FF9F0A"></span>Depot Chop Shop</span>
-        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Counterfeit Counters</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Counters</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f4f1ea"></span>Tercero Cows</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#d97706"></span>CoHo Coffee</span>
       </div>
@@ -215,20 +183,21 @@ export function createMinimap({
 
     // Subtle dark navy-glass backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0c1526');
-    bg.addColorStop(1, '#09101d');
+    bg.addColorStop(0, '#142b38');
+    bg.addColorStop(1, '#0d1c2a');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
     // Subtle coordinate grid
-    const gridStep = isFull ? 200 : 100;
+    const gridStep = scale > 1 ? 25 : 100;
     ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.lineWidth = 1;
-    const startX = Math.floor((isFull ? bounds.minX : player.x - 400) / gridStep) * gridStep;
-    const endX = isFull ? bounds.maxX : player.x + 400;
-    const startZ = Math.floor((isFull ? bounds.minZ : player.z - 400) / gridStep) * gridStep;
-    const endZ = isFull ? bounds.maxZ : player.z + 400;
+    const origin = toCanvas(0,0);
+    const startX = Math.floor(-origin.x/scale/gridStep)*gridStep;
+    const startZ = Math.floor(-origin.y/scale/gridStep)*gridStep;
+    const endX = (w-origin.x)/scale;
+    const endZ = (h-origin.y)/scale;
     ctx.beginPath();
     for (let gx = startX; gx <= endX; gx += gridStep) {
       const p = toCanvas(gx, 0);
@@ -263,7 +232,8 @@ export function createMinimap({
 
     // 2. Roads from getRoadSegments()
     const roads = typeof getRoadSegments === 'function' ? getRoadSegments() : [];
-    drawRoadSegments(ctx, roads, toCanvas, scale);
+    const names = (isFull ? fullBase : miniBase)(ctx,layer,roads,toCanvas,scale,w,h);
+    const label = mapLabels(ctx,w,h,toCanvas(player.x,player.z),isFull);
 
     // 3. Hide Zones (dashed emerald circles)
     ctx.save();
@@ -308,6 +278,7 @@ export function createMinimap({
 
     // 5. All Crime Spots (color-coded dots)
     for (const s of SPOTS) {
+      if (s.kind==='REGISTER' || (scale<1 && s.storeId)) continue;
       const p = toCanvas(s.x, s.z);
       if (p.x < -12 || p.x > w + 12 || p.y < -12 || p.y > h + 12) continue;
       ctx.beginPath();
@@ -345,10 +316,7 @@ export function createMinimap({
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      if (isFull || Math.hypot(lm.x - player.x, lm.z - player.z) < 220) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-        ctx.fillText(lm.shortName, p.x, p.y - sz - 4);
-      }
+      label(lm.id==='MU_SPAWN' ? 'Memorial Union' : lm.shortName,p,'#ffffff');
     }
 
     for (const t of TARGETS) {
@@ -362,20 +330,12 @@ export function createMinimap({
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      if (isFull) {
-        ctx.fillStyle = '#ffd1cd';
-        ctx.fillText(t.displayName, p.x, p.y - 9);
-      }
+      if (scale>1.45) label(t.displayName,p,'#ffd1cd');
+      else if (t===TARGETS[0]) label('G Street',p,'#ffd1cd');
     }
-
-    // On minimap, show a single clean Downtown G Street label if near G St.
-    if (!isFull) {
-      const gSt = TARGETS[0];
-      if (gSt && Math.hypot(gSt.x - player.x, gSt.z - player.z) < 260) {
-        const gp = toCanvas(gSt.x, gSt.z);
-        ctx.fillStyle = '#ffb3ae';
-        ctx.fillText('G St. Targets', gp.x, gp.y - 9);
-      }
+    for (const name of names) {
+      if (!isFull && !name.road) continue;
+      label(name.name,toCanvas(name.x,name.z),name.road?'#d7f4fa':'#b5c7d7',true);
     }
     ctx.restore();
 
@@ -394,8 +354,7 @@ export function createMinimap({
       if (isFull && peer.name) {
         ctx.font = '400 10px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#a8e4ff';
-        ctx.fillText(peer.name, p.x, p.y - 9);
+        label(peer.name,p,'#a8e4ff');
       }
     }
 
@@ -445,6 +404,25 @@ export function createMinimap({
     // 9. Oriented Aggie Gold Player Arrow
     const pp = toCanvas(player.x, player.z);
     ctx.save();
+    if (waypoint) {
+      const pin=toCanvas(waypoint.x,waypoint.z);
+      const dx=pin.x-pp.x, dy=pin.y-pp.y;
+      const ratio=isFull ? 1 : Math.min(1,(w/2-12)/Math.max(1,Math.abs(dx)),(h/2-12)/Math.max(1,Math.abs(dy)));
+      const x=pp.x+dx*ratio, y=pp.y+dy*ratio;
+      ctx.beginPath();
+      ctx.moveTo(pp.x,pp.y); ctx.lineTo(x,y);
+      ctx.setLineDash([4,5]);
+      ctx.lineWidth=2;
+      ctx.strokeStyle='#61f4da';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x,y,5,0,Math.PI*2);
+      ctx.fillStyle='#61f4da';
+      ctx.fill();
+      ctx.strokeStyle='#102031';
+      ctx.stroke();
+    }
     ctx.translate(pp.x, pp.y);
     // Three.js rotation.y: forward = -Z (north = 0), east = -PI/2 -> canvas clockwise rotation is -yaw
     ctx.rotate(-player.yaw);
@@ -461,7 +439,7 @@ export function createMinimap({
     ctx.fill();
 
     // Crisp Aggie Gold arrow
-    const s = isFull ? 1.15 : 1.0;
+    const s = 1.36;
     ctx.beginPath();
     ctx.moveTo(0, -8 * s);
     ctx.lineTo(6 * s, 6.5 * s);
@@ -476,17 +454,18 @@ export function createMinimap({
     ctx.restore();
   }
 
-  function update() {
-    if (disposed) return;
+  function drawMini() {
 
-    // Draw Minimap (player-centered, ~320m diameter view)
+    // Keep the player centered independently of the full map camera.
     const rect = miniWrap.getBoundingClientRect();
     const cssW = rect.width || 186;
     const cssH = rect.height || 186;
     const { dpr } = fitCanvas(miniCanvas, cssW, cssH);
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
-    const miniScale = cssW / 340;
+    const miniScale = cssW / miniWidth;
+    const distance=waypoint ? Math.round(Math.hypot(player.x-waypoint.x,player.z-waypoint.z))+' m to pin' : miniWidth+' m';
+    if (miniDistance.textContent!==distance) miniDistance.textContent=distance;
     const miniToCanvas = (wx, wz) => ({
       x: cssW / 2 + (wx - player.x) * miniScale,
       y: cssH / 2 + (wz - player.z) * miniScale,
@@ -494,6 +473,11 @@ export function createMinimap({
     renderMap(miniCtx, cssW, cssH, miniToCanvas, miniScale, { isFull: false });
     miniCtx.restore();
 
+  }
+
+  function update() {
+    if (disposed) return;
+    if (!fullMapOpen) drawMini();
     // Draw Full Map if visible
     if (fullMapOpen) {
       const fRect = fullCanvasWrap.getBoundingClientRect();
@@ -505,9 +489,13 @@ export function createMinimap({
 
       const worldW = Math.max(1, bounds.maxX - bounds.minX);
       const worldH = Math.max(1, bounds.maxZ - bounds.minZ);
-      const fullScale = Math.min((fw - 48) / worldW, (fh - 48) / worldH);
-      const cx = (bounds.minX + bounds.maxX) / 2;
-      const cz = (bounds.minZ + bounds.maxZ) / 2;
+      const overview = Math.max(.02,Math.min((fw-48)/worldW,(fh-48)/worldH));
+      const fullScale = center ? zoom : overview;
+      viewScale=fullScale;
+      const cx = center?.x ?? (bounds.minX+bounds.maxX)/2;
+      const cz = center?.z ?? (bounds.minZ+bounds.maxZ)/2;
+      const widthText = Math.round(fw/fullScale)+' m across';
+      if(fullDistance.textContent!==widthText) fullDistance.textContent=widthText;
       const fullToCanvas = (wx, wz) => ({
         x: fw / 2 + (wx - cx) * fullScale,
         y: fh / 2 + (wz - cz) * fullScale,
@@ -519,9 +507,11 @@ export function createMinimap({
   }
 
   function setFullMapOpen(open) {
-    fullMapOpen = !!open;
+    fullMapOpen = Boolean(open);
     fullOverlay.classList.toggle('hidden', !fullMapOpen);
-    if (fullMapOpen) update();
+    pointers.clear();
+    if (fullMapOpen) locate();
+    else update();
   }
 
   function toggleFullMap() {
@@ -530,7 +520,85 @@ export function createMinimap({
 
   // ---------- Event Listeners ----------
 
-  const onMiniClick = () => toggleFullMap();
+  const miniDistance=miniWrap.querySelector('.map-distance');
+  const fullDistance=fullOverlay.querySelector('.map-distance');
+  const clearButton=fullOverlay.querySelector('[data-map="clear"]');
+  function locate() {
+    center={x:player.x,z:player.z};
+    zoom=Math.max(.75,fullCanvasWrap.clientWidth/560);
+    update();
+  }
+  function adjustMini(step) {
+    miniWidth=Math.max(60,Math.min(300,miniWidth-step*30));
+    update();
+  }
+  function worldPoint(x,z) {
+    const rect=fullCanvas.getBoundingClientRect();
+    return {
+      x:(center?.x ?? (bounds.minX+bounds.maxX)/2)+(x-rect.left-rect.width/2)/viewScale,
+      z:(center?.z ?? (bounds.minZ+bounds.maxZ)/2)+(z-rect.top-rect.height/2)/viewScale,
+    };
+  }
+  function magnify(factor,x,y) {
+    const before=worldPoint(x,y);
+    const rect=fullCanvas.getBoundingClientRect();
+    zoom=Math.max(.06,Math.min(9,viewScale*factor));
+    center={x:before.x-(x-rect.left-rect.width/2)/zoom,z:before.z-(y-rect.top-rect.height/2)/zoom};
+    update();
+  }
+  fullOverlay.addEventListener('click',e=>{
+    const {step,map}=e.target.dataset;
+    if (step) {
+      const rect=fullCanvas.getBoundingClientRect();
+      magnify(1.5**Number(step),rect.left+rect.width/2,rect.top+rect.height/2);
+    }
+    if(map==='follow') locate();
+    if(map==='all') {center=null;update();}
+    if(map==='clear') {waypoint=null;clearButton.hidden=true;update();}
+  },options);
+  for (const canvas of [miniCanvas,fullCanvas]) {
+    canvas.addEventListener('wheel',e=>{
+      e.preventDefault();
+      if (canvas===miniCanvas) adjustMini(-Math.sign(e.deltaY));
+      else magnify(Math.exp(-e.deltaY*.002),e.clientX,e.clientY);
+    },{...options,passive:false});
+  }
+  fullCanvas.addEventListener('pointerdown',e=>{
+    fullCanvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,drag:false});
+    if(pointers.size>1) for(const point of pointers.values()) point.drag=true;
+  },options);
+  fullCanvas.addEventListener('pointermove',e=>{
+    const point=pointers.get(e.pointerId);
+    if (!point) return;
+    const dx=e.clientX-point.x, dy=e.clientY-point.y;
+    if(!point.drag && Math.hypot(dx,dy)<4) return;
+    point.drag=true;
+    const other=[...pointers.values()].find(p=>p!==point);
+    if(other) {
+      const ratio=Math.hypot(other.x-e.clientX,other.y-e.clientY)/Math.max(1,Math.hypot(other.x-point.x,other.y-point.y));
+      magnify(ratio,other.x,other.y);
+    } else {
+      const rect=fullCanvas.getBoundingClientRect();
+      center=worldPoint(rect.left+rect.width/2-dx,rect.top+rect.height/2-dy);
+      zoom=viewScale;
+    }
+    point.x=e.clientX; point.y=e.clientY;
+  },options);
+  fullCanvas.addEventListener('pointerup',e=>{
+    const point=pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    if(point && !point.drag) {
+      waypoint=worldPoint(e.clientX,e.clientY);
+      clearButton.hidden=false;
+      update();
+    }
+  },options);
+  fullCanvas.addEventListener('lostpointercapture',e=>pointers.delete(e.pointerId),options);
+  const onMiniClick = e => {
+    if(e.target.dataset.step) adjustMini(Number(e.target.dataset.step));
+    else toggleFullMap();
+  };
   const onCloseClick = () => setFullMapOpen(false);
   const onOverlayClick = (e) => {
     if (e.target === fullOverlay) setFullMapOpen(false);
@@ -576,6 +644,7 @@ export function createMinimap({
     },
     dispose() {
       disposed = true;
+      events.abort();
       offs.forEach((off) => off());
       miniWrap.removeEventListener('click', onMiniClick);
       fullCloseBtn.removeEventListener('click', onCloseClick);
