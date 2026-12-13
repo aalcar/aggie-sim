@@ -931,7 +931,7 @@ export function createPlayerController({
   let lastDriftEmitCharge = 0;
   let driftEmitTimer = 0;
 
-  // Stunt Ramps, Airtime & Midair Tricks state
+  // Stunt Ramps, Airtime, Freestyle Tricks & Combo Chain state
   const airStunt = {
     active: false,
     airTime: 0,
@@ -941,12 +941,67 @@ export function createPlayerController({
     startX: spawn.x,
     startZ: spawn.z,
     isRamp: false,
+    lipPop: false,
+    barspinCount: 0,
+    tailwhipCount: 0,
+    supermanDone: false,
+    tabletopDone: false,
+    wasOnRoof: false,
   };
   let visualSpin = 0;
   let visualFlip = 0;
+  let visualRoll = 0;
   let jumpStartX = spawn.x;
   let jumpStartZ = spawn.z;
   let rampLaunchCooldown = 0;
+  let hopChargeTimer = 0;
+  let trickClock = 0;
+  let lastJumpPressAt = -10;
+  let lastRampLaunchAt = -10;
+  let lastRampBaseVy = 0;
+  let lastFloorY = groundY;
+  let lastRoofFloorY = -Infinity;
+  let lastBaseFloorY = groundY;
+  let jumpStartedOnRoof = false;
+
+  // Articulated 3D trick animation timers & holds
+  let barspinTimer = 0;
+  let barspinAnim = 0;
+  let tailwhipTimer = 0;
+  let tailwhipAnim = 0;
+  let supermanHold = 0;
+  let supermanHoldTime = 0;
+  let supermanPulseTimer = 0;
+  let supermanTouchDown = false;
+  let tabletopHold = 0;
+  let tabletopHoldTime = 0;
+  let tabletopPulseTimer = 0;
+  let tabletopTouchDown = false;
+  let trickCycleIdx = 0;
+
+  // Ground manual / nose-manual combo linkers
+  /** @type {'none' | 'manual' | 'nose'} */
+  let manualMode = 'none';
+  let manualTime = 0;
+  let manualAwardedInLink = false;
+  let manualSparkAccum = 0;
+  let touchManualDown = false;
+  let touchManualTimer = 0;
+
+  // Freestyle Combo Chain
+  const COMBO_WINDOW_S = 3.2;
+  let comboActive = false;
+  let comboPoints = 0;
+  let comboMult = 1;
+  let comboTimer = 0;
+  let comboEmitTimer = 0;
+  /** @type {string[]} */
+  let comboChain = [];
+  /** @type {Map<string, number>} */
+  const comboMoveCounts = new Map();
+  let comboBestTrick = '';
+  let comboBestTrickPts = 0;
+  let comboLastGrade = 'CLEAN';
 
   // Boost Pads, Speed Surges, Tokens & Bell state
   let boostPadTimer = 0;
@@ -1023,6 +1078,9 @@ export function createPlayerController({
       wunderpub: { name: 'WunderPub (228 G St.)', x: pub.x, z: pub.z },
       mushkas: { name: "Mushka's Roasters (610 2nd St.)", x: mush.x, z: mush.z },
       taps: { name: 'TAPS Citation Vault', x: -763, z: 121 },
+      egghead: { name: 'Shields Quad Eggheads', x: 26.5, z: 162.5 },
+      eggheads: { name: 'Shields Quad Eggheads', x: 26.5, z: 162.5 },
+      mrakegghead: { name: 'Mrak Mall Eggheads', x: 13.55, z: 470.5 },
       sac: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
       sacramento: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
     };
@@ -1042,8 +1100,11 @@ export function createPlayerController({
     isDrifting = false;
     resetDriftState(true);
     resetAirStunt();
+    resetTrickAnimations();
+    failCombo('Wipeout!');
     visualSpin = 0;
     visualFlip = 0;
+    visualRoll = 0;
     ragdollTimer = 0;
     launch = null;
     ragdollCooldown = 0;
@@ -1261,12 +1322,125 @@ export function createPlayerController({
         [0.55, 1.05],
         [0.28, 0.55]
       );
+      const turboMove = tier === 3 ? 'AGGIE GOLD TURBO' : tier === 2 ? 'SUPER DRIFT BOOST' : 'MINI-TURBO';
+      const comboRes = addComboEntry(tier * 100, [turboMove], turboMove, 'CLEAN');
       bus.emit('stunt:trick', {
-        title: tier === 3 ? 'AGGIE GOLD TURBO!' : tier === 2 ? 'SUPER DRIFT BOOST!' : 'MINI-TURBO!',
-        points: tier * 100,
+        title: `${turboMove}!`,
+        points: comboRes.points,
         tier,
+        grade: 'CLEAN',
+        comboMult: comboRes.comboMult,
+        comboTotal: comboRes.comboTotal,
+        tricks: [turboMove],
+        x,
+        z,
       });
     }
+  }
+
+  function emitComboState(force = false) {
+    if (!comboActive) {
+      if (force) bus.emit('stunt:combo', { active: false });
+      return;
+    }
+    const totalScore = Math.round(comboPoints * comboMult);
+    bus.emit('stunt:combo', {
+      active: true,
+      points: comboPoints,
+      multiplier: comboMult,
+      totalScore,
+      timerRatio: clamp(comboTimer / COMBO_WINDOW_S, 0, 1),
+      chainText: comboChain.slice(-6).join(' + '),
+      grade: comboLastGrade,
+    });
+  }
+
+  function clearCombo(silent = false, reason = 'Bailed!') {
+    if (!comboActive && comboPoints <= 0) return;
+    comboActive = false;
+    comboPoints = 0;
+    comboMult = 1;
+    comboTimer = 0;
+    comboEmitTimer = 0;
+    comboChain = [];
+    comboMoveCounts.clear();
+    comboBestTrick = '';
+    comboBestTrickPts = 0;
+    comboLastGrade = 'CLEAN';
+    bus.emit('stunt:combo', silent ? { active: false } : { active: false, failed: true, reason });
+  }
+
+  function failCombo(reason = 'Bailed!') {
+    clearCombo(false, reason);
+  }
+
+  function bankCombo() {
+    if (!comboActive) return;
+    const basePoints = Math.round(comboPoints);
+    const multiplier = comboMult;
+    const totalPoints = Math.round(basePoints * multiplier);
+    const cashReward = totalPoints >= 400 ? Math.min(350, Math.max(10, Math.round(totalPoints / 42))) : 0;
+    const xpReward = Math.min(300, Math.max(10, Math.round(totalPoints / 35)));
+    const bestTrick = comboBestTrick || comboChain[0] || 'FREESTYLE';
+    bus.emit('stunt:bank', {
+      totalPoints,
+      basePoints,
+      multiplier,
+      cashReward,
+      xpReward,
+      bestTrick,
+    });
+    clearCombo(true);
+  }
+
+  /**
+   * Add a trick/link into the active freestyle combo chain with stale move scaling (1 -> 0.8 -> 0.6).
+   * @param {number} rawPoints
+   * @param {string[]} moveKeys
+   * @param {string} chainLabel
+   * @param {string} [grade]
+   */
+  function addComboEntry(rawPoints, moveKeys, chainLabel, grade = 'CLEAN') {
+    if (!comboActive) {
+      comboActive = true;
+      comboPoints = 0;
+      comboMult = 1;
+      comboChain = [];
+      comboMoveCounts.clear();
+      comboBestTrick = '';
+      comboBestTrickPts = 0;
+    }
+    const keysList = moveKeys.length > 0 ? moveKeys : [chainLabel];
+    let scaleSum = 0;
+    for (let i = 0; i < keysList.length; i++) {
+      const k = keysList[i];
+      const prev = comboMoveCounts.get(k) || 0;
+      scaleSum += prev === 0 ? 1 : prev === 1 ? 0.8 : 0.6;
+      comboMoveCounts.set(k, prev + 1);
+    }
+    const staleScale = scaleSum / keysList.length;
+    const scaledPts = Math.max(10, Math.round(rawPoints * staleScale));
+    const multStep = Math.max(1, keysList.length);
+    if (comboChain.length === 0) {
+      comboMult = Math.min(12, 1 + (multStep - 1));
+    } else {
+      comboMult = Math.min(12, comboMult + multStep);
+    }
+    comboPoints += scaledPts;
+    comboTimer = COMBO_WINDOW_S;
+    comboEmitTimer = 0;
+    comboChain.push(chainLabel);
+    comboLastGrade = grade;
+    if (scaledPts >= comboBestTrickPts) {
+      comboBestTrickPts = scaledPts;
+      comboBestTrick = chainLabel;
+    }
+    emitComboState(true);
+    return {
+      points: scaledPts,
+      comboMult,
+      comboTotal: Math.round(comboPoints * comboMult),
+    };
   }
 
   function resetAirStunt() {
@@ -1276,6 +1450,125 @@ export function createPlayerController({
     airStunt.flipRad = 0;
     airStunt.rampName = null;
     airStunt.isRamp = false;
+    airStunt.lipPop = false;
+    airStunt.barspinCount = 0;
+    airStunt.tailwhipCount = 0;
+    airStunt.supermanDone = false;
+    airStunt.tabletopDone = false;
+    airStunt.wasOnRoof = false;
+  }
+
+  function resetTrickAnimations() {
+    hopChargeTimer = 0;
+    barspinTimer = 0;
+    barspinAnim = 0;
+    tailwhipTimer = 0;
+    tailwhipAnim = 0;
+    supermanHold = 0;
+    supermanHoldTime = 0;
+    supermanPulseTimer = 0;
+    supermanTouchDown = false;
+    tabletopHold = 0;
+    tabletopHoldTime = 0;
+    tabletopPulseTimer = 0;
+    tabletopTouchDown = false;
+    manualMode = 'none';
+    manualTime = 0;
+    manualAwardedInLink = false;
+    manualSparkAccum = 0;
+    touchManualDown = false;
+    touchManualTimer = 0;
+  }
+
+  function ensureAirStuntActive(minClearance = 0.14) {
+    if (ride || isBusted || ragdollTimer > 0 || isGrounded) return false;
+    if ((y - lastFloorY) <= minClearance) return false;
+    if (!airStunt.active) {
+      airStunt.active = true;
+      airStunt.airTime = 0.15;
+      airStunt.spinRad = 0;
+      airStunt.flipRad = 0;
+      airStunt.rampName = null;
+      airStunt.startX = jumpStartX;
+      airStunt.startZ = jumpStartZ;
+      airStunt.isRamp = false;
+      airStunt.lipPop = false;
+      airStunt.barspinCount = 0;
+      airStunt.tailwhipCount = 0;
+      airStunt.supermanDone = false;
+      airStunt.tabletopDone = false;
+      airStunt.wasOnRoof = jumpStartedOnRoof || lastRoofFloorY > lastBaseFloorY + 2.5;
+    }
+    return true;
+  }
+
+  function triggerBarspin() {
+    if (ride || isBusted || ragdollTimer > 0 || modalOpen || adShowing) return false;
+    if (!isGrounded) {
+      if (!ensureAirStuntActive(0.14)) return false;
+      if (barspinTimer > 0.06) return false;
+      airStunt.barspinCount += 1;
+      barspinTimer = 0.34;
+      barspinAnim = 0;
+    } else if (isBiking && Math.hypot(vx, vz) > 2.5 && !isPowerDrifting) {
+      if (barspinTimer > 0.06) return false;
+      barspinTimer = 0.34;
+      barspinAnim = 0;
+      wheeliePitch = Math.max(wheeliePitch, 0.28);
+      const comboRes = addComboEntry(100, ['HOP BARSPIN'], 'HOP BARSPIN', 'CLEAN');
+      bus.emit('stunt:trick', {
+        title: 'HOP BARSPIN!',
+        subtitle: 'FLATGROUND',
+        points: comboRes.points,
+        grade: 'CLEAN',
+        comboMult: comboRes.comboMult,
+        comboTotal: comboRes.comboTotal,
+        tricks: ['HOP BARSPIN'],
+        x,
+        z,
+      });
+    } else {
+      return false;
+    }
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    spawnBurst(
+      x + fx * (isBiking ? 0.52 : 0.15),
+      y + (isBiking ? 1.05 : 1.35),
+      z + fz * (isBiking ? 0.52 : 0.15),
+      8,
+      [P.aggieGold, 0xfff3a0, 0xffffff],
+      [1.8, 4.2],
+      [0.8, 2.5],
+      [0.32, 0.62],
+      [0.2, 0.38],
+      true
+    );
+    return true;
+  }
+
+  function triggerTailwhip() {
+    if (ride || isBusted || ragdollTimer > 0 || modalOpen || adShowing) return false;
+    if (isGrounded || !ensureAirStuntActive(0.14)) return false;
+    if (tailwhipTimer > 0.06) return false;
+    airStunt.tailwhipCount += 1;
+    tailwhipTimer = 0.42;
+    tailwhipAnim = 0;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    spawnBurst(
+      x - fx * 0.45,
+      y + 0.5,
+      z - fz * 0.45,
+      8,
+      [0x00e5ff, P.aggieGold, 0xffffff],
+      [2.0, 4.5],
+      [0.6, 2.2],
+      [0.3, 0.58],
+      [0.2, 0.36],
+      true
+    );
+    return true;
   }
 
   function ringBell() {
@@ -1318,8 +1611,11 @@ export function createPlayerController({
     if (ragdollTimer > 0 || ragdollCooldown > 0) return;
     resetDriftState(true);
     resetAirStunt();
+    resetTrickAnimations();
+    failCombo('Wipeout!');
     visualSpin = 0;
     visualFlip = 0;
+    visualRoll = 0;
     ragdollTimer = TUNING.ragdollDurationS;
     ragdollCooldown = TUNING.ragdollCooldownS;
 
@@ -1427,8 +1723,11 @@ export function createPlayerController({
     isDrifting = false;
     resetDriftState(true);
     resetAirStunt();
+    resetTrickAnimations();
+    failCombo('Wipeout!');
     visualSpin = 0;
     visualFlip = 0;
+    visualRoll = 0;
     ragdollTimer = 0;
     launch = null;
     ragdollCooldown = 0;
@@ -1468,11 +1767,36 @@ export function createPlayerController({
   }
 
   function handleJump() {
-    if (isBusted || ragdollTimer > 0 || !isGrounded) return;
+    lastJumpPressAt = trickClock;
+    if (isBusted || ragdollTimer > 0) return;
+    if (!isGrounded && airStunt.active && airStunt.isRamp && !airStunt.lipPop && (trickClock - lastRampLaunchAt) <= 0.25) {
+      airStunt.lipPop = true;
+      vy += lastRampBaseVy * 0.18;
+      wheeliePitch = Math.max(wheeliePitch, 0.48);
+      spawnBurst(
+        x,
+        y + 0.35,
+        z,
+        10,
+        [P.aggieGold, 0xfff3a0, 0xffffff],
+        [2.4, 5.5],
+        [1.2, 3.4],
+        [0.4, 0.78],
+        [0.22, 0.45],
+        true
+      );
+      return;
+    }
+    if (!isGrounded) return;
     if (isPowerDrifting) resetDriftState(true);
+    manualMode = 'none';
+    manualTime = 0;
+    manualAwardedInLink = false;
     isGrounded = false;
+    hopChargeTimer = 0.22;
     jumpStartX = x;
     jumpStartZ = z;
+    jumpStartedOnRoof = lastRoofFloorY > lastBaseFloorY + 2.5;
     if (isBiking) {
       vy = TUNING.bikeHopVel * bikeSpec.stuntPop * adminJumpMult;
       wheeliePitch = 0.36;
@@ -1499,6 +1823,10 @@ export function createPlayerController({
       else if (e.code === 'Space') handleJump();
       else if (e.code === 'KeyH') ringBell();
       else if (e.code === 'KeyL') toggleLights();
+      else if (e.code === 'KeyF') triggerBarspin();
+      else if (e.code === 'KeyC' && !isGrounded) triggerTailwhip();
+      else if (e.code === 'KeyV' && !isGrounded) ensureAirStuntActive(0.14);
+      else if (e.code === 'KeyX' && !isGrounded) ensureAirStuntActive(0.14);
     }
   };
 
@@ -1510,6 +1838,9 @@ export function createPlayerController({
     keys.clear();
     virtualDx = 0;
     virtualDz = 0;
+    supermanTouchDown = false;
+    tabletopTouchDown = false;
+    touchManualDown = false;
   };
 
   if (typeof window !== 'undefined') {
@@ -1536,6 +1867,8 @@ export function createPlayerController({
       vx=vy=vz=0;
       resetDriftState(true);
       resetAirStunt();
+      resetTrickAnimations();
+      clearCombo(true);
       visuals.root.visible=false;
     }),
     bus.on('rail:board', ({from})=>{
@@ -1550,6 +1883,8 @@ export function createPlayerController({
       vx=vy=vz=0;
       resetDriftState(true);
       resetAirStunt();
+      resetTrickAnimations();
+      clearCombo(true);
       visuals.root.visible=false;
       bus.emit('toast',{text:'Next stop · '+STOPS[1-from].name,tone:'info'});
     }),
@@ -1567,10 +1902,13 @@ export function createPlayerController({
       isDrifting = false;
       resetDriftState(true);
       resetAirStunt();
+      resetTrickAnimations();
+      clearCombo(true);
       driftBoostTimer = 0;
       boostPadTimer = 0;
       visualSpin = 0;
       visualFlip = 0;
+      visualRoll = 0;
       ragdollTimer = 0;
       launch = null;
       ragdollCooldown = 0;
@@ -1582,20 +1920,31 @@ export function createPlayerController({
     }),
     bus.on('player:knockback', (d) => {
       if (ride || isBusted || !d) return;
+      if (godModeActive && !d.ignoreGod) return;
+      const f = Number.isFinite(d.force) ? d.force : 0;
+      if (f > 0 && f < 120) failCombo('Knockback!');
       ragdollTimer = 0;
       launch = null;
       ragdollCooldown = 0;
       triggerRagdoll(Number(d.dirX) || 0, Number(d.dirZ) || 0, d.message);
-      const f = Number.isFinite(d.force) ? d.force : 0;
-      if (f > 0) {
+      if (f >= 120) {
         const l = Math.hypot(vx, vz) || 1;
         vx = (vx / l) * f;
         vz = (vz / l) * f;
         vy = Number.isFinite(d.lift) ? d.lift : f * 0.55;
         ragdollTimer = Math.max(ragdollTimer, 2.2);
         launch = { x, z };
+      } else if (f > 0) {
+        const l = Math.hypot(vx, vz) || 1;
+        const bx = vx / l;
+        const bz = vz / l;
+        vx = bx * f;
+        vz = bz * f;
+        vy = Number.isFinite(d.lift) ? d.lift : Math.max(5.5, f * 0.35);
+        ragdollTimer = Number.isFinite(d.duration) ? d.duration : 0.75;
+        launch = null;
       }
-      engine?.addShake?.(1.1, 0.7);
+      engine?.addShake?.(f > 0 && f < 120 ? 0.65 : 1.1, f > 0 && f < 120 ? 0.35 : 0.7);
     }),
     bus.on('player:teleport', (d) => {
       if (ride) return;
@@ -1640,6 +1989,55 @@ export function createPlayerController({
       );
       engine?.addShake?.(0.22, 0.2);
       bus.emit('toast', { text: `Warped to ${d.name || 'destination'}!`, tone: 'good' });
+    }),
+    bus.on('input:trick', (d) => {
+      if (ride || isBusted || modalOpen || adShowing || ragdollTimer > 0) return;
+      let trick = typeof d?.trick === 'string' ? d.trick.toLowerCase() : '';
+      if (!trick) {
+        if (isGrounded && isBiking) {
+          trick = Math.hypot(vx, vz) > 2.5 && trickCycleIdx % 2 === 0 ? 'barspin' : 'manual';
+        } else {
+          const airCycle = ['barspin', 'tailwhip', 'superman', 'tabletop'];
+          trick = airCycle[trickCycleIdx % airCycle.length];
+        }
+        trickCycleIdx = (trickCycleIdx + 1) % 4;
+      }
+      if (trick === 'barspin') {
+        triggerBarspin();
+      } else if (trick === 'tailwhip') {
+        triggerTailwhip();
+      } else if (trick === 'superman') {
+        if (d?.down === false) {
+          supermanTouchDown = false;
+          supermanPulseTimer = 0;
+        } else if (d?.down === true) {
+          supermanTouchDown = true;
+          ensureAirStuntActive(0.14);
+        } else {
+          supermanPulseTimer = 0.36;
+          ensureAirStuntActive(0.14);
+        }
+      } else if (trick === 'tabletop') {
+        if (d?.down === false) {
+          tabletopTouchDown = false;
+          tabletopPulseTimer = 0;
+        } else if (d?.down === true) {
+          tabletopTouchDown = true;
+          ensureAirStuntActive(0.14);
+        } else {
+          tabletopPulseTimer = 0.36;
+          ensureAirStuntActive(0.14);
+        }
+      } else if (trick === 'manual') {
+        if (d?.down === false) {
+          touchManualDown = false;
+          touchManualTimer = 0;
+        } else if (d?.down === true) {
+          touchManualDown = true;
+        } else {
+          touchManualTimer = 0.75;
+        }
+      }
     }),
     bus.on('input:bell', () => {
       ringBell();
@@ -1703,6 +2101,8 @@ export function createPlayerController({
         isDrifting = false;
         resetDriftState(true);
         resetAirStunt();
+        resetTrickAnimations();
+        failCombo('Busted!');
       }
     }),
     bus.on('heat:change', (d) => {
@@ -1809,6 +2209,8 @@ export function createPlayerController({
             });
           }
         }
+      } else if (cmd === 'egghead' || cmd === 'boss') {
+        bus.emit('egghead:awaken', { x, z, forced: true });
       } else if (cmd === 'pos' || cmd === 'coords' || cmd === 'where') {
         bus.emit('toast', {
           text: `[POS] x=${x.toFixed(1)}, y=${y.toFixed(1)}, z=${z.toFixed(1)} (${isBiking ? bikeSpec.name : 'On Foot'})`,
@@ -2043,31 +2445,38 @@ export function createPlayerController({
     // Mount spring bounce decay
     mountBounce = Math.max(0, mountBounce - dt * 1.1);
 
-    // Midair spin & flip stunt pivot (auto-levels cleanly before landing)
+    // Midair spin, flip & corkscrew roll stunt pivot (auto-levels cleanly before landing)
     if (!isGrounded && airStunt.active && ragdollTimer <= 0) {
       const TWO_PI = Math.PI * 2;
       const approachingGround = vy < 0 && heightAboveGround < 2.2;
+      const targetRoll = (Math.abs(airStunt.spinRad) > 0.25 && Math.abs(airStunt.flipRad) > 0.25)
+        ? clamp(Math.sin(airStunt.spinRad * 0.5) * clamp(Math.abs(airStunt.flipRad) * 0.45, 0, 0.85), -0.85, 0.85)
+        : 0;
       if (approachingGround) {
         const levelSpin = Math.round(visualSpin / TWO_PI) * TWO_PI;
         const levelFlip = Math.round(visualFlip / TWO_PI) * TWO_PI;
         const levelAlpha = Math.min(1, dt * 14);
         visualSpin = lerp(visualSpin, levelSpin, levelAlpha);
         visualFlip = lerp(visualFlip, levelFlip, levelAlpha);
+        visualRoll = lerp(visualRoll, 0, levelAlpha);
       } else {
         const trackAlpha = Math.min(1, dt * 16);
         visualSpin = lerp(visualSpin, airStunt.spinRad, trackAlpha);
         visualFlip = lerp(visualFlip, airStunt.flipRad, trackAlpha);
+        visualRoll = lerp(visualRoll, targetRoll, trackAlpha);
       }
-      visuals.stuntPivot.rotation.set(visualFlip, visualSpin, 0);
+      visuals.stuntPivot.rotation.set(visualFlip, visualSpin, visualRoll);
     } else {
       visualSpin = lerp(wrapAngle(visualSpin), 0, Math.min(1, dt * 18));
       visualFlip = lerp(wrapAngle(visualFlip), 0, Math.min(1, dt * 18));
+      visualRoll = lerp(wrapAngle(visualRoll), 0, Math.min(1, dt * 18));
       if (Math.abs(visualSpin) < 0.004) visualSpin = 0;
       if (Math.abs(visualFlip) < 0.004) visualFlip = 0;
-      visuals.stuntPivot.rotation.set(visualFlip, visualSpin, 0);
+      if (Math.abs(visualRoll) < 0.004) visualRoll = 0;
+      visuals.stuntPivot.rotation.set(visualFlip, visualSpin, visualRoll);
     }
 
-    // Lean / wheelie / ragdoll transform
+    // Lean / wheelie / manual / ragdoll transform
     if (ragdollTimer > 0) {
       const recoverT = ragdollTimer < 0.22 ? 1 - ragdollTimer / 0.22 : 0;
       ragdollAngleX += ragdollSpinVelX * dt * (1 - recoverT);
@@ -2080,13 +2489,26 @@ export function createPlayerController({
       const leanGain = isPowerDrifting ? 1.45 : 1.0;
       const targetLean = isBiking ? clamp(steerInput * leanGain * clamp(speed / 12, 0.2, 1.15), -maxLean, maxLean) : 0;
       currentLean = lerp(currentLean, targetLean, Math.min(1, dt * (isPowerDrifting ? 13 : 10)));
-      wheeliePitch = lerp(wheeliePitch, 0, Math.min(1, dt * (isGrounded ? 10 : 2.2)));
-      visuals.leanPivot.rotation.z = currentLean;
+      if (manualMode === 'manual' && isGrounded && isBiking) {
+        wheeliePitch = lerp(wheeliePitch, 0.44 + Math.sin(animPhase * 2.1) * 0.045, Math.min(1, dt * 14));
+      } else if (manualMode === 'nose' && isGrounded && isBiking) {
+        wheeliePitch = lerp(wheeliePitch, -0.36 + Math.sin(animPhase * 2.3) * 0.035, Math.min(1, dt * 14));
+      } else {
+        wheeliePitch = lerp(wheeliePitch, 0, Math.min(1, dt * (isGrounded ? 10 : 2.2)));
+      }
+      visuals.leanPivot.rotation.z = currentLean + (isBiking ? tabletopHold * 0.92 : 0);
       visuals.leanPivot.rotation.x = wheeliePitch;
       visuals.leanPivot.position.y = -0.75 + Math.sin(mountBounce * Math.PI * 5) * mountBounce * 0.4;
     }
 
-    // Character pose + limb animation
+    // Always cleanly reset trick transforms before applying active pose/trick animations
+    visuals.bikeGroup.position.set(0, 0, 0);
+    visuals.bikeGroup.rotation.set(0, 0, 0);
+    visuals.leftLeg.rotation.z = 0;
+    visuals.rightLeg.rotation.z = 0;
+    visuals.characterGroup.rotation.z = 0;
+
+    // Character pose + limb animation + 3D freestyle tricks
     if (isBiking) {
       visuals.characterGroup.position.set(0, 0.28, 0.14);
       visuals.characterGroup.rotation.x = -0.18;
@@ -2096,7 +2518,17 @@ export function createPlayerController({
       visuals.frontWheel.rotation.x = wheelAngle;
       visuals.rearWheel.rotation.x = wheelAngle;
       visuals.crankGroup.rotation.x = wheelAngle * 0.7;
-      visuals.handlebarGroup.rotation.y = clamp(steerInput * 0.5, -0.45, 0.45);
+
+      const baseBarYaw = clamp(steerInput * 0.5, -0.45, 0.45);
+      const barEase = barspinAnim > 0 ? barspinAnim * barspinAnim * (3 - 2 * barspinAnim) : 0;
+      visuals.handlebarGroup.rotation.y = baseBarYaw + barEase * Math.PI * 2;
+
+      if (tailwhipAnim > 0) {
+        const whipEase = tailwhipAnim * tailwhipAnim * (3 - 2 * tailwhipAnim);
+        const a = whipEase * Math.PI * 2;
+        visuals.bikeGroup.rotation.y = a;
+        visuals.bikeGroup.position.set(Math.sin(a) * 0.46, 0, -0.46 + Math.cos(a) * 0.46);
+      }
 
       // Arms reach toward handlebars
       visuals.leftArm.rotation.x = -1.05;
@@ -2108,6 +2540,44 @@ export function createPlayerController({
       const pedalPhase = wheelAngle * 0.7;
       visuals.leftLeg.rotation.x = -0.55 + Math.sin(pedalPhase) * 0.45;
       visuals.rightLeg.rotation.x = -0.55 - Math.sin(pedalPhase) * 0.45;
+
+      if (barspinAnim > 0) {
+        const barFlare = Math.sin(barspinAnim * Math.PI);
+        visuals.leftArm.rotation.x = -1.05 + barFlare * 0.35;
+        visuals.rightArm.rotation.x = -1.05 + barFlare * 0.35;
+        visuals.leftArm.rotation.z = 0.08 - barFlare * 0.28;
+        visuals.rightArm.rotation.z = -0.08 + barFlare * 0.28;
+      }
+
+      if (tailwhipAnim > 0) {
+        const kick = Math.sin(tailwhipAnim * Math.PI);
+        visuals.leftLeg.rotation.z = -kick * 0.55;
+        visuals.rightLeg.rotation.z = kick * 0.55;
+        visuals.leftLeg.rotation.x = -0.35 - kick * 0.45;
+        visuals.rightLeg.rotation.x = -0.35 - kick * 0.45;
+      }
+
+      if (supermanHold > 0.001) {
+        visuals.characterGroup.position.set(
+          0,
+          lerp(0.28, 0.72, supermanHold),
+          lerp(0.14, 0.78, supermanHold)
+        );
+        visuals.characterGroup.rotation.x = lerp(-0.18, -1.18, supermanHold);
+        visuals.leftLeg.rotation.x = lerp(visuals.leftLeg.rotation.x, 0.55, supermanHold);
+        visuals.rightLeg.rotation.x = lerp(visuals.rightLeg.rotation.x, 0.55, supermanHold);
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -0.62, supermanHold);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -0.62, supermanHold);
+      }
+
+      if (tabletopHold > 0.001) {
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -2.55, tabletopHold);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -2.55, tabletopHold);
+        visuals.leftArm.rotation.z = lerp(visuals.leftArm.rotation.z, -0.78, tabletopHold);
+        visuals.rightArm.rotation.z = lerp(visuals.rightArm.rotation.z, 0.78, tabletopHold);
+        visuals.leftLeg.rotation.z = lerp(visuals.leftLeg.rotation.z, -0.52, tabletopHold);
+        visuals.rightLeg.rotation.z = lerp(visuals.rightLeg.rotation.z, 0.52, tabletopHold);
+      }
 
       // Register strapped onto rear rack
       visuals.registerGroup.position.set(0, 0.94, 0.56);
@@ -2135,6 +2605,45 @@ export function createPlayerController({
         visuals.rightArm.rotation.x = swing * 0.85;
         visuals.leftArm.rotation.z = 0.04;
         visuals.rightArm.rotation.z = -0.04;
+      }
+
+      if (barspinAnim > 0) {
+        const spread = Math.sin(barspinAnim * Math.PI);
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -2.55, spread);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -2.55, spread);
+        visuals.leftArm.rotation.z = lerp(visuals.leftArm.rotation.z, -0.85, spread);
+        visuals.rightArm.rotation.z = lerp(visuals.rightArm.rotation.z, 0.85, spread);
+      }
+
+      if (tailwhipAnim > 0) {
+        const tuck = Math.sin(tailwhipAnim * Math.PI);
+        visuals.leftLeg.rotation.x = lerp(visuals.leftLeg.rotation.x, -1.25, tuck);
+        visuals.rightLeg.rotation.x = lerp(visuals.rightLeg.rotation.x, -1.25, tuck);
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -0.95, tuck);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -0.95, tuck);
+      }
+
+      if (supermanHold > 0.001) {
+        visuals.characterGroup.position.set(
+          0,
+          lerp(walkBob, 0.55, supermanHold),
+          lerp(0, 0.25, supermanHold)
+        );
+        visuals.characterGroup.rotation.x = lerp(visuals.characterGroup.rotation.x, -1.35, supermanHold);
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -2.85, supermanHold);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -2.85, supermanHold);
+        visuals.leftLeg.rotation.x = lerp(visuals.leftLeg.rotation.x, 0.25, supermanHold);
+        visuals.rightLeg.rotation.x = lerp(visuals.rightLeg.rotation.x, 0.25, supermanHold);
+      }
+
+      if (tabletopHold > 0.001) {
+        visuals.characterGroup.position.y += tabletopHold * 0.16;
+        visuals.leftArm.rotation.x = lerp(visuals.leftArm.rotation.x, -2.55, tabletopHold);
+        visuals.rightArm.rotation.x = lerp(visuals.rightArm.rotation.x, -2.55, tabletopHold);
+        visuals.leftArm.rotation.z = lerp(visuals.leftArm.rotation.z, -0.78, tabletopHold);
+        visuals.rightArm.rotation.z = lerp(visuals.rightArm.rotation.z, 0.78, tabletopHold);
+        visuals.leftLeg.rotation.z = lerp(visuals.leftLeg.rotation.z, -0.52, tabletopHold);
+        visuals.rightLeg.rotation.z = lerp(visuals.rightLeg.rotation.z, 0.52, tabletopHold);
       }
     }
 
@@ -2176,6 +2685,29 @@ export function createPlayerController({
       }
     } else {
       driftSparkAccum = 0;
+    }
+
+    // Subtle sparks during Ground Manual / Nose-Manual balance links
+    if (manualMode !== 'none' && isGrounded && isBiking) {
+      manualSparkAccum += dt * 16;
+      const isNose = manualMode === 'nose';
+      const sparkZOff = isNose ? 0.62 : -0.72;
+      while (manualSparkAccum >= 1) {
+        manualSparkAccum -= 1;
+        spawnParticle(
+          x + fx * sparkZOff + (Math.random() - 0.5) * 0.14,
+          y + 0.14 + Math.random() * 0.06,
+          z + fz * sparkZOff + (Math.random() - 0.5) * 0.14,
+          -fx * (1.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.8,
+          0.8 + Math.random() * 1.1,
+          -fz * (1.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.8,
+          isNose ? (Math.random() > 0.4 ? 0x00e5ff : P.aggieGold) : (Math.random() > 0.35 ? P.aggieGold : 0xff9e00),
+          0.34,
+          0.22
+        );
+      }
+    } else {
+      manualSparkAccum = 0;
     }
 
     const hasFlameTrail = (nitroActive || methaneTimer > 0 || driftBoostTimer > 0 || boostPadTimer > 0 || surgeTimer > 0) && speed > 1.2;
@@ -2296,7 +2828,8 @@ export function createPlayerController({
       bus.emit('toast',{text:destination.name+(destination===STOPS[1]?' · Fence on your left, return train behind you.':' · Welcome back!'),tone:'good'});
     }
 
-    // Tick local buff & cooldown timers
+    // Tick local buff, cooldown & freestyle trick timers
+    trickClock += dt;
     if (caffeineTimer > 0) caffeineTimer = Math.max(0, caffeineTimer - dt);
     if (methaneTimer > 0) methaneTimer = Math.max(0, methaneTimer - dt);
     if (driftBoostTimer > 0) {
@@ -2312,6 +2845,21 @@ export function createPlayerController({
     if (rampLaunchCooldown > 0) rampLaunchCooldown = Math.max(0, rampLaunchCooldown - dt);
     if (bellCooldown > 0) bellCooldown = Math.max(0, bellCooldown - dt);
     if (ragdollCooldown > 0 && ragdollTimer <= 0) ragdollCooldown = Math.max(0, ragdollCooldown - dt);
+    if (barspinTimer > 0) {
+      barspinTimer = Math.max(0, barspinTimer - dt);
+      barspinAnim = barspinTimer > 0 ? 1 - barspinTimer / 0.34 : 0;
+    } else {
+      barspinAnim = 0;
+    }
+    if (tailwhipTimer > 0) {
+      tailwhipTimer = Math.max(0, tailwhipTimer - dt);
+      tailwhipAnim = tailwhipTimer > 0 ? 1 - tailwhipTimer / 0.42 : 0;
+    } else {
+      tailwhipAnim = 0;
+    }
+    if (supermanPulseTimer > 0) supermanPulseTimer = Math.max(0, supermanPulseTimer - dt);
+    if (tabletopPulseTimer > 0) tabletopPulseTimer = Math.max(0, tabletopPulseTimer - dt);
+    if (touchManualTimer > 0) touchManualTimer = Math.max(0, touchManualTimer - dt);
     driftEmitTimer += dt;
 
     let steerVisual = 0;
@@ -2621,18 +3169,26 @@ export function createPlayerController({
         if (rampHit) {
           rampLaunchCooldown = 0.45;
           if (isPowerDrifting) resetDriftState(true);
+          manualMode = 'none';
+          manualTime = 0;
+          manualAwardedInLink = false;
+          hopChargeTimer = 0;
+          lastRampLaunchAt = trickClock;
           const launchVy = Number.isFinite(rampHit.launchVy) ? rampHit.launchVy : 14.5;
+          const baseLaunchVy = launchVy * (isBiking ? (1 + (bikeSpec.stuntPop - 1) * 0.6) : 1);
+          lastRampBaseVy = baseLaunchVy;
+          const lipPop = (trickClock - lastJumpPressAt <= 0.25) || (keys.has('Space') && !blocked);
           const boostSpd = Number.isFinite(rampHit.boostSpeed) ? rampHit.boostSpeed : 34.0;
           const targetSpd = Math.max(curSpd, boostSpd);
           const dirX = curSpd > 0.5 ? vx / curSpd : -Math.sin(yaw);
           const dirZ = curSpd > 0.5 ? vz / curSpd : -Math.cos(yaw);
           vx = dirX * targetSpd;
           vz = dirZ * targetSpd;
-          vy = launchVy * (isBiking ? (1 + (bikeSpec.stuntPop - 1) * 0.6) : 1);
+          vy = lipPop ? baseLaunchVy * 1.18 : baseLaunchVy;
           isGrounded = false;
-          wheeliePitch = 0.42;
+          wheeliePitch = lipPop ? 0.48 : 0.42;
           engine?.addShake?.(0.45, 0.25);
-          spawnBurst(x, y + 0.3, z, 12, [P.aggieGold, 0x00e5ff, 0xffffff], [3.0, 7.0], [1.8, 4.8], [0.5, 0.95], [0.28, 0.52]);
+          spawnBurst(x, y + 0.3, z, lipPop ? 18 : 12, [P.aggieGold, 0x00e5ff, 0xffffff], [3.0, 7.0], [1.8, 4.8], [0.5, 0.95], [0.28, 0.52]);
 
           airStunt.active = true;
           airStunt.airTime = 0;
@@ -2642,6 +3198,12 @@ export function createPlayerController({
           airStunt.startX = x;
           airStunt.startZ = z;
           airStunt.isRamp = true;
+          airStunt.lipPop = lipPop;
+          airStunt.barspinCount = 0;
+          airStunt.tailwhipCount = 0;
+          airStunt.supermanDone = false;
+          airStunt.tabletopDone = false;
+          airStunt.wasOnRoof = jumpStartedOnRoof || lastRoofFloorY > lastBaseFloorY + 2.5;
         }
       }
 
@@ -2695,9 +3257,23 @@ export function createPlayerController({
     let floorY = roofFloorY > baseFloorY ? roofFloorY : baseFloorY;
     if (busRoofY !== null && busRoofY > floorY) floorY = busRoofY;
     const wasAirborne = !isGrounded;
+    const prevGroundedOnRoof = isGrounded && lastRoofFloorY > lastBaseFloorY + 2.5;
+    lastFloorY = floorY;
+    lastRoofFloorY = roofFloorY;
+    lastBaseFloorY = baseFloorY;
     const groundSnapTol = (busRoofY !== null || roofFloorY > baseFloorY) ? 0.28 : 0.02;
 
     if (!isGrounded || y > floorY + groundSnapTol) {
+      if (!wasAirborne) {
+        jumpStartedOnRoof = prevGroundedOnRoof || roofFloorY > baseFloorY + 2.5;
+      }
+      if (!isGrounded && !blocked && !isBusted && ragdollTimer <= 0 && keys.has('Space') && hopChargeTimer > 0 && vy > 0) {
+        vy += 14 * (isBiking ? bikeSpec.stuntPop : 1) * dt;
+        hopChargeTimer = Math.max(0, hopChargeTimer - dt);
+      } else {
+        hopChargeTimer = 0;
+      }
+
       vy -= TUNING.gravity * dt;
       y += vy * dt;
 
@@ -2708,9 +3284,9 @@ export function createPlayerController({
         if (vy > 0) vy = 0;
       }
 
-      // Track big natural hops & midair spin/flip tricks while airborne
+      // Track natural hops, midair spins/flips & articulated tricks while airborne
       if (y > floorY) {
-        if (!airStunt.active && !isBusted && ragdollTimer <= 0 && (y - floorY) > 1.2) {
+        if (!airStunt.active && !isBusted && ragdollTimer <= 0 && (y - floorY) > 0.36) {
           airStunt.active = true;
           airStunt.airTime = 0.15;
           airStunt.spinRad = 0;
@@ -2719,6 +3295,15 @@ export function createPlayerController({
           airStunt.startX = jumpStartX;
           airStunt.startZ = jumpStartZ;
           airStunt.isRamp = false;
+          airStunt.lipPop = false;
+          airStunt.barspinCount = 0;
+          airStunt.tailwhipCount = 0;
+          airStunt.supermanDone = false;
+          airStunt.tabletopDone = false;
+          airStunt.wasOnRoof = jumpStartedOnRoof || prevGroundedOnRoof || roofFloorY > baseFloorY + 2.5;
+        }
+        if (airStunt.active && roofFloorY > baseFloorY + 2.5) {
+          airStunt.wasOnRoof = true;
         }
         if (airStunt.active && !isBusted && ragdollTimer <= 0) {
           airStunt.airTime += dt;
@@ -2731,10 +3316,29 @@ export function createPlayerController({
             airStunt.spinRad += spinInput * 6.8 * trickMult * dt;
 
             let flipInput = 0;
-            if (keys.has('Space') || keys.has('KeyS') || keys.has('ArrowDown')) flipInput = 1;
+            if (keys.has('KeyS') || keys.has('ArrowDown')) flipInput = 1;
             else if (keys.has('KeyW') || keys.has('ArrowUp')) flipInput = -1;
             airStunt.flipRad += flipInput * 6.4 * trickMult * dt;
           }
+        }
+        const airClear = (y - floorY) > 0.14;
+        const supermanHeld = !blocked && !isBusted && ragdollTimer <= 0 && airClear && (keys.has('KeyV') || supermanTouchDown || supermanPulseTimer > 0);
+        const tabletopHeld = !blocked && !isBusted && ragdollTimer <= 0 && airClear && (keys.has('KeyX') || tabletopTouchDown || tabletopPulseTimer > 0);
+        if (supermanHeld) {
+          ensureAirStuntActive(0.14);
+          supermanHold = Math.min(1, supermanHold + dt * 7.5);
+          supermanHoldTime += dt;
+          if (supermanHoldTime >= 0.15) airStunt.supermanDone = true;
+        } else {
+          supermanHold = Math.max(0, supermanHold - dt * 9.0);
+        }
+        if (tabletopHeld) {
+          ensureAirStuntActive(0.14);
+          tabletopHold = Math.min(1, tabletopHold + dt * 7.5);
+          tabletopHoldTime += dt;
+          if (tabletopHoldTime >= 0.15) airStunt.tabletopDone = true;
+        } else {
+          tabletopHold = Math.max(0, tabletopHold - dt * 9.0);
         }
       }
 
@@ -2742,6 +3346,8 @@ export function createPlayerController({
         y = floorY;
         vy = 0;
         isGrounded = true;
+        hopChargeTimer = 0;
+        jumpStartedOnRoof = false;
         if (launch) {
           const km = Math.hypot(x - launch.x, z - launch.z) / 1000;
           launch = null;
@@ -2756,64 +3362,286 @@ export function createPlayerController({
       y = floorY;
       vy = 0;
       isGrounded = true;
+      hopChargeTimer = 0;
+      jumpStartedOnRoof = false;
     }
 
-    // Landing stunt scoring & celebration!
+    if (isGrounded || isBusted || ragdollTimer > 0) {
+      supermanHold = Math.max(0, supermanHold - dt * 12);
+      supermanHoldTime = 0;
+      supermanPulseTimer = 0;
+      supermanTouchDown = false;
+      tabletopHold = Math.max(0, tabletopHold - dt * 12);
+      tabletopHoldTime = 0;
+      tabletopPulseTimer = 0;
+      tabletopTouchDown = false;
+    }
+
+    // Landing stunt scoring, bail check, gaps & combo linking!
     if (wasAirborne && isGrounded) {
-      if (airStunt.active && airStunt.airTime > 0.45 && !isBusted && ragdollTimer <= 0) {
-        const dist = Math.hypot(x - airStunt.startX, z - airStunt.startZ);
-        const spins = Math.floor(Math.abs(airStunt.spinRad) / (Math.PI * 1.5));
-        const flips = Math.floor(Math.abs(airStunt.flipRad) / (Math.PI * 1.5));
-        const trickParts = [];
-        if (spins > 0) trickParts.push(`${spins * 360}° SPIN`);
-        if (flips > 0) trickParts.push(flips > 1 ? `${flips}x FLIP` : 'FLIP');
+      const flipErr = Math.abs(wrapAngle(airStunt.flipRad));
+      if (airStunt.active && !isBusted && ragdollTimer <= 0 && Math.abs(airStunt.flipRad) > 1.2 && flipErr >= 1.48 && !godModeActive) {
+        failCombo('Missed the flip rotation!');
+        triggerRagdoll(0, 0, 'Missed the flip rotation! 🚲💥');
+        resetAirStunt();
+      } else {
+        const hasStyleOrSpin =
+          airStunt.barspinCount > 0 ||
+          airStunt.tailwhipCount > 0 ||
+          airStunt.supermanDone ||
+          airStunt.tabletopDone ||
+          airStunt.lipPop ||
+          Math.abs(airStunt.spinRad) > 1.2 ||
+          Math.abs(airStunt.flipRad) > 1.2;
+        if (airStunt.active && (airStunt.airTime > 0.45 || hasStyleOrSpin) && !isBusted && ragdollTimer <= 0) {
+          const dist = Math.hypot(x - airStunt.startX, z - airStunt.startZ);
+          const halfSpins = Math.floor((Math.abs(airStunt.spinRad) + 0.35) / Math.PI);
+          const spins = Math.floor(halfSpins / 2);
+          const frontFlips = airStunt.flipRad < -0.5 ? Math.floor((Math.abs(airStunt.flipRad) + 0.38) / (Math.PI * 2)) : 0;
+          const backFlips = airStunt.flipRad > 0.5 ? Math.floor((Math.abs(airStunt.flipRad) + 0.38) / (Math.PI * 2)) : 0;
+          const flips = frontFlips + backFlips;
 
-        const baseTitle = airStunt.rampName
-          ? `${airStunt.rampName.toUpperCase()} ${dist >= 32 ? 'MEGA JUMP!' : 'STUNT!'}`
-          : trickParts.length > 0
-            ? `${trickParts.join(' + ')}!`
-            : 'BIG AIR!';
-        const subtitleParts = [];
-        if (trickParts.length > 0 && airStunt.rampName) subtitleParts.push(trickParts.join(' + '));
-        subtitleParts.push(`${Math.round(dist)}m`);
-        if (airStunt.airTime >= 0.8) subtitleParts.push(`${airStunt.airTime.toFixed(1)}s AIR`);
-        const subtitle = subtitleParts.join(' • ');
-        const points = Math.round(
-          dist * 5 +
-          airStunt.airTime * 60 +
-          spins * 250 +
-          flips * 300 +
-          (airStunt.isRamp ? 100 : 0)
-        );
+          const trickParts = [];
+          const styleParts = [];
+          const gapParts = [];
+          let consumedSpin = false;
+          let consumedFrontflip = false;
+          let consumedBackflip = false;
+          let consumedBarspin = false;
+          let consumedTailwhip = false;
+          let signatureBonus = 0;
 
-        engine?.addShake?.(0.38, 0.22);
-        spawnBurst(
-          x,
-          y + 0.18,
-          z,
-          14,
-          [P.aggieGold, 0xffe66d, 0xd8cbb0],
-          [3.2, 6.2],
-          [0.8, 2.4],
-          [0.5, 0.95],
-          [0.32, 0.58],
-          true
-        );
+          if (backFlips >= 1 && halfSpins === 1) {
+            trickParts.push('FLAIR');
+            consumedBackflip = true;
+            consumedSpin = true;
+            signatureBonus += 150;
+          } else if (frontFlips >= 1 && halfSpins >= 2) {
+            trickParts.push('MISTY FLIP');
+            consumedFrontflip = true;
+            consumedSpin = true;
+            signatureBonus += 150;
+          } else if (backFlips >= 1 && halfSpins >= 2) {
+            trickParts.push(`${halfSpins * 180}° CORKSCREW`);
+            consumedBackflip = true;
+            consumedSpin = true;
+            signatureBonus += 150;
+          } else if (backFlips >= 1 && isBiking && airStunt.tailwhipCount >= 1) {
+            trickParts.push('FLIPWHIP');
+            consumedBackflip = true;
+            consumedTailwhip = true;
+            signatureBonus += 150;
+          } else if (isBiking && halfSpins >= 2 && airStunt.tailwhipCount >= 1) {
+            trickParts.push(`${halfSpins * 180}° TAILWHIP`);
+            consumedSpin = true;
+            consumedTailwhip = true;
+            signatureBonus += 150;
+          } else if (isBiking && halfSpins >= 2 && airStunt.barspinCount >= 1) {
+            trickParts.push('TRUCKDRIVER');
+            consumedSpin = true;
+            consumedBarspin = true;
+            signatureBonus += 150;
+          }
+
+          if (!consumedBackflip && backFlips >= 1 && isBiking && airStunt.tailwhipCount >= 1) {
+            trickParts.push('FLIPWHIP');
+            consumedBackflip = true;
+            consumedTailwhip = true;
+            signatureBonus += 150;
+          }
+
+          if (!consumedSpin && halfSpins > 0) {
+            const spinName =
+              halfSpins === 1 ? '180° HALF-CAB' :
+              halfSpins === 2 ? '360° AGGIE SPIN' :
+              halfSpins === 3 ? '540° RODEO' :
+              halfSpins === 4 ? '720° SILO TORNADO' :
+              halfSpins === 5 ? '900° LEGEND' :
+              halfSpins === 6 ? '1080° DEATH STAR ORBIT' :
+              `${halfSpins * 180}° DEATH STAR ORBIT`;
+            trickParts.push(spinName);
+          }
+          if (!consumedFrontflip && frontFlips > 0) {
+            trickParts.push(frontFlips > 1 ? `${frontFlips}x FRONTFLIP` : 'FRONTFLIP');
+          }
+          if (!consumedBackflip && backFlips > 0) {
+            trickParts.push(backFlips > 1 ? `${backFlips}x BACKFLIP` : 'BACKFLIP');
+          }
+
+          if (!consumedBarspin && airStunt.barspinCount > 0) {
+            styleParts.push(
+              !isBiking
+                ? 'STARGAZER SPREAD'
+                : airStunt.barspinCount >= 2
+                  ? (airStunt.barspinCount > 2 ? `${airStunt.barspinCount}x BARSPIN` : 'DOUBLE BARSPIN')
+                  : 'BARSPIN'
+            );
+          }
+          if (!consumedTailwhip && airStunt.tailwhipCount > 0) {
+            styleParts.push(
+              !isBiking
+                ? 'TUCK KNEE GRAB'
+                : airStunt.tailwhipCount >= 2
+                  ? (airStunt.tailwhipCount > 2 ? `${airStunt.tailwhipCount}x TAILWHIP` : 'DOUBLE TAILWHIP')
+                  : 'TAILWHIP'
+            );
+          }
+          if (airStunt.supermanDone) {
+            styleParts.push(isBiking ? 'SUPERMAN SEATGRAB' : 'BOOKHEAD DIVE');
+          }
+          if (airStunt.tabletopDone) {
+            styleParts.push(isBiking ? 'NO-HANDER TABLETOP' : 'HEELCLICKER');
+          }
+          if (airStunt.lipPop) {
+            styleParts.push('LIP POP');
+          }
+
+          let gapPoints = 0;
+          if (busRoofY !== null) {
+            gapParts.push('UNITRANS ROOF TRANSFER');
+            gapPoints += 500;
+          }
+          if ((roofFloorY > baseFloorY + 2.5 || airStunt.wasOnRoof) && dist > 4) {
+            gapParts.push('ROOFTOP GAP');
+            gapPoints += 400;
+          }
+
+          const allTrickNames = [...trickParts, ...styleParts, ...gapParts];
+          const grade =
+            flipErr < 0.36 && (halfSpins > 0 || flips > 0 || styleParts.length > 0)
+              ? 'PERFECT'
+              : flipErr > 0.95
+                ? 'SKETCHY'
+                : 'CLEAN';
+          const gradeMult = grade === 'PERFECT' ? 1.25 : grade === 'SKETCHY' ? 0.8 : 1.0;
+
+          const baseTitle = airStunt.rampName
+            ? (allTrickNames.length > 0
+                ? `${airStunt.rampName.toUpperCase()}: ${allTrickNames.join(' + ')}!`
+                : `${airStunt.rampName.toUpperCase()} ${dist >= 32 ? 'MEGA JUMP!' : 'STUNT!'}`)
+            : allTrickNames.length > 0
+              ? `${allTrickNames.join(' + ')}!`
+              : 'BIG AIR!';
+          const subtitleParts = [];
+          if (grade !== 'CLEAN') subtitleParts.push(grade);
+          if (allTrickNames.length > 0 && airStunt.rampName) subtitleParts.push(allTrickNames.join(' + '));
+          subtitleParts.push(`${Math.round(dist)}m`);
+          if (airStunt.airTime >= 0.8) subtitleParts.push(`${airStunt.airTime.toFixed(1)}s AIR`);
+          const subtitle = subtitleParts.join(' • ');
+
+          const rawPoints =
+            dist * 5 +
+            airStunt.airTime * 60 +
+            halfSpins * 150 +
+            flips * 320 +
+            airStunt.barspinCount * 160 +
+            airStunt.tailwhipCount * 220 +
+            (airStunt.supermanDone ? 240 : 0) +
+            (airStunt.tabletopDone ? 220 : 0) +
+            (airStunt.lipPop ? 200 : 0) +
+            (airStunt.isRamp ? 100 : 0) +
+            signatureBonus +
+            gapPoints;
+          const gradedPoints = Math.round(rawPoints * gradeMult);
+          const chainLabel = allTrickNames.length > 0 ? allTrickNames.join(' + ') : (airStunt.rampName ? `${airStunt.rampName.toUpperCase()} JUMP` : 'BIG AIR');
+          const comboRes = addComboEntry(gradedPoints, allTrickNames, chainLabel, grade);
+
+          if (grade === 'PERFECT') {
+            const curSpd = Math.hypot(vx, vz);
+            const dirX = curSpd > 0.3 ? vx / curSpd : -Math.sin(yaw);
+            const dirZ = curSpd > 0.3 ? vz / curSpd : -Math.cos(yaw);
+            const nextSpd = Math.min(64, curSpd + 4.5);
+            vx = dirX * nextSpd;
+            vz = dirZ * nextSpd;
+          }
+
+          engine?.addShake?.(grade === 'PERFECT' ? 0.45 : 0.38, 0.22);
+          spawnBurst(
+            x,
+            y + 0.18,
+            z,
+            grade === 'PERFECT' ? 18 : 14,
+            [P.aggieGold, 0xffe66d, 0xd8cbb0],
+            [3.2, 6.2],
+            [0.8, 2.4],
+            [0.5, 0.95],
+            [0.32, 0.58],
+            true
+          );
+          bus.emit('stunt:trick', {
+            title: baseTitle,
+            subtitle,
+            points: comboRes.points,
+            spins,
+            flips,
+            distance: Math.round(dist),
+            airTime: Number(airStunt.airTime.toFixed(1)),
+            grade,
+            comboMult: comboRes.comboMult,
+            comboTotal: comboRes.comboTotal,
+            tricks: allTrickNames,
+            x,
+            z,
+          });
+        }
+        resetAirStunt();
+      }
+    }
+
+    // Ground Balance Combo Linkers (KeyC = Manual / Wheelie, KeyV = Nose-Manual / Stoppie)
+    const speed = Math.hypot(vx, vz);
+    const wantManual = !blocked && isGrounded && isBiking && speed > 2.8 && !isPowerDrifting && !isBusted && ragdollTimer <= 0;
+    /** @type {'none' | 'manual' | 'nose'} */
+    const nextManual = wantManual
+      ? ((keys.has('KeyC') || touchManualDown || touchManualTimer > 0) ? 'manual' : keys.has('KeyV') ? 'nose' : 'none')
+      : 'none';
+    if (nextManual !== manualMode) {
+      manualMode = nextManual;
+      manualTime = 0;
+      manualAwardedInLink = false;
+    }
+    if (manualMode !== 'none') {
+      manualTime += dt;
+      if (comboActive) comboTimer = Math.max(comboTimer, 2.4);
+      if (manualTime >= 0.45 && !manualAwardedInLink) {
+        manualAwardedInLink = true;
+        const manualTitle = manualMode === 'nose' ? 'NOSE MANUAL' : 'MANUAL';
+        const comboRes = addComboEntry(120, [manualTitle], manualTitle, 'CLEAN');
         bus.emit('stunt:trick', {
-          title: baseTitle,
-          subtitle,
-          points,
-          spins,
-          flips,
-          distance: Math.round(dist),
-          airTime: +airStunt.airTime.toFixed(1),
+          title: `${manualTitle}!`,
+          subtitle: 'BALANCE LINK',
+          points: comboRes.points,
+          grade: 'CLEAN',
+          comboMult: comboRes.comboMult,
+          comboTotal: comboRes.comboTotal,
+          tricks: [manualTitle],
+          x,
+          z,
         });
       }
-      resetAirStunt();
+    }
+
+    // Live combo timer decay & clean banking
+    if (comboActive) {
+      if (isGrounded && manualMode === 'none' && !isPowerDrifting) {
+        comboTimer = Math.max(0, comboTimer - dt);
+        comboEmitTimer += dt;
+        if (comboTimer <= 0) {
+          bankCombo();
+        } else if (comboEmitTimer >= 0.08) {
+          comboEmitTimer = 0;
+          emitComboState(false);
+        }
+      } else {
+        comboEmitTimer += dt;
+        if (comboEmitTimer >= 0.1) {
+          comboEmitTimer = 0;
+          emitComboState(false);
+        }
+      }
     }
 
     // Advance walk/pedal animation phase & feed speed ratio into camera FOV/juice
-    const speed = Math.hypot(vx, vz);
     animPhase += dt * (2.5 + speed * 1.45);
     engine?.setSpeedRatio?.(Math.min(1.4, speed / TUNING.rustyBikeSpeed));
 

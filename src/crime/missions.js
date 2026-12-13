@@ -137,6 +137,21 @@ export function createMissions({ bus = DavisBus, wallet = sharedWallet(), storag
       if (r?.isJackpot) record('JACKPOT', r);
       if (r?.payout > r?.bet) record('SLOTS_WIN', { value: r.payout - r.bet });
     }),
+    bus.on('stunt:bank', (d) => {
+      if (!d || d.bailed) return;
+      const bonusXp = Math.max(0, Math.round(Number(d.xpReward) || 0));
+      if (bonusXp > 0) {
+        addXp(bonusXp);
+        save();
+      }
+    }),
+    bus.on('egghead:defeated', (d) => {
+      const bonusXp = Math.max(0, Math.round(Number(d?.rewardXp) || 1200));
+      if (bonusXp > 0) {
+        addXp(bonusXp);
+        save();
+      }
+    }),
     bus.on('admin:command', (d) => {
       const cmd = String(d?.cmd || '').toLowerCase();
       const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];

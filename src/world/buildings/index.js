@@ -3,7 +3,7 @@
  * for Aggie Simulator's 60 Detailed Buildings, Plazas & Landmarks.
  */
 import * as THREE from 'three';
-import { DavisBus } from '../../../contracts/WORLD_CONTRACT.js';
+import { CLOCK_CONFIG, DavisBus } from '../../../contracts/WORLD_CONTRACT.js';
 import { createSharedBuildingResources, instantiateBuildingModule } from './kit.js';
 
 import * as b01 from './b01_memorial_union.js';
@@ -130,6 +130,11 @@ export const ALL_BUILDINGS = Object.freeze([
   b60,
 ]);
 
+const isEggheadZone = (z) =>
+  Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
+
+const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
+
 /**
  * @param {any} light
  * @param {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} desc
@@ -196,8 +201,59 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   const interactedBuildingIds = new Set();
   const unlockedTiers = new Set();
   let elapsedTime = 0;
+  let currentHour = CLOCK_CONFIG.startingHour;
+  let eggheadBossActive = false;
+  let eggheadRumorShown = false;
   /** @type {import('./types.js').AnimState} */
   const animState = { time: 0, dt: 0.016, nightFactor: 0, activeBoost: 0 };
+
+  /** @type {Array<() => void>} */
+  const unsubs = [];
+  if (bus && typeof bus.on === 'function') {
+    unsubs.push(
+      bus.on('time:tick', (d) => {
+        if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;
+      }),
+      bus.on('egghead:bossState', (d) => {
+        eggheadBossActive = Boolean(d?.active);
+      }),
+    );
+  }
+
+  /** @param {string | undefined} buildingId */
+  function creditBuildingAchievement(buildingId) {
+    if (!buildingId || interactedBuildingIds.has(buildingId)) return;
+    interactedBuildingIds.add(buildingId);
+    const count = interactedBuildingIds.size;
+    if (count >= 5 && !unlockedTiers.has(5)) {
+      unlockedTiers.add(5);
+      bus.emit('achievement:unlock', {
+        id: 'CAMPUS_ARCHITECT_5',
+        name: 'Davis Explorer (5 Landmarks)',
+      });
+    }
+    if (count >= 15 && !unlockedTiers.has(15)) {
+      unlockedTiers.add(15);
+      bus.emit('achievement:unlock', {
+        id: 'CAMPUS_ARCHITECT_15',
+        name: 'Aggie Preservationist (15 Landmarks)',
+      });
+    }
+    if (count >= 30 && !unlockedTiers.has(30)) {
+      unlockedTiers.add(30);
+      bus.emit('achievement:unlock', {
+        id: 'CAMPUS_ARCHITECT_30',
+        name: 'Master Campus Architect (30 Landmarks)',
+      });
+    }
+    if (count >= 60 && !unlockedTiers.has(60)) {
+      unlockedTiers.add(60);
+      bus.emit('achievement:unlock', {
+        id: 'CAMPUS_ARCHITECT_60',
+        name: 'Grand Master of Davis (All 60 Landmarks)',
+      });
+    }
+  }
 
   /**
    * Execute an interactive building zone effect (caffeine, speed surge, milk, elevator, bell, chime, showcase).
@@ -208,6 +264,26 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     if (!zone) return false;
     const now = Date.now();
     if (now < (zone.cooldownUntilMs || 0)) return false;
+
+    const egghead = isEggheadZone(zone);
+    if (egghead) {
+      if (eggheadBossActive) return false;
+      if (is2amWitchingHour(currentHour)) {
+        zone.cooldownUntilMs = now + 8000;
+        const rec = recordById.get(zone.buildingId);
+        if (rec) rec.activeBoost = 1.0;
+        engine?.addShake?.(0.75, 0.55);
+        bus.emit('egghead:awaken', {
+          x: zone.x,
+          z: zone.z,
+          zoneId: zone.id,
+          buildingId: zone.buildingId,
+        });
+        creditBuildingAchievement(zone.buildingId);
+        return true;
+      }
+    }
+
     zone.cooldownUntilMs = now + (zone.cooldownMs ?? 6000);
 
     const rec = recordById.get(zone.buildingId);
@@ -257,44 +333,18 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     }
 
     if (zone.toast) {
+      let toastText = zone.toast;
+      if (egghead && !eggheadRumorShown) {
+        eggheadRumorShown = true;
+        toastText = `${toastText} Rumor has it: never wake the Eggheads at 2:00 AM...`;
+      }
       bus.emit('toast', {
-        text: zone.toast,
+        text: toastText,
         tone: zone.tone === 'orange' ? 'info' : 'good',
       });
     }
 
-    if (zone.buildingId && !interactedBuildingIds.has(zone.buildingId)) {
-      interactedBuildingIds.add(zone.buildingId);
-      const count = interactedBuildingIds.size;
-      if (count >= 5 && !unlockedTiers.has(5)) {
-        unlockedTiers.add(5);
-        bus.emit('achievement:unlock', {
-          id: 'CAMPUS_ARCHITECT_5',
-          name: 'Davis Explorer (5 Landmarks)',
-        });
-      }
-      if (count >= 15 && !unlockedTiers.has(15)) {
-        unlockedTiers.add(15);
-        bus.emit('achievement:unlock', {
-          id: 'CAMPUS_ARCHITECT_15',
-          name: 'Aggie Preservationist (15 Landmarks)',
-        });
-      }
-      if (count >= 30 && !unlockedTiers.has(30)) {
-        unlockedTiers.add(30);
-        bus.emit('achievement:unlock', {
-          id: 'CAMPUS_ARCHITECT_30',
-          name: 'Master Campus Architect (30 Landmarks)',
-        });
-      }
-      if (count >= 60 && !unlockedTiers.has(60)) {
-        unlockedTiers.add(60);
-        bus.emit('achievement:unlock', {
-          id: 'CAMPUS_ARCHITECT_60',
-          name: 'Grand Master of Davis (All 60 Landmarks)',
-        });
-      }
-    }
+    creditBuildingAchievement(zone.buildingId);
 
     return true;
   }
@@ -401,6 +451,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   }
 
   function dispose() {
+    for (const off of unsubs) off();
     scene?.remove?.(root);
     resources.dispose();
   }
