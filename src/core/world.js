@@ -340,9 +340,11 @@ export async function createWorld({
     }
   });
 
-  // Prime initial chunk streaming around spawn before first frame
+  // Prime initial chunk streaming & landmark/building distance culling around spawn before first frame
   const initState = player.getState();
   chunks.update(initState.x, initState.z);
+  (/** @type {any} */ (landmarks)).update(0, 0, lighting.getState(), initState);
+  buildings.update(0, initState, lighting.getState());
 
   // Crime clock synchronization for sweeping security camera cones
   let clockT = 0;

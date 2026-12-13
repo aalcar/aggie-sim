@@ -214,12 +214,13 @@ function normalizePeers(detail) {
 }
 
 /**
- * @param {{ bus?: typeof DavisBus, landmarks?: any[], getRoadSegments?: () => any[], getClockT?: () => number, getLiveCows?: (() => any[] | null) | null }} [opts]
+ * @param {{ bus?: typeof DavisBus, landmarks?: any[], mergedChunks?: any, getRoadSegments?: () => any[], getClockT?: () => number, getLiveCows?: (() => any[] | null) | null }} [opts]
  */
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
   landmarks = [],
+  mergedChunks = null,
   getClockT = () => performance.now() / 1000,
   getLiveCows = null,
 } = {}) {
@@ -266,7 +267,7 @@ export function createMinimap({
   const pointers = new Map();
   const events = new AbortController();
   const options = {signal:events.signal};
-  buildingLayer(landmarks).then(result => {layer=result; miniDirty = true; update(); return result;}).catch(error => console.warn('Map buildings unavailable',error));
+  buildingLayer(landmarks, mergedChunks).then(result => {layer=result; miniDirty = true; update(); return result;}).catch(error => console.warn('Map buildings unavailable',error));
 
   // ---------- Minimap DOM ----------
 

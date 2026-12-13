@@ -424,11 +424,14 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       rec.group.visible = visible;
 
       if (!visible) continue;
+      rec.ensureShellSigns();
 
       if (rec.detailGroup) {
         const effectivePropR = baseR >= 350 ? Math.max(propDist, 128) : propDist;
         const propThresh = rec.detailGroup.visible ? effectivePropR + 8 : effectivePropR;
-        rec.detailGroup.visible = dSq <= propThresh * propThresh;
+        const detailVisible = dSq <= propThresh * propThresh;
+        rec.detailGroup.visible = detailVisible;
+        if (detailVisible) rec.ensureDetailSigns();
       }
 
       if (rec.animFns.length > 0 && (dSq <= 125 * 125 || rec.activeBoost > 0)) {

@@ -1,4 +1,4 @@
-import { campusChunks, loadCampus, bounds } from '../world/campus.js';
+import { campusChunks, loadCampus, loadBaseChunks, loadSurvey, bounds } from '../world/campus.js';
 
 // Surveyed Arboretum bridges across Putah Creek (matches src/world/terrain.js BRIDGES).
 const BRIDGES = [
@@ -19,13 +19,26 @@ const BRIDGES = [
 }));
 
 // Prebuild paths once. The two canvases share geometry, not view transforms.
-export async function buildingLayer(landmarks) {
-  const [campus, base, survey] = await Promise.all([
-    loadCampus(),
-    fetch(new URL('../../data/davis_chunks.json', import.meta.url)).then(r => r.json()),
-    fetch(new URL('../../data/davis.json',import.meta.url)).then(r=>r.json()),
-  ]);
-  const { chunks } = campusChunks(campus, base);
+/**
+ * @param {any[]} landmarks
+ * @param {any} [preloadedMerged]
+ */
+export async function buildingLayer(landmarks, preloadedMerged = null) {
+  let merged = preloadedMerged;
+  /** @type {any} */
+  let survey;
+  if (merged && merged.chunks) {
+    survey = await loadSurvey();
+  } else {
+    const [campus, base, surveyData] = await Promise.all([
+      loadCampus(),
+      loadBaseChunks(),
+      loadSurvey(),
+    ]);
+    merged = campusChunks(campus, base);
+    survey = surveyData;
+  }
+  const { chunks } = merged;
   const tiles = [];
   for (const block of Object.values(chunks)) {
     const path = new Path2D();

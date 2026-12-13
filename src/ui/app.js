@@ -74,6 +74,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     bus: DavisBus,
     getRoadSegments: () => world.chunks.getRoadSegments(),
     landmarks: [...(world.landmarks.colliders || []), ...(world.buildings?.colliders || [])],
+    mergedChunks: world.chunks.getMergedData?.() ?? null,
     getClockT: resolveClockT,
     getLiveCows: () => {
       const wAny = /** @type {any} */ (world);

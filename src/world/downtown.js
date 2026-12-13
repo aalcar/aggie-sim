@@ -151,4 +151,5 @@ export function plaza(root,{box,cyl,geo,mats:m,collide,disposables,label,ground}
   }
   patio(block,{box,mats:m,cyl,obstacle,geo});
   batchArchitecture(block,disposables);
+  return block;
 }
