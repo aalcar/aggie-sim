@@ -75,6 +75,16 @@ export function createHud({
     stars: 0,
     chaserType: 'NONE',
     activeTargetId: null,
+    speed: 0,
+    driftCharge: 0,
+    driftTier: /** @type {number | string} */ (0),
+    tokensCollected: 0,
+    gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
+    objective: /** @type {{ label: string, targetName: string, distance: number | null, tone: string, isPinned: boolean, pinned?: boolean, customPin?: boolean } | null} */ (null),
+    hasWorldObjective: false,
+    playerPos: { x: 0, z: 0 },
+    radioPlaying: false,
+    radioTrack: 'KDVS 90.3 FM',
   };
 
   // ---------- Build Splash Screen ----------
@@ -110,6 +120,8 @@ export function createHud({
   hudEl.id = 'hud-layer';
   hudEl.className = 'hud-layer';
   hudEl.innerHTML = `
+    <div class="hud-speedlines" id="hud-speedlines" aria-hidden="true"></div>
+
     <div class="hud-top-left">
       <div class="hud-wallet-pill">
         <div class="hud-money" id="hud-money">
@@ -164,6 +176,12 @@ export function createHud({
         </button>
       </div>
 
+      <div class="hud-objective hidden" id="hud-objective">
+        <span class="hud-objective-icon" id="hud-objective-icon">🎯</span>
+        <span class="hud-objective-text" id="hud-objective-text"></span>
+        <button type="button" class="hud-objective-clear hidden" id="hud-objective-clear" title="Clear GPS Pin" aria-label="Clear GPS Pin">✕</button>
+      </div>
+
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
         <div class="hud-heist-svg-box">
           <svg class="hud-heist-svg" viewBox="0 0 46 46" aria-hidden="true">
@@ -204,6 +222,8 @@ export function createHud({
 
     <div class="hud-achievement-wrap" id="hud-achievement-wrap"></div>
 
+    <div class="hud-stunt-feed" id="hud-stunt-feed"></div>
+
     <div class="hud-offer-wrap is-hidden" id="hud-offer-wrap">
       <button type="button" class="glass-btn glass-btn--gold hud-offer-cta" id="hud-offer-cta">
         Watch 15s Ad &rarr; Double Haul
@@ -233,7 +253,34 @@ export function createHud({
 
     <div class="hud-toast-stack" id="hud-toast-stack"></div>
 
+    <div class="hud-speedo" id="hud-speedo">
+      <div class="hud-speedo-top">
+        <div class="hud-speedo-readout">
+          <span class="hud-speedo-mph" id="hud-speedo-mph">0</span>
+          <span class="hud-speedo-unit">MPH</span>
+        </div>
+        <div class="hud-token-badge" id="hud-token-badge" title="Golden Campus Tokens">
+          <span>🪙</span><span id="hud-token-count">x0</span>
+        </div>
+      </div>
+      <div class="hud-drift-section">
+        <div class="hud-drift-header">
+          <span>Drift Charge</span>
+          <span class="hud-drift-label" id="hud-drift-label">READY</span>
+        </div>
+        <div class="hud-drift-track">
+          <div class="hud-drift-fill" id="hud-drift-fill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="hud-action-bar" id="hud-action-bar">
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-radio" title="Toggle KDVS 90.3 FM Radio (R)">
+        📻 Radio
+      </button>
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-bell" title="Ring Bike Bell (H)">
+        🔔 Bell <span class="key-hint">(H)</span>
+      </button>
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-phone" title="Toggle AggiePhone (N)">
         Phone <span class="key-hint">(N)</span>
       </button>
@@ -301,11 +348,33 @@ export function createHud({
   const btnBike = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bike'));
   const btnMap = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-map'));
   const btnMute = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-mute'));
+  const btnRadio = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-radio'));
+  const btnBell = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bell'));
+
+  const speedlinesEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedlines'));
+  const objectiveEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective'));
+  const objectiveIconEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-icon'));
+  const objectiveTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-text'));
+  const objectiveClearBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-clear'));
+  const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
+  const speedoEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo'));
+  const speedoMphEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo-mph'));
+  const tokenBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-badge'));
+  const tokenCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-count'));
+  const driftLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-drift-label'));
+  const driftFillEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-drift-fill'));
 
   // ---------- Render Helpers ----------
 
   /** @type {number | null} */
   let moneyPopTimer = null;
+  let tokenPopTimer = null;
+  let bellRingTimer = null;
+  let lastRenderedMph = -1;
+  let lastSpeedlineOp = -1;
+  let lastDriftPct = -1;
+  let lastDriftTier = -1;
+  let lastRenderedTokens = -1;
   const activeTimers = new Set();
 
   function trackTimer(id) {
@@ -378,6 +447,178 @@ export function createHud({
     const muted = !!audio?.isMuted?.();
     btnMute.textContent = muted ? 'Muted' : 'Sound';
     btnMute.classList.toggle('is-muted', muted);
+  }
+
+  function renderRadioBtn() {
+    const on = Boolean(state.radioPlaying);
+    const track = state.radioTrack || 'KDVS 90.3 FM';
+    btnRadio.classList.toggle('is-radio-on', on);
+    btnRadio.textContent = on ? '📻 KDVS' : '📻 Radio';
+    btnRadio.title = on
+      ? `KDVS 90.3 FM — ${track} (Click to stop)`
+      : 'Toggle KDVS 90.3 FM Radio (R)';
+  }
+
+  function resolveDriftTier(rawTier, charge) {
+    if (typeof rawTier === 'string') {
+      const t = rawTier.toLowerCase();
+      if (t === 'gold' || t === 'max' || t === 'super' || t === '3') return 3;
+      if (t === 'orange' || t === 'amber' || t === 'turbo' || t === '2') return 2;
+      if (t === 'cyan' || t === 'blue' || t === 'spark' || t === '1') return 1;
+      return 0;
+    }
+    const num = Math.max(0, Math.min(3, Math.round(Number(rawTier) || 0)));
+    if (num > 0) return num;
+    if (charge >= 0.85) return 3;
+    if (charge >= 0.45) return 2;
+    if (charge >= 0.05) return 1;
+    return 0;
+  }
+
+  function renderSpeedo({ popToken = false } = {}) {
+    const speed = Math.max(0, Number(state.speed) || 0);
+    const mph = Math.round(speed * 2.237);
+    if (mph !== lastRenderedMph) {
+      lastRenderedMph = mph;
+      speedoMphEl.textContent = String(mph);
+    }
+
+    const nitroSecs = Math.max(state.busNitroSeconds, state.worldBoostSeconds);
+    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0);
+
+    // Radial arcade speed lines: 0 below 30 m/s, scales smoothly up to 0.55 at 48+ m/s
+    const op = speed <= 30 ? 0 : Math.min(0.55, ((speed - 30) / 18) * 0.55);
+    if (Math.abs(op - lastSpeedlineOp) > 0.005 || (op === 0 && lastSpeedlineOp !== 0)) {
+      lastSpeedlineOp = op;
+      speedlinesEl.style.opacity = op.toFixed(3);
+      speedlinesEl.classList.toggle('is-fast', op > 0.04);
+    }
+
+    // Drift charge bar (cyan -> orange -> Aggie Gold)
+    const rawCharge = Number(state.driftCharge) || 0;
+    const charge = rawCharge > 1 ? Math.min(1, rawCharge / 100) : Math.max(0, Math.min(1, rawCharge));
+    const pct = Math.round(charge * 100);
+    const tier = charge > 0.01 ? resolveDriftTier(state.driftTier, charge) : 0;
+
+    if (pct !== lastDriftPct) {
+      lastDriftPct = pct;
+      driftFillEl.style.width = `${pct}%`;
+    }
+    if (tier !== lastDriftTier) {
+      lastDriftTier = tier;
+      driftFillEl.classList.remove('tier-1', 'tier-2', 'tier-3');
+      driftLabelEl.classList.remove('tier-1', 'tier-2', 'tier-3');
+      if (tier >= 1) {
+        driftFillEl.classList.add(`tier-${tier}`);
+        driftLabelEl.classList.add(`tier-${tier}`);
+      }
+      driftLabelEl.textContent = tier === 3
+        ? 'GOLD TURBO!'
+        : tier === 2
+          ? 'TURBO'
+          : tier === 1
+            ? 'SPARK'
+            : 'READY';
+    }
+
+    // Token streak badge
+    const tokens = Math.max(0, Math.round(Number(state.tokensCollected) || 0));
+    if (tokens !== lastRenderedTokens) {
+      const increased = lastRenderedTokens >= 0 && tokens > lastRenderedTokens;
+      lastRenderedTokens = tokens;
+      tokenCountEl.textContent = `x${tokens}`;
+      tokenBadgeEl.classList.toggle('has-tokens', tokens > 0);
+      if (popToken || increased) {
+        tokenBadgeEl.classList.add('pop');
+        if (tokenPopTimer) window.clearTimeout(tokenPopTimer);
+        tokenPopTimer = trackTimer(window.setTimeout(() => {
+          activeTimers.delete(tokenPopTimer);
+          tokenBadgeEl.classList.remove('pop');
+        }, 260));
+      }
+    }
+  }
+
+  function renderObjective() {
+    const pin = state.gpsPin;
+    let obj = state.objective;
+
+    if (!obj && pin) {
+      const dist = Math.hypot(pin.x - state.playerPos.x, pin.z - state.playerPos.z);
+      obj = {
+        label: 'GPS Pin',
+        targetName: pin.name || 'Waypoint',
+        distance: dist,
+        tone: 'cyan',
+        isPinned: true,
+      };
+    }
+
+    if (!obj || (!obj.label && !obj.targetName)) {
+      objectiveEl.classList.add('hidden');
+      return;
+    }
+
+    const isPinned = Boolean(pin || obj.isPinned || obj.pinned || obj.customPin);
+    const toneRaw = String(obj.tone || (isPinned ? 'cyan' : 'info')).toLowerCase();
+    objectiveEl.className = 'hud-objective';
+    if (toneRaw === 'gold') {
+      objectiveEl.classList.add('hud-objective--gold');
+    } else if (toneRaw === 'red' || toneRaw === 'bad' || toneRaw === 'danger' || toneRaw === 'heist') {
+      objectiveEl.classList.add('hud-objective--red');
+    } else if (toneRaw === 'green' || toneRaw === 'emerald' || toneRaw === 'good') {
+      objectiveEl.classList.add('hud-objective--emerald');
+    } else if (toneRaw === 'cyan' || toneRaw === 'pin' || isPinned) {
+      objectiveEl.classList.add('hud-objective--cyan');
+    }
+
+    objectiveIconEl.textContent = isPinned ? '📍' : '🎯';
+
+    const label = String(obj.label || '').trim();
+    const targetName = String(obj.targetName || '').trim();
+    const parts = [];
+    if (label && targetName && !label.toLowerCase().includes(targetName.toLowerCase())) {
+      parts.push(`<span>${escapeHtml(label)}</span>`);
+      parts.push(`<span class="hud-objective-sep">•</span>`);
+      parts.push(`<strong>${escapeHtml(targetName)}</strong>`);
+    } else if (targetName) {
+      parts.push(`<strong>${escapeHtml(targetName)}</strong>`);
+    } else if (label) {
+      parts.push(`<strong>${escapeHtml(label)}</strong>`);
+    }
+    if (Number.isFinite(Number(obj.distance))) {
+      parts.push(`<span class="hud-objective-sep">•</span>`);
+      parts.push(`<span class="hud-objective-dist">${Math.max(0, Math.round(Number(obj.distance)))}m</span>`);
+    }
+
+    objectiveTextEl.innerHTML = parts.join('');
+    objectiveClearBtn.classList.toggle('hidden', !isPinned);
+  }
+
+  /** @param {{ title?: string, subtitle?: string, tone?: string }} [opts] */
+  function pushStuntCallout({ title, subtitle = '', tone = 'gold' } = {}) {
+    if (!title) return;
+    const item = document.createElement('div');
+    const toneClass = tone === 'cyan' || tone === 'orange' ? ` hud-stunt--${tone}` : '';
+    item.className = `hud-stunt-callout${toneClass}`;
+    item.innerHTML = `
+      <div class="hud-stunt-title">${escapeHtml(title)}</div>
+      ${subtitle ? `<div class="hud-stunt-sub">${escapeHtml(subtitle)}</div>` : ''}
+    `;
+    stuntFeedEl.appendChild(item);
+
+    while (stuntFeedEl.children.length > 2) {
+      stuntFeedEl.firstElementChild?.remove();
+    }
+
+    const fadeId = trackTimer(window.setTimeout(() => {
+      activeTimers.delete(fadeId);
+      item.classList.add('is-leaving');
+      const rmId = trackTimer(window.setTimeout(() => {
+        activeTimers.delete(rmId);
+        item.remove();
+      }, 280));
+    }, 2400));
   }
 
   function setHoldProgress(progress) {
@@ -523,12 +764,41 @@ export function createHud({
     bus.emit('ads:watch', { placementId: 'reward_double_haul' });
   };
 
+  const onRadioClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    bus.emit('radio:toggle', {});
+  };
+
+  const onBellClick = () => {
+    audio?.unlock?.();
+    bus.emit('input:bell', {});
+    btnBell.classList.add('is-bell-ring');
+    if (bellRingTimer) window.clearTimeout(bellRingTimer);
+    bellRingTimer = trackTimer(window.setTimeout(() => {
+      activeTimers.delete(bellRingTimer);
+      btnBell.classList.remove('is-bell-ring');
+    }, 220));
+  };
+
+  const onObjectiveClearClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    state.gpsPin = null;
+    if (!state.hasWorldObjective) state.objective = null;
+    bus.emit('gps:pin', /** @type {any} */ (null)); // null = clear the pin; contract types detail as an object
+    renderObjective();
+  };
+
   playBtn.addEventListener('click', onPlayClick);
   jump2amBtn.addEventListener('click', on2amClick);
   btnPhone.addEventListener('click', onPhoneClick);
   btnBike.addEventListener('click', onBikeClick);
   btnMap.addEventListener('click', onMapClick);
   btnMute.addEventListener('click', onMuteClick);
+  btnRadio.addEventListener('click', onRadioClick);
+  btnBell.addEventListener('click', onBellClick);
+  objectiveClearBtn.addEventListener('click', onObjectiveClearClick);
   offerCtaEl.addEventListener('click', onOfferClick);
 
   // ---------- DavisBus Event Subscriptions ----------
@@ -558,9 +828,14 @@ export function createHud({
     }),
 
     bus.on('player:move', (d) => {
+      if (Number.isFinite(d?.x)) state.playerPos.x = d.x;
+      if (Number.isFinite(d?.z)) state.playerPos.z = d.z;
       if (typeof d?.isBiking === 'boolean' && d.isBiking !== state.isBiking) {
         state.isBiking = d.isBiking;
         renderMode();
+      }
+      if (state.gpsPin && !state.hasWorldObjective) {
+        renderObjective();
       }
     }),
 
@@ -715,26 +990,165 @@ export function createHud({
       achievementQueue.push({ id: d.id, name: d.name });
       showNextAchievement();
     }),
+
+    bus.on('world:objective', (d) => {
+      if (!d || (!d.label && !d.targetName)) {
+        state.objective = null;
+        state.hasWorldObjective = false;
+      } else {
+        state.objective = {
+          label: d.label || '',
+          targetName: d.targetName || '',
+          distance: Number.isFinite(Number(d.distance)) ? Number(d.distance) : null,
+          tone: d.tone || 'info',
+          isPinned: Boolean(d.isPinned || d.pinned || d.customPin),
+        };
+        state.hasWorldObjective = true;
+      }
+      renderObjective();
+    }),
+
+    bus.on('gps:pin', (d) => {
+      if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {
+        state.gpsPin = {
+          id: d.id || 'custom_pin',
+          name: d.name || 'Waypoint',
+          x: Number(d.x),
+          z: Number(d.z),
+        };
+      } else {
+        state.gpsPin = null;
+      }
+      renderObjective();
+    }),
+
+    bus.on('stunt:drift', (d) => {
+      if (!d) return;
+      if (Number.isFinite(Number(d.charge ?? d.driftCharge))) {
+        state.driftCharge = Number(d.charge ?? d.driftCharge);
+      }
+      if (d.tier !== undefined || d.driftTier !== undefined) {
+        state.driftTier = d.tier ?? d.driftTier;
+      }
+      renderSpeedo();
+    }),
+
+    bus.on('stunt:trick', (d) => {
+      if (!d) return;
+      const baseTitle = String(d.title || 'STUNT!').trim();
+      const distPart = Number.isFinite(Number(d.distance)) && Number(d.distance) >= 3
+        ? `${Math.round(Number(d.distance))}m`
+        : '';
+      const airPart = Number.isFinite(Number(d.airTime)) && Number(d.airTime) >= 0.35
+        ? `${Number(d.airTime).toFixed(1)}s air`
+        : '';
+      const ptsPart = Number.isFinite(Number(d.points)) && Number(d.points) > 0
+        ? `+${Math.round(Number(d.points)).toLocaleString()} PTS`
+        : '';
+      const titleWithDist = distPart && !baseTitle.includes(`${Math.round(Number(d.distance))}m`)
+        ? `${baseTitle} • ${distPart}`
+        : baseTitle;
+      const subParts = [d.subtitle, airPart, ptsPart].filter(Boolean);
+      pushStuntCallout({
+        title: titleWithDist,
+        subtitle: subParts.join(' • '),
+        tone: d.tone || 'gold',
+      });
+    }),
+
+    bus.on('toy:pileup', (d) => {
+      const count = Math.max(1, Math.round(Number(d?.count) || 1));
+      pushStuntCallout({
+        title: count > 1 ? `ROUNDABOUT PILEUP x${count}!` : 'ROUNDABOUT PILEUP!',
+        subtitle: d?.subtitle || 'Davis Bike Chaos!',
+        tone: 'orange',
+      });
+    }),
+
+    bus.on('toy:boost', (d) => {
+      const padName = String(d?.padName || 'TURBO BIKE LANE!').trim();
+      pushStuntCallout({
+        title: padName.endsWith('!') ? padName : `${padName}!`,
+        subtitle: d?.subtitle || 'SPEED BOOST!',
+        tone: 'cyan',
+      });
+    }),
+
+    bus.on('toy:token', (d) => {
+      const next = Number(d?.totalCollected ?? d?.total ?? d?.tokensCollected ?? d?.count);
+      state.tokensCollected = Number.isFinite(next)
+        ? Math.max(0, Math.round(next))
+        : state.tokensCollected + 1;
+      renderSpeedo({ popToken: true });
+    }),
+
+    bus.on('radio:state', (d) => {
+      if (!d) return;
+      state.radioPlaying = Boolean(d.enabled ?? d.playing ?? d.active ?? d.isPlaying);
+      state.radioTrack = d.trackName || d.track || d.title || 'KDVS 90.3 FM';
+      renderRadioBtn();
+    }),
   ];
 
   renderWallet();
   renderRank();
   renderMode();
   renderMuteBtn();
+  renderRadioBtn();
+  renderSpeedo();
+  renderObjective();
 
   return {
     setSplashVisible,
-    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, caffeineSeconds?: number }} [mode] */
-    updateMode({ isBiking, hasCargoEbike, boostSeconds, caffeineSeconds } = {}) {
-      if (typeof isBiking === 'boolean') state.isBiking = isBiking;
-      if (typeof hasCargoEbike === 'boolean') state.hasCargoEbike = hasCargoEbike;
+    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
+    updateMode({
+      isBiking,
+      hasCargoEbike,
+      boostSeconds,
+      caffeineSeconds,
+      speed,
+      driftCharge,
+      driftTier,
+      tokensCollected,
+    } = {}) {
+      let modeDirty = false;
+      if (typeof isBiking === 'boolean' && isBiking !== state.isBiking) {
+        state.isBiking = isBiking;
+        modeDirty = true;
+      }
+      if (typeof hasCargoEbike === 'boolean' && hasCargoEbike !== state.hasCargoEbike) {
+        state.hasCargoEbike = hasCargoEbike;
+        modeDirty = true;
+      }
       if (typeof boostSeconds === 'number' && Number.isFinite(boostSeconds)) {
-        state.worldBoostSeconds = Math.max(0, boostSeconds);
+        const nextBoost = Math.max(0, boostSeconds);
+        if (Math.ceil(nextBoost) !== Math.ceil(state.worldBoostSeconds) || (nextBoost === 0) !== (state.worldBoostSeconds === 0)) {
+          modeDirty = true;
+        }
+        state.worldBoostSeconds = nextBoost;
       }
       if (typeof caffeineSeconds === 'number' && Number.isFinite(caffeineSeconds)) {
-        state.worldCaffeineSeconds = Math.max(0, caffeineSeconds);
+        const nextCaf = Math.max(0, caffeineSeconds);
+        if (Math.ceil(nextCaf) !== Math.ceil(state.worldCaffeineSeconds) || (nextCaf === 0) !== (state.worldCaffeineSeconds === 0)) {
+          modeDirty = true;
+        }
+        state.worldCaffeineSeconds = nextCaf;
       }
-      renderMode();
+      if (modeDirty) renderMode();
+
+      if (typeof speed === 'number' && Number.isFinite(speed)) {
+        state.speed = Math.max(0, speed);
+      }
+      if (typeof driftCharge === 'number' && Number.isFinite(driftCharge)) {
+        state.driftCharge = driftCharge;
+      }
+      if (driftTier !== undefined && driftTier !== null) {
+        state.driftTier = driftTier;
+      }
+      if (typeof tokensCollected === 'number' && Number.isFinite(tokensCollected)) {
+        state.tokensCollected = Math.max(state.tokensCollected, Math.round(tokensCollected));
+      }
+      renderSpeedo();
     },
     dispose() {
       offs.forEach((off) => off());
@@ -747,6 +1161,9 @@ export function createHud({
       btnBike.removeEventListener('click', onBikeClick);
       btnMap.removeEventListener('click', onMapClick);
       btnMute.removeEventListener('click', onMuteClick);
+      btnRadio.removeEventListener('click', onRadioClick);
+      btnBell.removeEventListener('click', onBellClick);
+      objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
       hudEl.remove();
       splashEl.remove();

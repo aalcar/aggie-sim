@@ -47,6 +47,25 @@ const TARGETS = Object.values(PARODY_TARGETS).map((t) => ({
   ...latLonToWorld(t.lat, t.lon),
 }));
 
+const MAP_POIS = [
+  ...LANDMARKS.map((l) => ({
+    id: l.id,
+    name: l.name,
+    shortName: l.shortName,
+    x: l.x,
+    z: l.z,
+    kind: 'landmark',
+  })),
+  ...TARGETS.map((t) => ({
+    id: t.id,
+    name: t.displayName,
+    shortName: t.displayName,
+    x: t.x,
+    z: t.z,
+    kind: 'target',
+  })),
+];
+
 function normalizePeers(detail) {
   if (!detail) return [];
   const raw = Array.isArray(detail) ? detail : (detail.peers ?? []);
@@ -76,6 +95,12 @@ export function createMinimap({
   const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0 };
   let cops = [];
   let peers = [];
+  /** @type {{ id: string, name: string, x: number, z: number } | null} */
+  let gpsPin = null;
+  /** @type {typeof MAP_POIS[number] | null} */
+  let hoveredPoi = null;
+  /** @type {{ fw: number, fh: number, cx: number, cz: number, scale: number } | null} */
+  let lastFullTransform = null;
   let fullMapOpen = false;
   let disposed = false;
   let layer;
@@ -140,7 +165,9 @@ export function createMinimap({
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Counters</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f4f1ea"></span>Tercero Cows</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#d97706"></span>CoHo Coffee</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA;border:1px solid #FFBF00"></span>GPS Pin</span>
       </div>
+      <div class="fullmap-caption">Click any landmark to Warp (0★) or right-click to Pin GPS</div>
     </div>
   `;
 
@@ -342,7 +369,99 @@ export function createMinimap({
       if (!isFull && !name.road) continue;
       label(name.name,toCanvas(name.x,name.z),name.road?'#d7f4fa':'#b5c7d7',true);
     }
+
+    // Hover highlight on Full Map for clickable landmarks/targets
+    if (isFull && hoveredPoi) {
+      const hp = toCanvas(hoveredPoi.x, hoveredPoi.z);
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 191, 0, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
     ctx.restore();
+
+    // 6b. Active Pinned GPS Target Pulsing Crosshair (both minimap & full map)
+    if (gpsPin && Number.isFinite(gpsPin.x) && Number.isFinite(gpsPin.z)) {
+      const gp = toCanvas(gpsPin.x, gpsPin.z);
+      const tNow = performance.now() * 0.006;
+      const gpsPulse = 0.5 + 0.5 * Math.sin(tNow);
+      const inView = gp.x >= 4 && gp.x <= w - 4 && gp.y >= 4 && gp.y <= h - 4;
+
+      ctx.save();
+      if (inView || isFull) {
+        const ringR = (isFull ? 11 : 8.5) + gpsPulse * (isFull ? 5.5 : 4);
+        const tickIn = isFull ? 4.5 : 3.5;
+        const tickOut = isFull ? 13 : 9.5;
+
+        // Pulsing outer ring
+        ctx.beginPath();
+        ctx.arc(gp.x, gp.y, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(90, 200, 250, ${(0.85 - gpsPulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = isFull ? 2 : 1.6;
+        ctx.stroke();
+
+        // Crisp Aggie Gold crosshair ticks
+        ctx.beginPath();
+        ctx.moveTo(gp.x, gp.y - tickOut);
+        ctx.lineTo(gp.x, gp.y - tickIn);
+        ctx.moveTo(gp.x, gp.y + tickIn);
+        ctx.lineTo(gp.x, gp.y + tickOut);
+        ctx.moveTo(gp.x - tickOut, gp.y);
+        ctx.lineTo(gp.x - tickIn, gp.y);
+        ctx.moveTo(gp.x + tickIn, gp.y);
+        ctx.lineTo(gp.x + tickOut, gp.y);
+        ctx.strokeStyle = '#FFBF00';
+        ctx.lineWidth = isFull ? 1.8 : 1.5;
+        ctx.stroke();
+
+        // Center bullseye dot
+        ctx.beginPath();
+        ctx.arc(gp.x, gp.y, isFull ? 3.5 : 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = '#5AC8FA';
+        ctx.fill();
+        ctx.strokeStyle = '#09101d';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (isFull && gpsPin.name) {
+          ctx.font = '600 11px Inter, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#8be0ff';
+          ctx.fillText(`📍 ${gpsPin.name}`, gp.x, gp.y - tickOut - 5);
+        }
+      } else {
+        // Off-screen minimap edge beacon pointing toward pinned GPS
+        const pad = 11;
+        const dx = gp.x - w / 2;
+        const dy = gp.y - h / 2;
+        const maxDx = w / 2 - pad;
+        const maxDy = h / 2 - pad;
+        const k = Math.min(
+          maxDx / Math.max(0.001, Math.abs(dx)),
+          maxDy / Math.max(0.001, Math.abs(dy)),
+        );
+        const ex = w / 2 + dx * k;
+        const ey = h / 2 + dy * k;
+
+        ctx.beginPath();
+        ctx.arc(ex, ey, 5.5 + gpsPulse * 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(90, 200, 250, ${(0.85 - gpsPulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFBF00';
+        ctx.fill();
+        ctx.strokeStyle = '#09101d';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // 7. Remote Peers (cyan dots)
     for (const peer of peers) {
@@ -494,13 +613,14 @@ export function createMinimap({
 
       const worldW = Math.max(1, bounds.maxX - bounds.minX);
       const worldH = Math.max(1, bounds.maxZ - bounds.minZ);
-      const overview = Math.max(.02,Math.min((fw-48)/worldW,(fh-48)/worldH));
+      const overview = Math.max(0.02, Math.min((fw - 48) / worldW, (fh - 48) / worldH));
       const fullScale = center ? zoom : overview;
-      viewScale=fullScale;
-      const cx = center?.x ?? (bounds.minX+bounds.maxX)/2;
-      const cz = center?.z ?? (bounds.minZ+bounds.maxZ)/2;
-      const widthText = Math.round(fw/fullScale)+' m across';
-      if(fullDistance && fullDistance.textContent!==widthText) fullDistance.textContent=widthText;
+      viewScale = fullScale;
+      const cx = center?.x ?? (bounds.minX + bounds.maxX) / 2;
+      const cz = center?.z ?? (bounds.minZ + bounds.maxZ) / 2;
+      lastFullTransform = { fw, fh, cx, cz, scale: fullScale };
+      const widthText = Math.round(fw / fullScale) + ' m across';
+      if (fullDistance && fullDistance.textContent !== widthText) fullDistance.textContent = widthText;
       const fullToCanvas = (wx, wz) => ({
         x: fw / 2 + (wx - cx) * fullScale,
         y: fh / 2 + (wz - cz) * fullScale,
@@ -508,6 +628,60 @@ export function createMinimap({
 
       renderMap(fullCtx, fw, fh, fullToCanvas, fullScale, { isFull: true });
       fullCtx.restore();
+    }
+  }
+
+  function canvasPointFromEvent(e) {
+    const rect = fullCanvas.getBoundingClientRect();
+    return {
+      mx: e.clientX - rect.left,
+      my: e.clientY - rect.top,
+    };
+  }
+
+  function findNearestPoi(mx, my, maxPx = 28) {
+    if (!lastFullTransform) return null;
+    const { fw, fh, cx, cz, scale } = lastFullTransform;
+    /** @type {typeof MAP_POIS[number] | null} */
+    let best = null;
+    let bestDist = maxPx;
+    for (const poi of MAP_POIS) {
+      const px = fw / 2 + (poi.x - cx) * scale;
+      const py = fh / 2 + (poi.z - cz) * scale;
+      const d = Math.hypot(px - mx, py - my);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = poi;
+      }
+    }
+    return best;
+  }
+
+  function canvasToWorld(mx, my) {
+    if (!lastFullTransform) return null;
+    const { fw, fh, cx, cz, scale } = lastFullTransform;
+    return {
+      x: Math.round(cx + (mx - fw / 2) / scale),
+      z: Math.round(cz + (my - fh / 2) / scale),
+    };
+  }
+
+  function pinAtEvent(e) {
+    const { mx, my } = canvasPointFromEvent(e);
+    const poi = findNearestPoi(mx, my, 28);
+    if (poi) {
+      gpsPin = { id: poi.id, name: poi.name, x: poi.x, z: poi.z };
+      bus.emit('gps:pin', { id: poi.id, name: poi.name, x: poi.x, z: poi.z });
+      bus.emit('toast', { text: `GPS pinned: ${poi.name}`, tone: 'info' });
+      update();
+      return;
+    }
+    const worldPt = canvasToWorld(mx, my);
+    if (worldPt) {
+      gpsPin = { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z };
+      bus.emit('gps:pin', { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z });
+      bus.emit('toast', { text: 'GPS pinned: Custom Waypoint', tone: 'info' });
+      update();
     }
   }
 
@@ -621,9 +795,51 @@ export function createMinimap({
     }
   };
 
+  const onFullCanvasClick = (e) => {
+    if (!fullMapOpen) return;
+    if (e.shiftKey) {
+      pinAtEvent(e);
+      return;
+    }
+    const { mx, my } = canvasPointFromEvent(e);
+    const poi = findNearestPoi(mx, my, 28);
+    if (!poi) return;
+    bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
+    setFullMapOpen(false);
+  };
+
+  const onFullCanvasContextMenu = (e) => {
+    if (!fullMapOpen) return;
+    e.preventDefault();
+    pinAtEvent(e);
+  };
+
+  const onFullCanvasMove = (e) => {
+    if (!fullMapOpen) return;
+    const { mx, my } = canvasPointFromEvent(e);
+    const nextHover = findNearestPoi(mx, my, 28);
+    if (nextHover !== hoveredPoi) {
+      hoveredPoi = nextHover;
+      fullCanvas.style.cursor = hoveredPoi ? 'pointer' : 'crosshair';
+      update();
+    }
+  };
+
+  const onFullCanvasLeave = () => {
+    if (hoveredPoi) {
+      hoveredPoi = null;
+      fullCanvas.style.cursor = 'crosshair';
+      update();
+    }
+  };
+
   miniWrap.addEventListener('click', onMiniClick);
   fullCloseBtn.addEventListener('click', onCloseClick);
   fullOverlay.addEventListener('click', onOverlayClick);
+  fullCanvas.addEventListener('click', onFullCanvasClick);
+  fullCanvas.addEventListener('contextmenu', onFullCanvasContextMenu);
+  fullCanvas.addEventListener('mousemove', onFullCanvasMove);
+  fullCanvas.addEventListener('mouseleave', onFullCanvasLeave);
   window.addEventListener('keydown', onKeyDown);
 
   const offs = [
@@ -637,6 +853,19 @@ export function createMinimap({
     }),
     bus.on('net:peers', (d) => {
       peers = normalizePeers(d);
+    }),
+    bus.on('gps:pin', (d) => {
+      if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {
+        gpsPin = {
+          id: d.id || 'custom_pin',
+          name: d.name || 'Waypoint',
+          x: Number(d.x),
+          z: Number(d.z),
+        };
+      } else {
+        gpsPin = null;
+      }
+      update();
     }),
   ];
 
@@ -656,6 +885,10 @@ export function createMinimap({
       miniWrap.removeEventListener('click', onMiniClick);
       fullCloseBtn.removeEventListener('click', onCloseClick);
       fullOverlay.removeEventListener('click', onOverlayClick);
+      fullCanvas.removeEventListener('click', onFullCanvasClick);
+      fullCanvas.removeEventListener('contextmenu', onFullCanvasContextMenu);
+      fullCanvas.removeEventListener('mousemove', onFullCanvasMove);
+      fullCanvas.removeEventListener('mouseleave', onFullCanvasLeave);
       window.removeEventListener('keydown', onKeyDown);
       miniWrap.remove();
       fullOverlay.remove();

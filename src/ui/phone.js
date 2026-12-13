@@ -331,6 +331,86 @@ function injectStyles() {
       font-weight: 700;
       color: ${t.accentGoldCss};
       flex-shrink: 0;
+      font-size: 11px;
+    }
+    .ap-lm-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .ap-lm-btn {
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 4px 7px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+    .ap-lm-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+    .ap-lm-btn:active {
+      transform: scale(0.95);
+    }
+    .ap-lm-btn--pin.is-pinned {
+      background: rgba(90, 200, 250, 0.22);
+      border-color: rgba(90, 200, 250, 0.55);
+      color: #8be0ff;
+    }
+    .ap-lm-btn--warp {
+      background: rgba(255, 191, 0, 0.16);
+      border-color: rgba(255, 191, 0, 0.42);
+      color: ${t.accentGoldCss};
+    }
+    .ap-lm-btn--warp:hover {
+      background: rgba(255, 191, 0, 0.28);
+      border-color: rgba(255, 191, 0, 0.7);
+    }
+    .ap-lm-btn--warp.is-hot {
+      background: rgba(255, 69, 58, 0.14);
+      border-color: rgba(255, 69, 58, 0.35);
+      color: #fca5a5;
+      opacity: 0.56;
+    }
+    .ap-btn--radio-on {
+      background: rgba(255, 191, 0, 0.2);
+      border: 1px solid rgba(255, 191, 0, 0.5);
+      color: ${t.accentGoldCss};
+      width: 100%;
+    }
+    .ap-btn--radio-on:hover:not(:disabled) {
+      background: rgba(255, 191, 0, 0.3);
+    }
+    .ap-stats-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .ap-stat-cell {
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .ap-stat-val {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: ${t.accentGoldCss};
     }
     .ap-row-2 {
       display: grid;
@@ -462,6 +542,10 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     player: { x: 0, z: 0, yaw: 0 },
     net: { peers: [], peerCount: 0, roomId: 'aggie-sim-davis-lobby-1', localName: 'Aggie', status: 'solo' },
     muted: Boolean(audio?.isMuted?.() ?? audio?.muted ?? false),
+    heatStars: 0,
+    gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
+    radio: { playing: false, trackName: 'KDVS 90.3 FM' },
+    stuntStats: { tokens: 0, points: 0 },
   };
 
   const root = document.createElement('aside');
@@ -630,18 +714,25 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       }))
       .sort((a, b) => a.dist - b.dist);
 
-    const landmarkRows = sortedLandmarks.map((lm) => `
-      <div class="ap-landmark-row">
-        <div class="ap-lm-left">
-          <span class="ap-lm-arrow">${lm.arrow}</span>
-          <div style="min-width:0;">
-            <div class="ap-lm-name">${escHtml(lm.name)}</div>
-            <div class="ap-lm-tag">${escHtml(lm.tag)}</div>
+    const isHot = state.heatStars > 0;
+    const landmarkRows = sortedLandmarks.map((lm) => {
+      const isPinned = state.gpsPin && state.gpsPin.id === lm.id;
+      return `
+        <div class="ap-landmark-row">
+          <div class="ap-lm-left">
+            <span class="ap-lm-arrow">${lm.arrow}</span>
+            <div style="min-width:0;">
+              <div class="ap-lm-name">${escHtml(lm.name)}</div>
+              <div class="ap-lm-tag">${escHtml(lm.tag)} · <span class="ap-lm-dist">${Math.round(lm.dist)}m</span></div>
+            </div>
+          </div>
+          <div class="ap-lm-right">
+            <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-pin="${escHtml(lm.id)}" title="Pin GPS to ${escHtml(lm.name)}">📍 Pin</button>
+            <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-warp="${escHtml(lm.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Fast-Travel to ${escHtml(lm.name)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
           </div>
         </div>
-        <span class="ap-lm-dist">${Math.round(lm.dist)}m</span>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     const peers = state.net.peers || [];
     const statusLabel = state.net.status === 'connected'
@@ -689,11 +780,26 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       : `<div class="ap-card-sub" style="padding:2px;">Daily jobs will load shortly…</div>`;
 
     bodyEl.innerHTML = `
+      <button type="button" class="ap-btn ap-btn--gold" data-ap-jump2am>🌙 Fast-Forward to 1:55 AM</button>
       <div class="ap-row-2">
-        <button type="button" class="ap-btn ap-btn--gold" data-ap-jump2am>🌙 Fast-Forward to 1:55 AM</button>
         <button type="button" class="ap-btn ap-btn--ghost" data-ap-mute>
           ${state.muted ? '🔇 Audio: Muted' : '🔊 Audio: On'}
         </button>
+        <button type="button" class="ap-btn ${state.radio.playing ? 'ap-btn--radio-on' : 'ap-btn--ghost'}" data-ap-radio title="${escHtml(state.radio.trackName || 'KDVS 90.3 FM')}">
+          ${state.radio.playing ? '📻 KDVS: On' : '📻 KDVS 90.3 FM'}
+        </button>
+      </div>
+
+      <div class="ap-section-label">Session Stunts &amp; Golden Tokens</div>
+      <div class="ap-stats-strip">
+        <div class="ap-stat-cell">
+          <span>🪙 Tokens</span>
+          <span class="ap-stat-val">${state.stuntStats.tokens}</span>
+        </div>
+        <div class="ap-stat-cell">
+          <span>🏆 Stunt Pts</span>
+          <span class="ap-stat-val">${Math.round(state.stuntStats.points).toLocaleString()}</span>
+        </div>
       </div>
 
       <div class="ap-section-label">Notoriety Rank &amp; Loot Bonus</div>
@@ -828,6 +934,40 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       bus.emit('audio:mute', { muted: state.muted });
       if (!state.muted) playClick();
       render();
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-radio]')) {
+      playClick();
+      bus.emit('radio:toggle', {});
+      return;
+    }
+
+    const pinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-pin]'));
+    if (pinBtn) {
+      const lm = LANDMARK_LIST.find((item) => item.id === pinBtn.dataset.apPin);
+      if (lm) {
+        playClick();
+        state.gpsPin = { id: lm.id, name: lm.name, x: lm.x, z: lm.z };
+        bus.emit('gps:pin', { id: lm.id, name: lm.name, x: lm.x, z: lm.z });
+        bus.emit('toast', { text: `GPS pinned: ${lm.name}`, tone: 'info' });
+        renderDavisTab();
+      }
+      return;
+    }
+
+    const warpBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-warp]'));
+    if (warpBtn) {
+      const lm = LANDMARK_LIST.find((item) => item.id === warpBtn.dataset.apWarp);
+      if (lm) {
+        playClick();
+        if (state.heatStars > 0) {
+          bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+          return;
+        }
+        bus.emit('player:teleport', { x: lm.x, z: lm.z, name: lm.name });
+        close();
+      }
     }
   });
 
@@ -921,6 +1061,41 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     bus.on('audio:mute', (d) => {
       if (typeof d?.muted === 'boolean') {
         state.muted = d.muted;
+        if (state.open && state.tab === 'davis') renderDavisTab();
+      }
+    }),
+    bus.on('heat:change', (d) => {
+      const next = Math.max(0, Number(d?.stars) || 0);
+      if (next !== state.heatStars) {
+        state.heatStars = next;
+        if (state.open && state.tab === 'davis') renderDavisTab();
+      }
+    }),
+    bus.on('gps:pin', (d) => {
+      state.gpsPin = d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))
+        ? { id: d.id || 'custom', name: d.name || 'Waypoint', x: Number(d.x), z: Number(d.z) }
+        : null;
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('radio:state', (d) => {
+      if (!d) return;
+      state.radio = {
+        playing: Boolean(d.enabled ?? d.playing ?? d.active ?? d.isPlaying),
+        trackName: d.trackName || d.track || d.title || 'KDVS 90.3 FM',
+      };
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('toy:token', (d) => {
+      const next = Number(d?.totalCollected ?? d?.total ?? d?.tokensCollected ?? d?.count);
+      state.stuntStats.tokens = Number.isFinite(next)
+        ? Math.max(0, Math.round(next))
+        : state.stuntStats.tokens + 1;
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('stunt:trick', (d) => {
+      const pts = Number(d?.points) || 0;
+      if (pts > 0) {
+        state.stuntStats.points += pts;
         if (state.open && state.tab === 'davis') renderDavisTab();
       }
     }),
