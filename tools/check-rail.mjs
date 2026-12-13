@@ -4,7 +4,23 @@ import { createCrime } from '../src/crime/crime.js';
 import { createWallet } from '../src/crime/wallet.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { createWorldInteract } from '../src/player/world_interact.js';
-import { STOPS, railCamera, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
+import { liveries, trainRotation, STOPS, railCamera, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
+
+const fleet=trainRotation();
+assert.equal(liveries.length,3);
+for(let i=0;i<liveries.length;i++){
+  assert.equal(fleet.index,i);
+  assert(fleet.pass(34.5,false)>148);
+  assert.equal(fleet.pass(90,true),0);
+  assert.equal(fleet.index,i,'waiting train changed paint');
+  assert(fleet.pass(.5,false)<-148);
+}
+assert.equal(fleet.index,0);
+for(const next of [1,2,0]){
+  fleet.next();
+  assert.equal(fleet.index,next);
+}
+console.log('Three liveries rotate on passes and return trips, with stable platform paint');
 
 const interaction=createWorldInteract({bus});
 const boards=[];

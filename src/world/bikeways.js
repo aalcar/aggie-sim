@@ -162,3 +162,29 @@ export function circleApproaches(roads,fill,stroke) {
     for(const d of [-.9,-.2,.5]) stroke([across(d),across(d+.43)],.22,0,'white',1);
   }
 }
+
+export function roadCap(road,width,crossing) {
+  // A wider paved turn apron where Second narrows beside the storefronts.
+  return crossing && (road.name==='2nd Street' || road.name==='C Street') ? 5.4 : width/2;
+}
+
+export function subdivide(rawPts) {
+  // Subdivide long segments (~14m max) so ribbons conform cleanly across bridges & slopes
+  const pts = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    const p = Array.isArray(rawPts[i]) ? [Number(rawPts[i][0]), Number(rawPts[i][1])] : [Number(rawPts[i].x), Number(rawPts[i].z)];
+    if (i === 0) {
+      pts.push(p);
+      continue;
+    }
+    const prev = pts[pts.length - 1];
+    const dist = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+    if (dist < .01) continue;
+    const steps = Math.max(1, Math.ceil(dist / 14));
+    for (let s = 1; s <= steps; s++) {
+      const f = s / steps;
+      pts.push([prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f]);
+    }
+  }
+  return pts;
+}

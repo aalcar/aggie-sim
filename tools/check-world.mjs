@@ -1,8 +1,9 @@
+import {siloBlocks,siloTower,truckOffsets} from '../src/world/silo-layout.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { navigation } from '../src/world/navigation.js';
 import { campusChunks, collectBuildingBoxes, RESERVED_ZONES } from '../src/world/campus.js';
-import { wallDistance } from '../src/world/footprint.js';
+import { wallDistance, footprintsOverlap } from '../src/world/footprint.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../contracts/WORLD_CONTRACT.js';
 import { UNITRANS_STOPS, UNITRANS_ROUTES, roundPolylineCorners } from '../src/world/unitrans_routes.js';
@@ -59,7 +60,7 @@ for (let i = 0; i < buildingBoxes.length; i++) {
     // Concave Death Star wings interlock around a courtyard (verified by check-campus.mjs wallDistance).
     if (a.name === 'Social Sciences & Humanities' && b.name === 'Social Sciences & Humanities') continue;
     if (a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ) {
-      buildingOverlaps++;
+      if(footprintsOverlap(a,b)) buildingOverlaps++;
     }
   }
 }
@@ -177,9 +178,17 @@ const allTrees = Object.values(merged.chunks).flatMap((chunk) =>
   (chunk.trees ?? []).map((t) => (Array.isArray(t) ? [Number(t[0]), Number(t[1])] : [Number(t.x), Number(t.z)])),
 );
 
+const nearbyTrees=new Map();
+const treeCell=x=>Math.floor(x/12);
+for(const [x,z] of allTrees) {
+  for(let i=treeCell(x-2);i<=treeCell(x+2);i++) for(let j=treeCell(z-2);j<=treeCell(z+2);j++) {
+    const key=i*10000+j;
+    if(!nearbyTrees.has(key)) nearbyTrees.set(key,[]);
+    nearbyTrees.get(key).push([x,z]);
+  }
+}
 const lmMu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
 const lmShields = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-const lmSilo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
 const lmCows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
 const lmFence = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
 const lmDepot = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
@@ -194,8 +203,9 @@ const landmarkColliders = [
   mkBox('MU_BUILDING', lmMu.x, lmMu.z - 24, 42, 22),
   mkBox('COHO_KIOSK', lmMu.x + 18, lmMu.z - 12.2, 5.2, 2.6),
   mkBox('SHIELDS_LIBRARY', lmShields.x, lmShields.z + 16, 38.2, 18.0),
-  mkBox('SILO_TOWER', lmSilo.x + 18, lmSilo.z - 10, 11.2, 11.2),
-  mkBox('SILO_CRAFT_PAVILION', lmSilo.x + 26.5, lmSilo.z - 8.5, 11.0, 8.5),
+  mkBox('SILO_TOWER',siloTower.x,siloTower.z,siloTower.r*2,siloTower.r*2),
+  ...siloBlocks.map(([name,x,z,w,d])=>mkBox(name,x,z,w,d)),
+  ...truckOffsets.map(z=>mkBox('SILO_FOOD_TRUCK',-257.6,361+z,2.4,5.25)),
   mkBox('TERCERO_DAIRY_BARN', lmCows.x, lmCows.z - 22, 22, 12),
   mkBox('TERCERO_PASTURE', lmCows.x, lmCows.z + 1, 44, 30),
   mkBox('ARBORETUM_CULVERT_W', lmFence.x - 7.5, lmFence.z, 2.2, 9.5),
@@ -225,7 +235,7 @@ for (const stop of UNITRANS_STOPS) {
           shelterCollisions++;
         }
       }
-      for (const [tx, tz] of allTrees) {
+      for (const [tx, tz] of nearbyTrees.get(treeCell(px)*10000+treeCell(pz))??[]) {
         if (Math.hypot(tx - px, tz - pz) < 1.8) shelterCollisions++;
       }
     }
@@ -306,7 +316,7 @@ for (const route of UNITRANS_ROUTES) {
         for (const lm of landmarkColliders) {
           if (px >= lm.minX && px <= lm.maxX && pz >= lm.minZ && pz <= lm.maxZ) unitransBusCollisions++;
         }
-        for (const [tx, tz] of allTrees) {
+        for (const [tx, tz] of nearbyTrees.get(treeCell(px)*10000+treeCell(pz))??[]) {
           if (Math.hypot(tx - px, tz - pz) < 0.8) unitransBusCollisions++;
         }
         for (const stop of UNITRANS_STOPS) {

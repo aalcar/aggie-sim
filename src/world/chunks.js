@@ -1,4 +1,8 @@
-import {circleApproaches,junctions,markStreet,pavement,ribbonEdges} from './bikeways.js';
+import {engineering} from './engineering.js';
+import {latitude} from './latitude.js';
+import {parking} from './parking.js';
+import {booth} from './gates.js';
+import {circleApproaches,junctions,markStreet,pavement,ribbonEdges,roadCap,subdivide} from './bikeways.js';
 /**
  * 250m Davis corridor chunk streamer + merged low-draw-call building, window, tree,
  * streetlamp, silhouette, road, green bike lane, Silo roundabout, and Amtrak rail renderer.
@@ -309,6 +313,26 @@ function appendConeTier(b, cx, baseY, cz, radius, height, sides, color) {
   }
 }
 
+// Rounded broadleaf crown with a closed underside, visible from the bike.
+function crown(buf,x,y,z,r,h,color) {
+  const start=buf.pos.length/3;
+  for(const [level,extent] of [[-.34,.24],[-.19,.88],[.1,1],[.34,.65],[.42,.12]]) {
+    for(let i=0;i<7;i++){
+      const angle=i*2*Math.PI/7,c=Math.cos(angle),s=Math.sin(angle);
+      buf.pos.push(x+c*r*extent,y+level*h,z+s*r*extent);
+      const normal=new THREE.Vector3(c*extent,level*3,s*extent).normalize();
+      buf.norm.push(...normal.toArray());
+      const shade=.88+.44*level;
+      buf.col.push(color.r*shade,color.g*shade,color.b*shade);
+    }
+  }
+  for(let i=0;i<7;i++){
+    const a=start+i,b=start+(i+1)%7;
+    for(let j=0;j<28;j+=7) buf.idx.push(a+j,a+j+7,b+j,b+j,a+j+7,b+j+7);
+    if(i>0 && i<6) buf.idx.push(start,a,b,start+28,b+28,a+28);
+  }
+}
+
 /** Clean a 2D polygon ring: remove consecutive near-duplicate vertices and normalize signed area sign */
 function cleanRing(rawRing, wantPositiveArea) {
   if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
@@ -583,14 +607,41 @@ function shopFront(main,windows,x,z,nx,nz,len,y,story,building,palette,trim) {
 }
 
 /** Extrude one building into main building builder + optional window strip builder + silhouette builder */
+const engineeringPalettes={
+  618:{wall:0xe0daca,trim:0xf5f1e7,roof:0xb7afa0},
+  777:{wall:0xb8b3a7,trim:0xd3cbbd,roof:0x958f85},
+  1063:{wall:0xd2bfab,trim:0xe6d7c4,roof:0xaba69b},
+  1128:{wall:0x849998,trim:0xcacac3,roof:0xb9b6ae},
+};
+
 function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet) {
   const pts = bldg.footprint;
   const n = pts.length;
+  const beam=(x,z,nx,nz,w,h,d,y,out,color)=>
+    facadeBeam(mainBuilder,x,z,nx,nz,w,h,d,y,out,new THREE.Color(color));
+  function face(a,b,c,color) {
+    const vertices=[a,b,c].map(v=>new THREE.Vector3(...v));
+    const normal=new THREE.Triangle(...vertices).getNormal(new THREE.Vector3());
+    const rgb=new THREE.Color(color).toArray();
+    for(let side=0;side<2;side++){
+      for(const point of vertices){
+        mainBuilder.idx.push(mainBuilder.pos.length/3);
+        mainBuilder.pos.push(...point.toArray());
+        mainBuilder.norm.push(...normal.toArray());
+        mainBuilder.col.push(...rgb);
+      }
+      normal.negate();
+      vertices.reverse();
+    }
+  }
+  const custom=parking(bldg,baseY,beam)||latitude(bldg,baseY,beam,face)||booth(bldg,baseY,beam,face);
+  engineering(bldg,baseY,beam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
   const yTop = baseY + h;
 
   const id=bldg.campusId;
+  const chemistry=id===579 || id===580;
   const mondavi=id===1125, museum=id===1321, social=id>=1079 && id<=1082;
   const downtown=!id && bldg.cx>410 && bldg.cx<1000 && bldg.cz>-615 && bldg.cz<-85;
   const shop=storefronts[Math.floor(hashVal(bldg.cz,bldg.cx)*storefronts.length)];
@@ -600,6 +651,8 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     if(bldg.name==='Pence Gallery') pal={...shop,wall:0x9ca4a4};
     if(bldg.name==='Old City Hall') pal=storefronts[1];
   }
+  pal=engineeringPalettes[id]??pal;
+  if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
   if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
@@ -614,7 +667,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
   // The longest full wall supplies an estimated public entrance.
   let front=-1, longest=5;
-  if(id && h>=4) pts.forEach(([x,z],i)=>{
+  if(id && !engineeringPalettes[id] && h>=4) pts.forEach(([x,z],i)=>{
     const [u,v]=pts[(i+1)%n], len=Math.hypot(u-x,v-z);
     if(len>longest){longest=len;front=i;}
   });
@@ -634,20 +687,29 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     const shadedWall = wallCol.clone().multiplyScalar(shade);
 
     // Main wall quad
-    appendWallQuad(mainBuilder, x0, z0, x1, z1, y0, yTop - trimH, nx, nz, shadedWall);
+    if(!custom) appendWallQuad(mainBuilder, x0, z0, x1, z1, y0, yTop - trimH, nx, nz, shadedWall);
     // Crisp roof cornice / trim band
-    appendWallQuad(mainBuilder, x0, z0, x1, z1, yTop - trimH, yTop, nx, nz, trimCol);
+    if(!custom) appendWallQuad(mainBuilder, x0, z0, x1, z1, yTop - trimH, yTop, nx, nz, trimCol);
 
     // Silhouette simplified wall
     if (silBuilder) {
       appendWallQuad(silBuilder, x0, z0, x1, z1, y0, yTop, nx, nz, silCol);
     }
 
+    if(custom) continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
     const story=(h-trimH)/floors;
     if(id && len>=5) {
       const beam=(w,height,d,y,out,col)=>facadeBeam(mainBuilder,mx,mz,nx,nz,w,height,d,baseY+y,out,col);
-      if(social || mondavi || (i===front && floors>1)) {
+      if(chemistry){
+        const bays=Math.max(1,Math.round(len/1.52));
+        for(let j=0;j<=bays;j++){
+          const offset=len*(j/bays-.5),start=j%3?story:0;
+          facadeBeam(mainBuilder,mx-nz*offset,mz+nx*offset,nx,nz,.23,h-start,.86,
+            baseY+(h+start)/2,.36,trimCol);
+        }
+      }
+      if(chemistry || social || mondavi || (i===front && floors>1)) {
         for(let f=1;f<floors;f++) beam(len,.25,social?1.35:.48,f*story,.12,trimCol);
       }
       if(i===front) {
@@ -677,7 +739,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       const wz1 = z0 + dz * t1 + nz * 0.08;
 
       for (let fl = retail ? 1 : 0; fl < floors; fl++) {
-        const glass=mondavi ? nz>.35 || nx>.55 : museum || bldg.style==='glass';
+        const glass=mondavi ? nz>.35 || nx>.55 : chemistry || museum || bldg.style==='glass';
         if(mondavi && !glass) continue;
         const wy0=baseY+(fl+(glass ? .09:.31))*story;
         const wy1=baseY+(fl+(glass ? .94:.79))*story;
@@ -696,7 +758,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   // 2. Triangulate flat roof cap (handles both convex and concave OSM polygons)
   const asContour=ring=>ring.map(([x,z])=>new THREE.Vector2(x,z));
   const outer=asContour(pts), inner=bldg.holes.map(asContour);
-  for(const ring of bldg.holes) ring.forEach(([x,z],i)=>{
+  if(!custom) for(const ring of bldg.holes) ring.forEach(([x,z],i)=>{
     const [u,v]=ring[(i+1)%ring.length], len=Math.hypot(u-x,v-z);
     if(len) appendWallQuad(mainBuilder,x,z,u,v,y0,yTop,(v-z)/len,(x-u)/len,wallCol);
   });
@@ -728,7 +790,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
 
   // A low hipped roof over rectangular sheds and halls from the photo survey.
-  if (bldg.pitched && n===4 && !inner.length) {
+  if (!custom && bldg.pitched && n===4 && !inner.length) {
     const mid=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
     const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
     const [a,b,c,d]=length(pts[0],pts[1])>length(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
@@ -746,7 +808,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
         mainBuilder.col.push(...roofCol.toArray());
       }
     }
-  } else addRoofCap(mainBuilder, roofCol);
+  } else if(!custom) addRoofCap(mainBuilder, roofCol);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -756,23 +818,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight, lateral = 0) {
   if (!Array.isArray(rawPts) || rawPts.length < 2) return;
 
-  // Subdivide long segments (~14m max) so ribbons conform cleanly across bridges & slopes
-  const pts = [];
-  for (let i = 0; i < rawPts.length; i++) {
-    const p = Array.isArray(rawPts[i]) ? [Number(rawPts[i][0]), Number(rawPts[i][1])] : [Number(rawPts[i].x), Number(rawPts[i].z)];
-    if (i === 0) {
-      pts.push(p);
-      continue;
-    }
-    const prev = pts[pts.length - 1];
-    const dist = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-    if (dist < .01) continue;
-    const steps = Math.max(1, Math.ceil(dist / 14));
-    for (let s = 1; s <= steps; s++) {
-      const f = s / steps;
-      pts.push([prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f]);
-    }
-  }
+  const pts=subdivide(rawPts);
   if (pts.length < 2) return;
 
   const baseIdx = b.pos.length / 3;
@@ -893,9 +939,9 @@ export function createChunkManager(scene, terrain, lighting) {
   });
 
   const windowMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(0x283548),
+    color: new THREE.Color(0x436575),
     emissive: new THREE.Color(0xffd28a),
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0,
     roughness: 0.25,
     metalness: 0.35,
   });
@@ -1098,6 +1144,12 @@ export function createChunkManager(scene, terrain, lighting) {
       } else {
         appendRibbonPolyline(asphaltBuilder, pts, width, 0.05, cAsphalt, getGround);
       }
+      // Close the wedges between separate way ends at turns and junctions.
+      if(rawType==='road' || r.traffic?.bus) {
+        for(const [x,z] of [pts[0],pts[pts.length-1]]) {
+          appendRing(asphaltBuilder,x,z,0,roadCap(r,width,junction([x,z])),24,.049,cAsphalt,getGround);
+        }
+      }
       if(isBike || rawType==='road') {
         markStreet({points:pts,width,kind:isBike?'bike':'road',bikes:r.bikes},junction,stroke);
       }
@@ -1223,7 +1275,10 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!b) continue;
       const baseY = getGround(b.cx, b.cz);
       if(b.name==='Pence Gallery') { b.height=8.6; b.levels=2; }
-      appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
+      // The district supplies full models. Keep the survey collision polygons
+      // here, and keep the plain extrusions for the standalone GIS catalog.
+      if(isCampusOnlyMode || ![578,1071,1072].includes(b.campusId))
+        appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
       if (
         isValidCollider(b.aabb) &&
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
@@ -1276,9 +1331,7 @@ export function createChunkManager(scene, terrain, lighting) {
         appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.24, tz, r * 0.72, h * 0.38, 6, cCanopyTmp);
         appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.46, tz, r * 0.48, h * 0.32, 6, cCanopyTmp);
       } else {
-        // Broad Davis Valley oak / Arboretum canopy
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.78, tz, r * 1.05, h * 0.46, 6, cCanopyTmp);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.78 + h * 0.22, tz, r * 0.78, h * 0.4, 6, cCanopyTmp);
+        crown(treeBuilder,tx,baseY+h*.58,tz,Math.min(5.2,r),h,cCanopyTmp);
       }
       totalTrees++;
     }

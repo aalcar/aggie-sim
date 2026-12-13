@@ -9,6 +9,31 @@ export const STOPS = [
 ];
 export const FENCER = {x:SAC.x-13,z:SAC.z+34};
 export const RIDE_SECONDS = 6;
+export const liveries=['Capitol Corridor · California Cars','California Zephyr','Pacific Surfliner'];
+
+// An approaching player holds the current train at the platform. The next
+// pass or return service rotates the paint only after the ride is over.
+export function trainRotation(){
+  let index=0,phase=0;
+  function select(i){
+    index=i%liveries.length;
+    phase=0;
+  }
+  return {
+    get index(){return index;},
+    select,
+    next(){select(index+1);},
+    pass(dt,waiting){
+      if(waiting) return 0;
+      phase+=dt;
+      if(phase>=35){
+        index=(index+Math.floor(phase/35))%liveries.length;
+        phase%=35;
+      }
+      return (phase/35-.5)*310;
+    },
+  };
+}
 
 // Use the same animation for the consist and the passenger camera. Cut between
 // the two station sets at full speed, then decelerate onto the destination track.

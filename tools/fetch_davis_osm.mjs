@@ -64,7 +64,7 @@ function bikeway(t,kind) {
   if(oneWay || circle || left || right) return {left,right,oneWay,circle};
 }
 
-function paths(kind,line,name,bikes) {
+function paths(kind,line,name,bikes,traffic) {
   let part;
   for (let i=1;i<line.length;i++) {
     const [x,z] = line[i-1], [u,v] = line[i];
@@ -82,7 +82,7 @@ function paths(kind,line,name,bikes) {
     const at = t => [+(x+t*(u-x)).toFixed(1),+(z+t*(v-z)).toFixed(1)];
     if (!part || start>0) {
       part = [at(start)];
-      map.paths.push(bikes!==undefined ? [kind,part,name||'',bikes] : name && kind==='road' ? [kind,part,name] : [kind,part]);
+      map.paths.push(traffic ? [kind,part,name||'',bikes??null,traffic] : bikes!==undefined ? [kind,part,name||'',bikes] : name && kind==='road' ? [kind,part,name] : [kind,part]);
     }
     part.push(at(end));
     if (end<1) part = null;
@@ -94,12 +94,17 @@ for (const {tags:t = {},nodes:ids} of ways.values()) {
     ['pitch','park','common','garden'].includes(t.leisure) || t.landuse === 'grass' ? 'grass' :
     t.amenity === 'parking' ? 'parking' : null;
   if (area && ids[0] === ids.at(-1)) map.areas.push([area,points(ids.slice(1))]);
-  if (t.tunnel || t.highway === 'construction') continue;
+  // Retain the Richards underpass centerline in the flat street model.
+  if ((t.tunnel && t.name!=='Richards Boulevard') || t.highway === 'construction') continue;
   const kind = t.railway === 'rail' ? 'rail' : t.waterway === 'stream' ? 'stream' :
     t.highway === 'cycleway' ? 'bike' :
     ['footway','path','steps','pedestrian','platform'].includes(t.highway) ? 'walk' :
     ['service','track'].includes(t.highway) ? 'service' : t.highway ? 'road' : null;
-  if (kind) paths(kind,points(ids),t.name,bikeway(t,kind));
+  const bus=(t.highway==='service' && t.name==='Hutchison Drive') || ['yes','designated'].includes(t.bus) || t.psv==='yes';
+  const direction=t.oneway==='-1'?-1:t.oneway==='yes'||t.junction==='roundabout'?1:0;
+  const traffic=(kind==='bike'?bus:(kind==='road'||kind==='service')&&(bus||direction))
+    ? {bus,direction}:undefined;
+  if (kind) paths(kind,points(ids),t.name,bikeway(t,kind),traffic);
 }
 if (!map.buildings.length || !map.paths.length) throw Error('Missing map features');
 await writeFile(new URL('../data/davis.json',import.meta.url),JSON.stringify(map));

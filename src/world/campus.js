@@ -1,3 +1,4 @@
+import { footprintsOverlap } from './footprint.js';
 import {
   AD_PLACEMENTS,
   CAMPUS_LANDMARKS,
@@ -167,7 +168,7 @@ export function buildingBox(b) {
       x: r.x,
       z: r.z,
       name: b.name || '',
-      src: 'campus',
+      src: 'campus',footprint:b.footprint,holes:b.holes,
     };
   }
   const cx = Number(b.x ?? b.cx ?? 0);
@@ -248,7 +249,7 @@ function createSpatialGrid(cellSize = 64) {
         const arr = cells.get(key(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
-          if (boxesOverlap(box, arr[i], margin)) return true;
+          if (boxesOverlap(box, arr[i], margin) && footprintsOverlap(box,arr[i],margin)) return true;
         }
       }
     }
@@ -342,7 +343,7 @@ export function campusChunks(records, base = null) {
       const b = srcBuildings[j];
       const box = buildingBox(b);
       if (!box) continue;
-      if (box.x <= 400) continue;
+      if (box.x <= 400 && !b.parkingStructure) continue;
       if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
       if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
       if (grid.overlapsAny(box, BUILDING_SEPARATION_MARGIN)) continue;
@@ -357,15 +358,24 @@ export function campusChunks(records, base = null) {
   }
 
   // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero overlaps
+  const priority=new Set([618,777,1063,1128,1379,1268,2878]);
   const orderedRecords = [...records].sort(
     (a, b) =>
       (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
+      Number(priority.has(b.id))-Number(priority.has(a.id)) ||
       (b.name ? 1 : 0) - (a.name ? 1 : 0) ||
       (b.measured ? 1 : 0) - (a.measured ? 1 : 0),
   );
 
   for (let i = 0; i < orderedRecords.length; i++) {
-    const b = orderedRecords[i];
+    let b = orderedRecords[i];
+    // Chemistry shares surveyed walls with Rock Hall and the annex.
+    // Recess just those joints to clear the game's 60 cm separation rule.
+    if(b.id===579) b={...b,footprint:b.footprint.map(([x,z])=>{
+      if(z<=375.02) return [x,z+.85];
+      if(x>=-121.1 && z>=415.6 && z<=428.2) return [x-1.15,z-.85];
+      return [x,z];
+    })};
     const box = buildingBox(b);
     if (!box) continue;
     if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;

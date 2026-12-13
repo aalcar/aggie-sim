@@ -290,7 +290,7 @@ export async function createUnitrans(scene,terrain,bus=DavisBus,lighting=null) {
     pole(s.x,y+1.6,s.z,.1,3.2,.1,0x404651);
     pole(s.x,y+3,s.z,.96,.83,.12,0xe01c30);
     pole(s.x,y+2.3,s.z,.54,.56,.12,0xeae9d8);
-    const board=sign(root,'UNITRANS',1.9,.55,y+3.55);
+    const board=sign(root,s.id==='22028'?'P   •   5TH & G':'UNITRANS',1.9,.55,y+3.55);
     board.position.set(s.x,y+3.55,s.z);
     signs.push(board);
   }

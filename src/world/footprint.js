@@ -24,3 +24,20 @@ export function wallDistance({footprint, holes = []}, x, z) {
   const distance=Math.sqrt(best)*(inside?-1:1);
   return {distance,nx:dx/distance,nz:dz/distance};
 }
+
+// Bounding rectangles are a broad phase only. An L-shaped hall may wrap
+// around another building without either wall actually touching.
+export function footprintsOverlap(a,b,margin=0) {
+  if(!a.footprint || !b.footprint) return true;
+  const ringsA=[a.footprint,...(a.holes||[])],ringsB=[b.footprint,...(b.holes||[])];
+  for(const ring of ringsA) for(const [x,z] of ring) if(wallDistance(b,x,z).distance<=margin) return true;
+  for(const ring of ringsB) for(const [x,z] of ring) if(wallDistance(a,x,z).distance<=margin) return true;
+  const side=([x,z],[u,v],[a,b])=>(u-x)*(b-z)-(v-z)*(a-x);
+  for(const p of ringsA) for(const q of ringsB) {
+    for(let i=0;i<p.length;i++) for(let j=0;j<q.length;j++) {
+      const u=p[i],v=p[(i+1)%p.length],s=q[j],t=q[(j+1)%q.length];
+      if(side(u,v,s)*side(u,v,t)<0 && side(s,t,u)*side(s,t,v)<0) return true;
+    }
+  }
+  return false;
+}
