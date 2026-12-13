@@ -7,7 +7,8 @@ import { wallDistance } from '../world/footprint.js';
  */
 import * as THREE from 'three';
 import { SAC, STOPS, rideFrame } from '../world/rail.js';
-import { DavisBus, CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { storeWorldPoint } from '../world/storefronts.js';
+import { DavisBus, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
 const P = STYLE_GUIDE.palette;
@@ -995,10 +996,10 @@ export function createPlayerController({
     const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
     const fence = at(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
     const dep = at(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
-    const crazy = at(PARODY_TARGETS.CRAZY_DEEDS);
-    const wood = at(PARODY_TARGETS.WOODCHUCKS_PIZZA);
-    const pub = at(PARODY_TARGETS.WUNDERPUB);
-    const mush = at(PARODY_TARGETS.MUSHKAS_CAFE);
+    const crazy = storeWorldPoint('CRAZY_DEEDS', -4.5, 0);
+    const wood = storeWorldPoint('WOODCHUCKS_PIZZA', -4.5, 0);
+    const pub = storeWorldPoint('WUNDERPUB', -4.5, 0);
+    const mush = storeWorldPoint('MUSHKAS_CAFE', -4.5, 0);
     /** @type {Record<string, { name: string, x: number, z: number }>} */
     const map = {
       mu: { name: 'Memorial Union', x: mu.x, z: mu.z },
@@ -1016,12 +1017,12 @@ export function createPlayerController({
       arboretum: { name: 'Arboretum Culvert Fence', x: fence.x, z: fence.z },
       depot: { name: 'Davis Amtrak Depot', x: dep.x, z: dep.z },
       amtrak: { name: 'Davis Amtrak Depot', x: dep.x, z: dep.z },
-      gstreet: { name: 'Crazy Deeds (G St.)', x: crazy.x - 4, z: crazy.z },
-      crazy: { name: 'Crazy Deeds (G St.)', x: crazy.x - 4, z: crazy.z },
-      woodchucks: { name: "Woodchuck's Pizza", x: wood.x - 4, z: wood.z },
-      wunderpub: { name: 'WunderPub', x: pub.x - 4, z: pub.z },
-      mushkas: { name: "Mushka's Cafe", x: mush.x - 4, z: mush.z },
-      taps: { name: 'TAPS Citation Vault', x: 135, z: 236 },
+      gstreet: { name: 'Crazy Deeds (219 G St.)', x: crazy.x, z: crazy.z },
+      crazy: { name: 'Crazy Deeds (219 G St.)', x: crazy.x, z: crazy.z },
+      woodchucks: { name: "Woodchuck's Pizza (238 G St.)", x: wood.x, z: wood.z },
+      wunderpub: { name: 'WunderPub (228 G St.)', x: pub.x, z: pub.z },
+      mushkas: { name: "Mushka's Roasters (610 2nd St.)", x: mush.x, z: mush.z },
+      taps: { name: 'TAPS Citation Vault', x: -763, z: 121 },
       sac: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
       sacramento: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
     };

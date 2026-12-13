@@ -31,7 +31,8 @@ export function navigation(map) {
     const xs=b[2].map(p=>p[0]), zs=b[2].map(p=>p[1]);
     const left=Math.min(...xs)-4, right=Math.max(...xs)+4;
     const top=Math.min(...zs)-4, bottom=Math.max(...zs)+4;
-    if (anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
+    const isOpenPavilion = !b[1] && Math.hypot((left + right) * 0.5 - 470.65, (top + bottom) * 0.5 + 319.4) < 6;
+    if (isOpenPavilion || anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
     for (let x=left;x<right+32;x+=32) for (let z=top;z<bottom+32;z+=32) {
       const key=cell(x,z);
       if (!grid.has(key)) grid.set(key,[]);

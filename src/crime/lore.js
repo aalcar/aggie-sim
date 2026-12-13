@@ -3,7 +3,8 @@
  * Listens to 'player:move' (auto-discovers when entering a plaque's radius) and 'lore:collect'.
  * Persists unlocked plaque IDs in localStorage and awards +$50 AggieBucks per discovery.
  */
-import { DavisBus, CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { DavisBus, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { storeWorldPoint } from '../world/storefronts.js';
 import { sharedWallet } from './wallet.js';
 
 const KEY = 'davisSim.lore.v1';
@@ -15,7 +16,7 @@ const ds = at(CAMPUS_LANDMARKS.DEATH_STAR);
 const silo = at(CAMPUS_LANDMARKS.SILO_CASINO);
 const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
 const fence = at(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
-const crazy = at(PARODY_TARGETS.CRAZY_DEEDS);
+const crazyFront = storeWorldPoint('CRAZY_DEEDS', -4.6, -3.2);
 const depot = at(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
 
 /**
@@ -108,8 +109,8 @@ export const LORE_ENTRIES = Object.freeze([
     id: 'LORE_2AM_HEIST',
     title: 'The 2026 G Street 30-Second Heist',
     location: 'Crazy Deeds Hot Chicken (219 G St.)',
-    x: crazy.x - 14,
-    z: crazy.z + 8,
+    x: crazyFront.x,
+    z: crazyFront.z,
     radius: 5.5,
     reward: 50,
     text: 'In the dead of a foggy 2:00 AM Yolo County night, a masked cyclist allegedly hurled a Quad brick, yanked a sizzling hot-chicken cash register cord in under thirty seconds, and vanished down the Arboretum culvert.',

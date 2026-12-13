@@ -8,6 +8,7 @@ import { shields } from './shields.js';
  */
 import * as THREE from 'three';
 import { shop, plaza } from './downtown.js';
+import { STORE_PLACEMENTS } from './storefronts.js';
 import { buildSacramento } from './sacramento.js';
 import { SAC, STOPS, stationServices } from './rail.js';
 import { station, union, batchArchitecture } from './architecture.js';
@@ -1316,23 +1317,57 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     },
   });
 
+  const walkUpSign = createSignCanvas(256, 72, (ctx, w, h) => {
+    ctx.fillStyle = '#1E150C';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#FFBF00';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#FFBF00';
+    ctx.font = 'bold 24px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('WALK-UP COUNTER', w / 2, h / 2 + 1);
+  }, disposables);
+  nightNeonMaterials.push(walkUpSign.material);
+
   for (const store of Object.values(PARODY_TARGETS)) {
-    const pos = latLonToWorld(store.lat, store.lon);
-    const sy = safeGroundY(terrain, pos.x, pos.z);
+    const place = STORE_PLACEMENTS[/** @type {keyof typeof STORE_PLACEMENTS} */ (store.id)];
+    const sy = safeGroundY(terrain, place.x, place.z);
     const theme = STORE_THEMES[store.id] || STORE_THEMES.CRAZY_DEEDS;
 
     const sGroup = new THREE.Group();
-    sGroup.position.set(pos.x, sy, pos.z);
+    sGroup.position.set(place.x, sy, place.z);
+    sGroup.rotation.y = place.yaw;
     root.add(sGroup);
 
-    sGroup.name=store.displayName;
-    shop(sGroup,store.id,theme,{box:addBox,mats,collide:addCollider,glass:shopGlass});
+    sGroup.name = store.displayName;
+    shop(sGroup, store.id, theme, {
+      box: addBox,
+      mats,
+      collide: (cx, cz, w, d, label, h = 4, rotY = 0) =>
+        (rotY ? addRotatedBoxCollider(cx, cz, w, d, rotY, label, h) : addCollider(cx, cz, w, d, label, h)),
+      glass: shopGlass,
+    });
 
     // Glowing 3D Cash Register on a counter right at (0.6, 0) — NO collider blocking (0, 0)!
     addBox(sGroup, 0.9, 1.05, 1.9, 0.95, 0.525, 0, mats.wood);
     addBox(sGroup, 0.55, 0.36, 0.68, 0.85, 1.23, 0, mats.darkMetal);
     addBox(sGroup, 0.45, 0.12, 0.6, 0.85, 1.12, 0, mats.neonGold, false, false); // glowing cash drawer
     addBox(sGroup, 0.18, 0.26, 0.36, 0.72, 1.5, 0, mats.neonRed, false, false); // price display
+
+    // 3D Walk-Up Order Window Counter flush against the south front bay (local x = -1.55, z = +2.35)
+    addBox(sGroup, 0.55, 0.1, 1.5, -1.58, 1.05, 2.35, mats.woodLight);
+    addBox(sGroup, 0.34, 0.28, 0.1, -1.48, 0.85, 2.35 - 0.62, mats.darkMetal);
+    addBox(sGroup, 0.34, 0.28, 0.1, -1.48, 0.85, 2.35 + 0.62, mats.darkMetal);
+    addBox(sGroup, 0.14, 1.25, 0.1, -1.42, 1.72, 2.35 - 0.72, mats.darkMetal);
+    addBox(sGroup, 0.14, 1.25, 0.1, -1.42, 1.72, 2.35 + 0.72, mats.darkMetal);
+    addBox(sGroup, 0.14, 0.1, 1.54, -1.42, 2.34, 2.35, mats.darkMetal);
+    addCyl(sGroup, 0.08, 0.1, 0.08, -1.62, 1.14, 2.35, mats.goldMetal, 8);
+    const walkUpMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.5, 0.42)), walkUpSign.material);
+    walkUpMesh.position.set(-1.52, 2.58, 2.35);
+    walkUpMesh.rotation.y = -Math.PI / 2;
+    sGroup.add(walkUpMesh);
 
     // Neon Storefront Sign (displayName + parodyAddress) facing -X toward G Street
     const storeSign = createSignCanvas(512, 128, (ctx, w, h) => {
@@ -1426,13 +1461,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }));
     nightNeonMaterials.push(glassJarMat);
 
-    // 1. MU Bookstore Textbook Cart beside (mu.x - 18, mu.z - 8)
-    const cartX = mu.x - 20.6;
-    const cartZ = mu.z - 10.4;
+    // 1. MU Bookstore Textbook Cart tucked on MU south patio behind (mu.x - 13.0, mu.z - 10.6)
+    const cartX = mu.x - 13.0;
+    const cartZ = mu.z - 12.8;
     const cartY = safeGroundY(terrain, cartX, cartZ);
     const cartGroup = new THREE.Group();
     cartGroup.position.set(cartX, cartY, cartZ);
-    cartGroup.rotation.y = 0.45;
     root.add(cartGroup);
 
     // 4 caster wheels + rolling steel cart frame + 2 Aggie Navy shelves
@@ -1484,15 +1518,14 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     calcSignMesh.position.set(0, 2.38, -0.3);
     cartGroup.add(calcSignMesh);
 
-    addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0.45, 'MU_BOOKSTORE_CART', 1.8);
+    addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0, 'MU_BOOKSTORE_CART', 1.8);
 
-    // 2. CoHo Espresso Tip Jar stand beside (mu.x + 14, mu.z + 9)
-    const tipX = mu.x + 16.5;
-    const tipZ = mu.z + 9.0;
+    // 2. CoHo Espresso Tip Jar stand flush alongside CoHo Kiosk behind (mu.x + 14.2, mu.z - 1.4)
+    const tipX = mu.x + 14.2;
+    const tipZ = mu.z - 3.4;
     const tipY = safeGroundY(terrain, tipX, tipZ);
     const tipGroup = new THREE.Group();
     tipGroup.position.set(tipX, tipY, tipZ);
-    tipGroup.rotation.y = -Math.PI / 2; // Face west toward (mu.x + 14, mu.z + 9)
     root.add(tipGroup);
 
     // Outdoor espresso bar counter + slatted wood base
@@ -1536,14 +1569,15 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     tipSignMesh.position.set(0, 0.62, 0.57);
     tipGroup.add(tipSignMesh);
 
-    addCollider(tipX, tipZ, 1.22, 2.32, 'COHO_TIP_STAND', 1.15);
+    addCollider(tipX, tipZ, 2.32, 1.22, 'COHO_TIP_STAND', 1.15);
 
-    // 3. TAPS Citation Lockbox behind (135, 235) — collider strictly behind z - 3.5!
-    const tapsX = 135;
-    const tapsZ = 235 - 4.8; // 230.2 -> south collider face at 231.3 < 231.5 (235 - 3.5)
+    // 3. TAPS Citation Lockbox Booth backed against Transportation Services wall (facing east toward -765.6, 121)
+    const tapsX = -768.2;
+    const tapsZ = 121.0;
     const tapsY = safeGroundY(terrain, tapsX, tapsZ);
     const tapsGroup = new THREE.Group();
     tapsGroup.position.set(tapsX, tapsY, tapsZ);
+    tapsGroup.rotation.y = Math.PI / 2;
     root.add(tapsGroup);
 
     // Concrete curb plinth + Navy/Neon-Yellow enforcement kiosk booth
@@ -1582,7 +1616,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     tapsSignMesh.position.set(0, 3.05, 1.14);
     tapsGroup.add(tapsSignMesh);
 
-    addCollider(tapsX, tapsZ, 4.4, 2.2, 'TAPS_CITATION_VAULT', 3.8);
+    addCollider(tapsX, tapsZ, 2.2, 4.4, 'TAPS_CITATION_VAULT', 3.8);
 
     // 4. Silo Food Truck behind (silo.x + 28, silo.z + 18)
     const truckX = silo.x + 28;
@@ -1664,10 +1698,21 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     CAMPUS_HEIST: 0xf43f5e,
   };
 
+  const RING_OUTER_RADIUS = {
+    REGISTER: 1.05,
+    COUNTERFEIT: 0.90,
+    BATHROOM: 0.85,
+    COFFEE: 1.10,
+    CAMPUS_HEIST: 1.25,
+    BIKE_RACK: 1.45,
+    CHOP: 1.65,
+    FENCE: 2.5,
+  };
+
   for (const spot of SPOTS) {
     const colorHex = SPOT_COLORS[spot.kind] ?? 0xffbf00;
-    const rOuter = Math.min(spot.radius * 0.72, 3.6);
-    const rInner = Math.max(0.4, rOuter - 0.32);
+    const rOuter = RING_OUTER_RADIUS[spot.kind] ?? Math.min(spot.radius * 0.65, 2.0);
+    const rInner = Math.max(0.35, rOuter - 0.22);
     const ringGeo = trackGeo(new THREE.RingGeometry(rInner, rOuter, 28));
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = trackMat(new THREE.MeshBasicMaterial({
@@ -1754,8 +1799,14 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   // LIGHTING STATE TRACKING + ANIMATION UPDATE
   // =========================================================================
+  const FLAG_WAVE_DIST_SQ = 230 * 230;
+  const LANDMARK_ANIM_DIST_SQ = 260 * 260;
+
   let lastWindowEmissive = 0.25;
   let isNightOrRobbery = false;
+  let lastAppliedNeon = -1;
+  let lastAppliedWindow = -1;
+  let initialized = false;
 
   if (bus && typeof bus.on === 'function') {
     unsubs.push(bus.on('time:tick', (d) => {
@@ -1766,10 +1817,21 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
 
   let internalTime = 0;
 
-  function update(dt, clockT, lightingState) {
+  /**
+   * @param {number} dt
+   * @param {number} [clockT]
+   * @param {any} [lightingState]
+   * @param {{ x?: number, z?: number } | null} [playerPos]
+   */
+  function update(dt, clockT, lightingState, playerPos = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     internalTime += safeDt;
-    const t = Number.isFinite(clockT) ? clockT : internalTime;
+    const t = typeof clockT === 'number' && Number.isFinite(clockT) ? clockT : internalTime;
+
+    const hasPlayer = Boolean(playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z));
+    const px = hasPlayer ? /** @type {number} */ (playerPos?.x) : 0;
+    const pz = hasPlayer ? /** @type {number} */ (playerPos?.z) : 0;
+    const updateAll = !hasPlayer || !initialized;
 
     // 1. Update lighting-driven window & neon glow
     if (lightingState && typeof lightingState === 'object') {
@@ -1787,15 +1849,22 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }
 
     const neonBoost = isNightOrRobbery ? 1.55 : 0.78;
-    for (const m of nightNeonMaterials) {
-      m.emissiveIntensity = neonBoost;
+    if (Math.abs(neonBoost - lastAppliedNeon) >= 0.002) {
+      lastAppliedNeon = neonBoost;
+      for (let i = 0; i < nightNeonMaterials.length; i++) {
+        nightNeonMaterials[i].emissiveIntensity = neonBoost;
+      }
     }
-    for (const m of nightWindowMaterials) {
-      m.emissiveIntensity = Math.max(0.15, lastWindowEmissive);
+    const windowBoost = Math.max(0.15, lastWindowEmissive);
+    if (Math.abs(windowBoost - lastAppliedWindow) >= 0.002) {
+      lastAppliedWindow = windowBoost;
+      for (let i = 0; i < nightWindowMaterials.length; i++) {
+        nightWindowMaterials[i].emissiveIntensity = windowBoost;
+      }
     }
 
     // 2. Wave the MU Flagpole flag
-    if (flagGeo && flagBasePositions) {
+    if (flagGeo && flagBasePositions && (!hasPlayer || (px * px + pz * pz) <= FLAG_WAVE_DIST_SQ)) {
       const posAttr = flagGeo.attributes.position;
       const arr = posAttr.array;
       for (let i = 0; i < arr.length; i += 3) {
@@ -1829,20 +1898,35 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }
 
     // 6. Pulse spot marker rings
-    for (const pr of pulseRings) {
+    for (let i = 0; i < pulseRings.length; i++) {
+      const pr = pulseRings[i];
+      if (!updateAll) {
+        const dx = px - pr.mesh.position.x;
+        const dz = pz - pr.mesh.position.z;
+        if (dx * dx + dz * dz > LANDMARK_ANIM_DIST_SQ) continue;
+      }
       const s = 0.94 + Math.sin(t * 3.2 + pr.phase) * 0.08;
       pr.mesh.scale.set(s, 1, s);
       pr.mat.opacity = 0.45 + Math.sin(t * 3.2 + pr.phase) * 0.22;
     }
 
     // 7. Sweep all 3D Security Camera Cones using exact spots.js cameraAngle()
-    for (const cv of cameraVisuals) {
+    const ledVisible = Math.floor(t * 2.5) % 2 === 0;
+    for (let i = 0; i < cameraVisuals.length; i++) {
+      const cv = cameraVisuals[i];
+      if (!updateAll) {
+        const dx = px - cv.cam.x;
+        const dz = pz - cv.cam.z;
+        if (dx * dx + dz * dz > LANDMARK_ANIM_DIST_SQ) continue;
+      }
       const ang = cameraAngle(cv.cam, t);
       // Sector geometry is centered on +X with +Z = +PI/2; Three.js rotation.y = -ang aligns exactly.
       cv.headPivot.rotation.y = -ang;
       cv.sectorPivot.rotation.y = -ang;
-      cv.led.visible = Math.floor(t * 2.5) % 2 === 0;
+      cv.led.visible = ledVisible;
     }
+
+    initialized = true;
   }
 
   function dispose() {

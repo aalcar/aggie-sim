@@ -5,8 +5,10 @@ import {
   WORLD_ORIGIN,
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
+import { wallDistance } from './footprint.js';
+import { storeFootprint } from './storefronts.js';
 
-const BUILDING_SEPARATION_MARGIN = 0.6;
+const POLYGON_OVERLAP_EPS = 0.18;
 const TREE_BUILDING_MARGIN = 1.8;
 const LAMP_BUILDING_MARGIN = 1.2;
 
@@ -27,7 +29,7 @@ export const RESERVED_ZONES = Object.freeze([
   Object.freeze({
     id: 'MU_SPAWN',
     kind: 'landmark',
-    minX: muPos.x - 36,
+    minX: muPos.x - 30,
     maxX: muPos.x + 32,
     minZ: muPos.z - 42,
     maxZ: muPos.z + 24,
@@ -75,21 +77,32 @@ export const RESERVED_ZONES = Object.freeze([
   Object.freeze({
     id: 'TAPS_CITATION_VAULT',
     kind: 'landmark',
-    minX: 118,
-    maxX: 152,
-    minZ: 218,
-    maxZ: 252,
+    minX: -769.6,
+    maxX: -760,
+    minZ: 115,
+    maxZ: 127,
   }),
-  // All 4 Downtown Davis parody storefronts
+  // All 4 Downtown Davis parody storefronts aligned to their map parcels
   ...Object.values(PARODY_TARGETS).map((target) => {
-    const p = latLonToWorld(target.lat, target.lon);
+    if (target.id === 'MUSHKAS_CAFE') {
+      // Covers Mushka's OSM footprint & south patio while keeping Varsity Theatre (minX=784.50) untouched
+      return Object.freeze({
+        id: 'STORE_MUSHKAS_CAFE',
+        kind: 'store',
+        minX: 775.2,
+        maxX: 784.3,
+        minZ: -151.5,
+        maxZ: -140.0,
+      });
+    }
+    const fp = storeFootprint(target.id);
     return Object.freeze({
       id: `STORE_${target.id}`,
       kind: 'store',
-      minX: p.x - 16,
-      maxX: p.x + 16,
-      minZ: p.z - 12,
-      maxZ: p.z + 12,
+      minX: fp.minX - 1.5,
+      maxX: fp.maxX + 1.5,
+      minZ: fp.minZ - 1.5,
+      maxZ: fp.maxZ + 1.5,
     });
   }),
   // All 3 In-World Billboards (radius 10m)
@@ -224,19 +237,98 @@ function pointInBox(px, pz, b, margin = 0) {
   );
 }
 
+function segCrossStrict(ax, az, bx, bz, cx, cz, dx, dz) {
+  const d1x = bx - ax;
+  const d1z = bz - az;
+  const d2x = dx - cx;
+  const d2z = dz - cz;
+  const cross = d1x * d2z - d1z * d2x;
+  if (Math.abs(cross) < 1e-8) return false;
+  const t = ((cx - ax) * d2z - (cz - az) * d2x) / cross;
+  const u = ((cx - ax) * d1z - (cz - az) * d1x) / cross;
+  return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
+}
+
+/**
+ * Exact 2D interior polygon overlap test (allows shared party walls within `eps` m).
+ * @param {any} a
+ * @param {any} b
+ * @param {number} [eps]
+ */
+export function polysInteriorOverlap(a, b, eps = POLYGON_OVERLAP_EPS) {
+  const fa = a.footprint;
+  const fb = b.footprint;
+  if (!Array.isArray(fa) || !Array.isArray(fb) || fa.length < 3 || fb.length < 3) {
+    return boxesOverlap(a, b, eps);
+  }
+  for (let i = 0; i < fa.length; i++) {
+    const p = fa[i];
+    const q = fa[(i + 1) % fa.length];
+    if (wallDistance(b, p[0], p[1]).distance < -eps) return true;
+    if (wallDistance(b, (p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5).distance < -eps) return true;
+  }
+  for (let i = 0; i < fb.length; i++) {
+    const p = fb[i];
+    const q = fb[(i + 1) % fb.length];
+    if (wallDistance(a, p[0], p[1]).distance < -eps) return true;
+    if (wallDistance(a, (p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5).distance < -eps) return true;
+  }
+  const axCenter = Number.isFinite(a.x) ? a.x : bounds(a).x;
+  const azCenter = Number.isFinite(a.z) ? a.z : bounds(a).z;
+  const bxCenter = Number.isFinite(b.x) ? b.x : bounds(b).x;
+  const bzCenter = Number.isFinite(b.z) ? b.z : bounds(b).z;
+  if (wallDistance(b, axCenter, azCenter).distance < -eps) return true;
+  if (wallDistance(a, bxCenter, bzCenter).distance < -eps) return true;
+  for (let i = 0; i < fa.length; i++) {
+    const [ax, az] = fa[i];
+    const [bx, bz] = fa[(i + 1) % fa.length];
+    for (let j = 0; j < fb.length; j++) {
+      const [cx, cz] = fb[j];
+      const [dx, dz] = fb[(j + 1) % fb.length];
+      if (segCrossStrict(ax, az, bx, bz, cx, cz, dx, dz)) return true;
+    }
+  }
+  return false;
+}
+
+function toPolyRecord(b, box) {
+  if (Array.isArray(b.footprint) && b.footprint.length >= 3) {
+    return {
+      ...box,
+      footprint: b.footprint,
+      holes: Array.isArray(b.holes) ? b.holes : [],
+    };
+  }
+  const hw = Math.max(1, Number(b.w ?? b.width ?? 14) * 0.5);
+  const hd = Math.max(1, Number(b.d ?? b.depth ?? b.l ?? 14) * 0.5);
+  const rot = Number(b.rot ?? b.yaw ?? b.angle ?? 0);
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  return {
+    ...box,
+    footprint: [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ].map(([lx, lz]) => [box.x + lx * c - lz * s, box.z + lx * s + lz * c]),
+    holes: [],
+  };
+}
+
 function createSpatialGrid(cellSize = 64) {
-  /** @type {Map<string, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>>} */
+  /** @type {Map<string, Array<any>>} */
   const cells = new Map();
 
   function key(gx, gz) {
     return `${gx},${gz}`;
   }
 
-  function insert(box) {
-    const x0 = Math.floor(box.minX / cellSize);
-    const x1 = Math.floor(box.maxX / cellSize);
-    const z0 = Math.floor(box.minZ / cellSize);
-    const z1 = Math.floor(box.maxZ / cellSize);
+  function insert(rec) {
+    const x0 = Math.floor(rec.minX / cellSize);
+    const x1 = Math.floor(rec.maxX / cellSize);
+    const z0 = Math.floor(rec.minZ / cellSize);
+    const z1 = Math.floor(rec.maxZ / cellSize);
     for (let gx = x0; gx <= x1; gx++) {
       for (let gz = z0; gz <= z1; gz++) {
         const k = key(gx, gz);
@@ -245,22 +337,27 @@ function createSpatialGrid(cellSize = 64) {
           arr = [];
           cells.set(k, arr);
         }
-        arr.push(box);
+        arr.push(rec);
       }
     }
   }
 
-  function overlapsAny(box, margin = 0) {
-    const x0 = Math.floor((box.minX - margin) / cellSize);
-    const x1 = Math.floor((box.maxX + margin) / cellSize);
-    const z0 = Math.floor((box.minZ - margin) / cellSize);
-    const z1 = Math.floor((box.maxZ + margin) / cellSize);
+  function overlapsAny(rec, eps = POLYGON_OVERLAP_EPS) {
+    const x0 = Math.floor((rec.minX - 2) / cellSize);
+    const x1 = Math.floor((rec.maxX + 2) / cellSize);
+    const z0 = Math.floor((rec.minZ - 2) / cellSize);
+    const z1 = Math.floor((rec.maxZ + 2) / cellSize);
+    const seen = new Set();
     for (let gx = x0; gx <= x1; gx++) {
       for (let gz = z0; gz <= z1; gz++) {
         const arr = cells.get(key(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
-          if (boxesOverlap(box, arr[i], margin)) return true;
+          const other = arr[i];
+          if (seen.has(other)) continue;
+          seen.add(other);
+          if (!boxesOverlap(rec, other, 0)) continue;
+          if (polysInteriorOverlap(rec, other, eps)) return true;
         }
       }
     }
@@ -277,7 +374,13 @@ function createSpatialGrid(cellSize = 64) {
         const arr = cells.get(key(gx, gz));
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
-          if (pointInBox(px, pz, arr[i], margin)) return true;
+          const rec = arr[i];
+          if (!pointInBox(px, pz, rec, margin)) continue;
+          if (Array.isArray(rec.footprint) && rec.footprint.length >= 3) {
+            if (wallDistance(rec, px, pz).distance <= margin) return true;
+          } else {
+            return true;
+          }
         }
       }
     }
@@ -344,7 +447,9 @@ export function campusChunks(records, base = null) {
     ? base.chunks.map((ch) => [`${ch.cx},${ch.cz}`, ch])
     : Object.entries(base.chunks ?? {});
 
-  // 1. Retain non-overlapping Downtown (x > 400) buildings filtered against RESERVED_ZONES
+  const KEEP_CAMPUS_EDGE_NAMED = new Set(['Quad Parking Structure', 'Gateway Parking Structure']);
+
+  // 1. Retain non-overlapping Downtown (x > 400) & named campus-edge parking structures filtered against RESERVED_ZONES
   for (let i = 0; i < sourceEntries.length; i++) {
     const [key, srcChunk] = sourceEntries[i];
     const keptBuildings = [];
@@ -354,11 +459,13 @@ export function campusChunks(records, base = null) {
       const b = srcBuildings[j];
       const box = buildingBox(b);
       if (!box) continue;
-      if (box.x <= 400) continue;
+      if (box.x <= 400 && !KEEP_CAMPUS_EDGE_NAMED.has(b.name)) continue;
+      if (!b.name && Math.hypot(box.x - 470.65, box.z + 319.4) < 6) continue;
       if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
       if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
-      if (grid.overlapsAny(box, BUILDING_SEPARATION_MARGIN)) continue;
-      grid.insert(box);
+      const polyRec = toPolyRecord(b, box);
+      if (grid.overlapsAny(polyRec, POLYGON_OVERLAP_EPS)) continue;
+      grid.insert(polyRec);
       keptBuildings.push(b);
     }
 
@@ -368,7 +475,7 @@ export function campusChunks(records, base = null) {
     };
   }
 
-  // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero overlaps
+  // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero polygon overlaps
   const orderedRecords = [...records].sort(
     (a, b) =>
       (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
@@ -382,10 +489,11 @@ export function campusChunks(records, base = null) {
     if (!box) continue;
     if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
     if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
+    const polyRec = toPolyRecord(b, box);
     const isDeathStarWing = b.name === 'Social Sciences & Humanities';
-    if (!isDeathStarWing && grid.overlapsAny(box, BUILDING_SEPARATION_MARGIN)) continue;
+    if (!isDeathStarWing && grid.overlapsAny(polyRec, POLYGON_OVERLAP_EPS)) continue;
 
-    grid.insert(box);
+    grid.insert(polyRec);
     const cx = Math.floor(box.x / size);
     const cz = Math.floor(box.z / size);
     const key = `${cx},${cz}`;

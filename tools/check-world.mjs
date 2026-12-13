@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { navigation } from '../src/world/navigation.js';
-import { campusChunks, collectBuildingBoxes, RESERVED_ZONES } from '../src/world/campus.js';
+import { campusChunks, collectBuildingBoxes, polysInteriorOverlap, RESERVED_ZONES } from '../src/world/campus.js';
 import { wallDistance } from '../src/world/footprint.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../contracts/WORLD_CONTRACT.js';
+import { storeFootprint } from '../src/world/storefronts.js';
 import { UNITRANS_STOPS, UNITRANS_ROUTES, roundPolylineCorners } from '../src/world/unitrans_routes.js';
 
 const raw=JSON.parse(await readFile(new URL('../data/davis.json',import.meta.url),'utf8'));
@@ -51,15 +52,56 @@ const baseChunks = JSON.parse(await readFile(new URL('../data/davis_chunks.json'
 const merged = campusChunks(campusData, baseChunks);
 const buildingBoxes = collectBuildingBoxes(merged);
 
+const bldgPolys = Object.values(merged.chunks)
+  .flatMap((chunk) => chunk.buildings ?? [])
+  .map((b) => {
+    if (b.footprint) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const [px, pz] of b.footprint) {
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      }
+      return { name: b.name || 'poly', footprint: b.footprint, holes: b.holes ?? [], minX, maxX, minZ, maxZ, x: (minX + maxX) * 0.5, z: (minZ + maxZ) * 0.5 };
+    }
+    const hw = (b.w || 10) / 2;
+    const hd = (b.d || 10) / 2;
+    const rot = b.rot || 0;
+    const cr = Math.cos(rot);
+    const sr = Math.sin(rot);
+    /** @type {Array<[number, number]>} */
+    const corners = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ].map(([lx, lz]) => [b.x + lx * cr - lz * sr, b.z + lx * sr + lz * cr]);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [px, pz] of corners) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    return { name: b.name || 'box', footprint: corners, holes: [], minX, maxX, minZ, maxZ, x: (minX + maxX) * 0.5, z: (minZ + maxZ) * 0.5 };
+  });
+
 let buildingOverlaps = 0;
-for (let i = 0; i < buildingBoxes.length; i++) {
-  const a = buildingBoxes[i];
-  for (let j = i + 1; j < buildingBoxes.length; j++) {
-    const b = buildingBoxes[j];
+for (let i = 0; i < bldgPolys.length; i++) {
+  const a = bldgPolys[i];
+  for (let j = i + 1; j < bldgPolys.length; j++) {
+    const b = bldgPolys[j];
     // Concave Death Star wings interlock around a courtyard (verified by check-campus.mjs wallDistance).
     if (a.name === 'Social Sciences & Humanities' && b.name === 'Social Sciences & Humanities') continue;
     if (a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ) {
-      buildingOverlaps++;
+      if (polysInteriorOverlap(a, b, 0.22)) buildingOverlaps++;
     }
   }
 }
@@ -86,8 +128,8 @@ for (const chunk of Object.values(merged.chunks)) {
     totalTrees++;
     const tx = Array.isArray(t) ? Number(t[0]) : Number(t.x);
     const tz = Array.isArray(t) ? Number(t[1]) : Number(t.z);
-    const hitBldg = buildingBoxes.some(
-      (b) => tx >= b.minX - 1.8 && tx <= b.maxX + 1.8 && tz >= b.minZ - 1.8 && tz <= b.maxZ + 1.8,
+    const hitBldg = bldgPolys.some(
+      (b) => tx >= b.minX - 1.8 && tx <= b.maxX + 1.8 && tz >= b.minZ - 1.8 && tz <= b.maxZ + 1.8 && wallDistance(b, tx, tz).distance <= 1.8,
     );
     const hitZone = RESERVED_ZONES.some(
       (rz) => tx >= rz.minX && tx <= rz.maxX && tz >= rz.minZ && tz <= rz.maxZ,
@@ -112,8 +154,8 @@ for (const chunk of Object.values(merged.chunks)) {
     totalLamps++;
     const lx = Array.isArray(l) ? Number(l[0]) : Number(l.x);
     const lz = Array.isArray(l) ? Number(l[1]) : Number(l.z);
-    const hitBldg = buildingBoxes.some(
-      (b) => lx >= b.minX - 1.2 && lx <= b.maxX + 1.2 && lz >= b.minZ - 1.2 && lz <= b.maxZ + 1.2,
+    const hitBldg = bldgPolys.some(
+      (b) => lx >= b.minX - 1.2 && lx <= b.maxX + 1.2 && lz >= b.minZ - 1.2 && lz <= b.maxZ + 1.2 && wallDistance(b, lx, lz).distance <= 1.2,
     );
     const hitZone = RESERVED_ZONES.some(
       (rz) => lx >= rz.minX && lx <= rz.maxX && lz >= rz.minZ && lz <= rz.maxZ,
@@ -132,46 +174,6 @@ console.log(
 );
 
 // Audit Unitrans 10.8m x 2.84m double-decker OBBs + 6 shelters for ZERO building/landmark/tree/shelter collisions.
-const bldgPolys = Object.values(merged.chunks)
-  .flatMap((chunk) => chunk.buildings ?? [])
-  .map((b) => {
-    if (b.footprint) {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (const [px, pz] of b.footprint) {
-        if (px < minX) minX = px;
-        if (px > maxX) maxX = px;
-        if (pz < minZ) minZ = pz;
-        if (pz > maxZ) maxZ = pz;
-      }
-      return { name: b.name || 'poly', footprint: b.footprint, holes: b.holes ?? [], minX, maxX, minZ, maxZ };
-    }
-    const hw = (b.w || 10) / 2;
-    const hd = (b.d || 10) / 2;
-    const rot = b.rot || 0;
-    const cr = Math.cos(rot);
-    const sr = Math.sin(rot);
-    /** @type {Array<[number, number]>} */
-    const corners = [
-      [-hw, -hd],
-      [hw, -hd],
-      [hw, hd],
-      [-hw, hd],
-    ].map(([lx, lz]) => [b.x + lx * cr - lz * sr, b.z + lx * sr + lz * cr]);
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const [px, pz] of corners) {
-      if (px < minX) minX = px;
-      if (px > maxX) maxX = px;
-      if (pz < minZ) minZ = pz;
-      if (pz > maxZ) maxZ = pz;
-    }
-    return { name: b.name || 'box', footprint: corners, holes: [], minX, maxX, minZ, maxZ };
-  });
 
 const allTrees = Object.values(merged.chunks).flatMap((chunk) =>
   (chunk.trees ?? []).map((t) => (Array.isArray(t) ? [Number(t[0]), Number(t[1])] : [Number(t.x), Number(t.z)])),
@@ -201,10 +203,16 @@ const landmarkColliders = [
   mkBox('ARBORETUM_CULVERT_W', lmFence.x - 7.5, lmFence.z, 2.2, 9.5),
   mkBox('ARBORETUM_CULVERT_E', lmFence.x + 7.5, lmFence.z, 2.2, 9.5),
   mkBox('AMTRAK_DEPOT_STATION', lmDepot.x, lmDepot.z - 16, 25, 9),
-  mkBox('TAPS_CITATION_VAULT', 135, 235, 4.4, 2.2),
+  mkBox('TAPS_CITATION_VAULT', -768.2, 121.0, 2.2, 4.4),
   ...Object.values(PARODY_TARGETS).map((target) => {
-    const p = latLonToWorld(target.lat, target.lon);
-    return mkBox(`STORE_${target.id}`, p.x + 4.2, p.z, 6.0, 9.0);
+    const fp = storeFootprint(target.id);
+    return {
+      name: `STORE_${target.id}`,
+      minX: fp.minX,
+      maxX: fp.maxX,
+      minZ: fp.minZ,
+      maxZ: fp.maxZ,
+    };
   }),
 ];
 
