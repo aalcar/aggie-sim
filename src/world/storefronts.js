@@ -1,4 +1,4 @@
-import { PARODY_TARGETS, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { PARODY_TARGETS } from '../../contracts/WORLD_CONTRACT.js';
 
 // Register-relative dimensions are shared by map generation, bus clearance
 // checks and gameplay. The roastery has a tighter setback on Second Street.
@@ -111,13 +111,41 @@ const rooms = Object.values(PARODY_TARGETS).map((store) => {
     halfX: 3.85,
     halfZ: frontage[/** @type {keyof typeof frontage} */ (store.id)] / 2,
     ceiling: 2.85,
+    ceilingOnly: false,
   };
 });
-const library = CAMPUS_LANDMARKS.SHIELDS_LIBRARY;
-const libPos = latLonToWorld(library.lat, library.lon);
-rooms.push({ x: libPos.x, z: libPos.z + 16, yaw: 0, halfX: 19, halfZ: 7.5, ceiling: 5.3 });
+function campusHall(ox, oz, yaw, lx, lz, halfX, halfZ, ceiling) {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return {
+    x: ox + c * lx + s * lz,
+    z: oz - s * lx + c * lz,
+    yaw,
+    halfX,
+    halfZ,
+    ceiling,
+    ceilingOnly: true,
+  };
+}
 
-// Keep the chase camera inside the room (including rotated downtown storefronts) and below awnings at the threshold.
+// Memorial Union (origin -8, -56, yaw 0.2189): East Tower/Terminal lobby, Concourse, CoHo & Campus Store.
+rooms.push(
+  campusHall(-8.0, -56.0, 0.2189, 32.5, -27.0, 16.5, 21.0, 4.55),
+  campusHall(-8.0, -56.0, 0.2189, 41.0, -54.0, 8.0, 6.0, 4.55),
+  campusHall(-8.0, -56.0, 0.2189, 0.5, 6.0, 15.5, 12.0, 4.55),
+  campusHall(-8.0, -56.0, 0.2189, -37.6, 33.0, 24.4, 23.0, 4.85),
+  campusHall(-8.0, -56.0, 0.2189, 26.4, 30.5, 15.6, 12.5, 4.65),
+);
+
+// Shields Library (origin 35, 240, yaw 0.2189): N, W, E, S wings (center 60x28m Reading Courtyard stays open-air).
+rooms.push(
+  campusHall(35.0, 240.0, 0.2189, -1.5, -28.0, 59.5, 14.0, 4.9),
+  campusHall(35.0, 240.0, 0.2189, -47.0, -1.0, 14.5, 41.0, 4.9),
+  campusHall(35.0, 240.0, 0.2189, 42.5, -1.0, 15.5, 41.0, 4.9),
+  campusHall(35.0, 240.0, 0.2189, -3.0, 27.0, 30.0, 13.0, 4.9),
+);
+
+// Keep the chase camera inside the room (including rotated downtown storefronts) and below ceilings/awnings.
 export function indoorCamera(x, z, eye) {
   for (const room of rooms) {
     const rx = x - room.x;
@@ -127,6 +155,13 @@ export function indoorCamera(x, z, eye) {
     const dx = c * rx - s * rz;
     const dz = s * rx + c * rz;
     if (Math.abs(dx) > room.halfX || Math.abs(dz) > room.halfZ) continue;
+    if (room.ceilingOnly) {
+      if (eye.y > room.ceiling) {
+        const f = Math.max(0.32, Math.min(1, (room.ceiling - 1.75) / Math.max(0.01, eye.y - 1.75)));
+        eye.set(x + (eye.x - x) * f, Math.min(room.ceiling, 1.75 + (eye.y - 1.75) * f), z + (eye.z - z) * f);
+      }
+      break;
+    }
     const evx = eye.x - x;
     const evz = eye.z - z;
     const vx = c * evx - s * evz;

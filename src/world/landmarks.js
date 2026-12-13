@@ -443,19 +443,17 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
-  // 2. SHIELDS_LIBRARY + 3 Steel Bike Racks with Parked Bikes
+  // 2. CAMPUS BIKE RACKS — Steel U-Racks with Parked Bikes at All BIKE_RACK Spots
   // =========================================================================
   {
-    const sh = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
-
-    // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
+    const bikeRacks = SPOTS.filter((s) => s.kind === 'BIKE_RACK');
     const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
     const bikeMats = bikeColors.map((c) => trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })));
     const wheelGeo = trackGeo(new THREE.TorusGeometry(0.34, 0.06, 6, 12));
 
-    [-12, 0, 12].forEach((dx, rackIdx) => {
-      const rx = sh.x + dx;
-      const rz = sh.z - 12;
+    bikeRacks.forEach((spot, rackIdx) => {
+      const rx = spot.x;
+      const rz = spot.z - 1.35;
       const ry = safeGroundY(terrain, rx, rz);
       const rack = new THREE.Group();
       rack.position.set(rx, ry, rz);
@@ -496,6 +494,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         addBox(bike, 0.18, 0.08, 0.28, 0, 0.92, 0.25, mats.darkMetal, false, false);
         rack.add(bike);
       }
+
+      // Tight waist-high steel rack collider positioned 0.85m+ clear of (spot.x, spot.z)
+      addCollider(rx, rz, 5.2, 1.0, spot.id, 0.95);
     });
   }
 
