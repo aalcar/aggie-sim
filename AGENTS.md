@@ -63,6 +63,7 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `ads:showing` | ads | `{ showing }` — pause game audio while true (Google H5 policy) |
 | `ads:offer` | casino | `{ placementId, cabinetId }` — player is broke: show the "+5 Free Spins" ad button |
 | `buff:nitro` | ads/crime | `{ active, secondsLeft }` |
+| `cows:update` | world (ambient) | `{ cows: [{ id, x, z, tipped }] }` at 5 Hz — crime tips these live cows; minimap draws them |
 | `cow:guardian` | crime | `{ x, z }` — every 20th tipped cow; world spawns the giant Herd Enforcer near the player |
 | `player:knockback` | world | `{ dirX, dirZ, force, message? }` — controller ragdolls the player and launches them |
 
