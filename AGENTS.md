@@ -80,6 +80,9 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `perf:qualityState` | world (engine) | `{ tier: 'low'\|'medium'\|'high', label }` — confirms active graphics preset |
 | `pursuit:spotlight` | world (entities) | `{ source: 'CHOPPER'\|'PD_CRUISER', x, z }` — player illuminated by 4★–5★ searchlight outside hide zones |
 | `pursuit:roadblockClear` | world (entities) | `{ id, x, z }` — player bunny-hopped cleanly over a 4★–5★ TAPS bike roadblock |
+| `stunt:remoteHighScore` | net | `{ peerId, by, totalPoints, multiplier, bestTrick, isLobbyRecord, lobbyBestScore }` — lobby trick combo callout |
+| `egghead:coopSync` | world (entities) | `{ kind, x, z, hp, maxHp, dmg?, reason?, dizzy? }` — net relays 2:00 AM Egghead raid to peers |
+| `egghead:remoteSync` | net | `{ peerId, by, kind, x, z, hp, maxHp, dmg, reason, dizzy }` — remote Egghead summon/damage/defeat |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

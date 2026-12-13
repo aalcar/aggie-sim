@@ -28,6 +28,41 @@ function lerpAngle(current, target, alpha) {
   return current + diff * alpha;
 }
 
+/** @param {any} entry */
+function applyPeerCustomization(entry) {
+  const v = entry.visual;
+  const frame = entry.frame || 'rusty';
+  const defaultHex =
+    frame === 'cargo'
+      ? P.aggieNavy
+      : frame === 'cruiser'
+        ? P.aggieGold
+        : frame === 'bmx'
+          ? 0xd93829
+          : frame === 'fixie'
+            ? 0x1e2430
+            : 0x9b4b2b;
+  const bikeColor = Number.isFinite(entry.bHex) ? entry.bHex : defaultHex;
+  v.frameMat.color.setHex(entry.cow ? 0xf7f5ef : bikeColor);
+  v.frameMat.metalness = frame === 'cruiser' ? 0.65 : 0.45;
+  if (Number.isFinite(entry.hHex)) {
+    v.shirtMat.color.setHex(entry.hHex);
+  }
+  v.bmxPegsGroup.visible = frame === 'bmx';
+  v.cargoGroup.visible = frame === 'cargo';
+  v.cruiserGroup.visible = frame === 'cruiser';
+  v.fixieBarGroup.visible = frame === 'fixie';
+  v.cruiserBarGroup.visible = frame === 'cruiser';
+  v.stdBarMesh.visible = frame !== 'fixie' && frame !== 'cruiser';
+  v.cowSpotsGroup.visible = Boolean(entry.cow);
+
+  const acc = entry.acc || 'none';
+  v.crateGroup.visible = acc === 'crate';
+  v.underglowMesh.visible = acc === 'underglow';
+  v.cowbellGroup.visible = acc === 'cowbell';
+  v.crownGroup.visible = acc === 'crown';
+}
+
 function hashString(str) {
   let h = 2166136261;
   const s = String(str || 'peer');
@@ -509,12 +544,29 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   // 2. REMOTE MULTIPLAYER PEERS ('net:peers', up to 30 peers)
   // =========================================================================
   const peerPalette = [0xffbf00, 0x3b82f6, 0x30d158, 0xff3ea5, 0xf97316, 0x32d7ff, 0xa855f7, 0xd93829];
+  const underglowGeo = trackGeo(new THREE.PlaneGeometry(0.95, 1.8));
+  underglowGeo.rotateX(-Math.PI / 2);
   const activePeers = new Map(); // id -> peerEntry
 
   function buildPeerVisual(id, name, heatStars) {
     const group = new THREE.Group();
+    const stuntPivot = new THREE.Group();
+    stuntPivot.position.set(0, 0.75, 0);
+    group.add(stuntPivot);
+    const leanPivot = new THREE.Group();
+    leanPivot.position.set(0, -0.75, 0);
+    stuntPivot.add(leanPivot);
+
     const shirtHex = peerPalette[hashString(id) % peerPalette.length];
     const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.7 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: P.aggieGold, roughness: 0.36, metalness: 0.5 });
+    const underglowMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
 
     // Aggie walker/rider body (facing -Z)
     const character = new THREE.Group();
@@ -525,19 +577,78 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     head.position.set(0, 1.66, 0);
     character.add(head);
     addBox(character, 0.34, 0.12, 0.36, 0, 1.84, -0.02, mats.gold); // Aggie cap
-    group.add(character);
+    const crownGroup = new THREE.Group();
+    crownGroup.position.set(0, 1.94, -0.02);
+    for (const cx of [-0.11, 0, 0.11]) {
+      addBox(crownGroup, 0.08, 0.14, 0.08, cx, 0, 0, mats.gold);
+    }
+    crownGroup.visible = false;
+    character.add(crownGroup);
+    leanPivot.add(character);
 
-    // Bike subgroup (toggled by peer.isBiking)
+    // Bike whip pivot + frame variants (toggled by peer.isBiking & peer.frame)
+    const bikeWhipPivot = new THREE.Group();
     const bikeGroup = new THREE.Group();
     const wf = new THREE.Mesh(wheelGeo, mats.black);
     wf.position.set(0, 0.34, -0.58);
     const wr = new THREE.Mesh(wheelGeo, mats.black);
     wr.position.set(0, 0.34, 0.58);
     bikeGroup.add(wf, wr);
-    addBox(bikeGroup, 0.14, 0.4, 1.35, 0, 0.62, 0, mats.gold);
-    addBox(bikeGroup, 0.54, 0.07, 0.07, 0, 1.02, -0.45, mats.steel);
+    addBox(bikeGroup, 0.14, 0.4, 1.35, 0, 0.62, 0, frameMat);
+
+    const bmxPegsGroup = new THREE.Group();
+    addBox(bmxPegsGroup, 0.38, 0.06, 0.06, 0, 0.34, -0.58, mats.steel);
+    addBox(bmxPegsGroup, 0.38, 0.06, 0.06, 0, 0.34, 0.58, mats.steel);
+    bmxPegsGroup.visible = false;
+    bikeGroup.add(bmxPegsGroup);
+
+    const cargoGroup = new THREE.Group();
+    addBox(cargoGroup, 0.44, 0.16, 0.52, 0, 0.84, 0.54, mats.navy);
+    addBox(cargoGroup, 0.22, 0.34, 0.24, 0, 0.64, 0.18, mats.beaconBlue);
+    cargoGroup.visible = false;
+    bikeGroup.add(cargoGroup);
+
+    const cruiserGroup = new THREE.Group();
+    addBox(cruiserGroup, 0.16, 0.08, 0.45, 0, 0.72, -0.56, mats.gold);
+    addBox(cruiserGroup, 0.16, 0.08, 0.45, 0, 0.72, 0.56, mats.gold);
+    cruiserGroup.visible = false;
+    bikeGroup.add(cruiserGroup);
+
+    const cowSpotsGroup = new THREE.Group();
+    addBox(cowSpotsGroup, 0.16, 0.16, 0.22, 0, 0.68, -0.22, mats.black);
+    addBox(cowSpotsGroup, 0.16, 0.18, 0.24, 0, 0.56, 0.25, mats.black);
+    cowSpotsGroup.visible = false;
+    bikeGroup.add(cowSpotsGroup);
+
+    const handlebarGroup = new THREE.Group();
+    handlebarGroup.position.set(0, 1.02, -0.45);
+    const stdBarMesh = addBox(handlebarGroup, 0.54, 0.07, 0.07, 0, 0, 0, mats.steel);
+    const fixieBarGroup = new THREE.Group();
+    addBox(fixieBarGroup, 0.42, 0.06, 0.06, 0, -0.06, -0.08, mats.darkMetal);
+    fixieBarGroup.visible = false;
+    handlebarGroup.add(fixieBarGroup);
+    const cruiserBarGroup = new THREE.Group();
+    addBox(cruiserBarGroup, 0.66, 0.07, 0.09, 0, 0.06, 0.06, mats.gold);
+    cruiserBarGroup.visible = false;
+    handlebarGroup.add(cruiserBarGroup);
+    const crateGroup = new THREE.Group();
+    addBox(crateGroup, 0.34, 0.24, 0.26, 0, -0.14, -0.18, mats.barricadeOrange);
+    crateGroup.visible = false;
+    handlebarGroup.add(crateGroup);
+    const cowbellGroup = new THREE.Group();
+    addBox(cowbellGroup, 0.11, 0.13, 0.09, 0.14, 0.06, -0.03, mats.gold);
+    cowbellGroup.visible = false;
+    handlebarGroup.add(cowbellGroup);
+    bikeGroup.add(handlebarGroup);
+
+    const underglowMesh = new THREE.Mesh(underglowGeo, underglowMat);
+    underglowMesh.position.set(0, 0.06, 0);
+    underglowMesh.visible = false;
+    bikeGroup.add(underglowMesh);
+
     bikeGroup.visible = false;
-    group.add(bikeGroup);
+    bikeWhipPivot.add(bikeGroup);
+    leanPivot.add(bikeWhipPivot);
 
     // Carried stolen golden/red cash register box on back (toggled by carryingRegisterId)
     const regBox = new THREE.Group();
@@ -545,7 +656,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     addBox(regBox, 0.48, 0.12, 0.48, 0, 1.14, 0.44, mats.gold); // golden cash drawer
     addBox(regBox, 0.2, 0.22, 0.18, 0.12, 1.5, 0.38, mats.black);
     regBox.visible = false;
-    group.add(regBox);
+    leanPivot.add(regBox);
 
     const tag = createNameTagSprite(name, heatStars);
     group.add(tag.sprite);
@@ -553,14 +664,35 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     root.add(group);
     return {
       group,
+      stuntPivot,
+      leanPivot,
       character,
+      bikeWhipPivot,
       bikeGroup,
+      wf,
+      wr,
+      handlebarGroup,
+      stdBarMesh,
+      bmxPegsGroup,
+      cargoGroup,
+      cruiserGroup,
+      fixieBarGroup,
+      cruiserBarGroup,
+      cowSpotsGroup,
+      crateGroup,
+      cowbellGroup,
+      crownGroup,
+      underglowMesh,
       regBox,
       tag,
       shirtMat,
+      frameMat,
+      underglowMat,
       dispose() {
         root.remove(group);
         shirtMat.dispose();
+        frameMat.dispose();
+        underglowMat.dispose();
         tag.dispose();
       },
     };
@@ -592,6 +724,17 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       const stars = Number(p.heatStars) || 0;
       const isBiking = Boolean(p.isBiking);
       const carrying = Boolean(p.carryingRegisterId);
+      const frame = typeof p.frame === 'string' ? p.frame : 'rusty';
+      const bHex = Number.isFinite(p.bHex) ? p.bHex : null;
+      const cow = Boolean(p.cow);
+      const hHex = Number.isFinite(p.hHex) ? p.hHex : null;
+      const acc = typeof p.acc === 'string' ? p.acc : 'none';
+      const air = Boolean(p.air);
+      const targetSpin = Number.isFinite(p.spin) ? p.spin : 0;
+      const targetFlip = Number.isFinite(p.flip) ? p.flip : 0;
+      const targetRoll = Number.isFinite(p.roll) ? p.roll : 0;
+      const targetPitch = Number.isFinite(p.pitch) ? p.pitch : 0;
+      const trick = typeof p.trick === 'string' ? p.trick : '';
 
       let entry = activePeers.get(id);
       if (!entry) {
@@ -612,7 +755,24 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           stars,
           isBiking,
           carrying,
+          frame,
+          bHex,
+          cow,
+          hHex,
+          acc,
+          air,
+          spin: targetSpin,
+          flip: targetFlip,
+          roll: targetRoll,
+          pitch: targetPitch,
+          targetSpin,
+          targetFlip,
+          targetRoll,
+          targetPitch,
+          trick,
+          wheelAngle: 0,
         };
+        applyPeerCustomization(entry);
         activePeers.set(id, entry);
       } else {
         entry.targetX = px;
@@ -621,6 +781,26 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         entry.targetYaw = pyaw;
         entry.isBiking = isBiking;
         entry.carrying = carrying;
+        entry.air = air;
+        entry.targetSpin = targetSpin;
+        entry.targetFlip = targetFlip;
+        entry.targetRoll = targetRoll;
+        entry.targetPitch = targetPitch;
+        entry.trick = trick;
+        const customChanged =
+          entry.frame !== frame ||
+          entry.bHex !== bHex ||
+          entry.cow !== cow ||
+          entry.hHex !== hHex ||
+          entry.acc !== acc;
+        if (customChanged) {
+          entry.frame = frame;
+          entry.bHex = bHex;
+          entry.cow = cow;
+          entry.hHex = hHex;
+          entry.acc = acc;
+          applyPeerCustomization(entry);
+        }
         if (entry.name !== name || entry.stars !== stars) {
           entry.name = name;
           entry.stars = stars;
@@ -1365,6 +1545,8 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     dashDirZ: 1,
     dashLocked: false,
     dashHitPlayer: false,
+    localContributed: false,
+    rewardedDefeat: false,
   };
 
   function clearBossOrbs() {
@@ -1450,36 +1632,67 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     });
   }
 
-  function damageBoss(amount, reason = '') {
+  function damageBoss(amount, reason = '', opts = {}) {
     if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return false;
     const dmg = Math.max(0, Math.round(amount));
     if (dmg <= 0) return false;
-    eggheadBoss.hp = Math.max(0, eggheadBoss.hp - dmg);
+    if (!opts.fromRemote) eggheadBoss.localContributed = true;
+    if (Number.isFinite(opts.maxHp) && opts.maxHp > eggheadBoss.maxHp) {
+      eggheadBoss.maxHp = Math.round(opts.maxHp);
+    }
+    eggheadBoss.hp = Number.isFinite(opts.remoteHp)
+      ? Math.max(0, Math.min(eggheadBoss.hp, Math.round(opts.remoteHp)))
+      : Math.max(0, eggheadBoss.hp - dmg);
     eggheadBoss.hitFlash = 0.25;
+    bus.emit('egghead:hit', {
+      hp: eggheadBoss.hp,
+      maxHp: eggheadBoss.maxHp,
+      damage: dmg,
+      reason,
+      by: opts.by || null,
+    });
     if (eggheadBoss.hp <= 0) {
       eggheadBoss.phase = 'defeat';
       eggheadBoss.t = 0;
       eggheadBossVisual.shockwaveRing.visible = false;
       eggheadBossVisual.reticleGroup.visible = false;
       clearBossOrbs();
-      emitBossState({ lastHitReason: reason, lastDamage: dmg });
+      emitBossState({ lastHitReason: reason, lastDamage: dmg, lastHitBy: opts.by || null });
     } else {
-      emitBossState({ lastHitReason: reason, lastDamage: dmg });
+      emitBossState({ lastHitReason: reason, lastDamage: dmg, lastHitBy: opts.by || null });
+    }
+    if (!opts.fromRemote) {
+      bus.emit('egghead:coopSync', {
+        kind: eggheadBoss.hp <= 0 ? 'defeat' : 'hit',
+        x: eggheadBoss.arenaX,
+        z: eggheadBoss.arenaZ,
+        hp: eggheadBoss.hp,
+        maxHp: eggheadBoss.maxHp,
+        dmg,
+        reason,
+        dizzy: reason === 'spray',
+      });
     }
     return true;
   }
 
-  function summonEggheadBoss(ax, az) {
+  function summonEggheadBoss(ax, az, opts = {}) {
     if (eggheadBoss.active) return;
     const isShieldsQuad = Math.hypot(ax - 26.5, az - 166.5) < 35;
-    const arenaX = isShieldsQuad ? 14.0 : ax;
-    const arenaZ = isShieldsQuad ? 150.0 : az;
+    const arenaX = opts.fromRemote ? ax : (isShieldsQuad ? 14.0 : ax);
+    const arenaZ = opts.fromRemote ? az : (isShieldsQuad ? 150.0 : az);
+    const coopMaxHp = Number.isFinite(opts.maxHp) && opts.maxHp >= 100
+      ? Math.round(opts.maxHp)
+      : (100 + Math.min(4, activePeers.size) * 45);
+    const startHp = Number.isFinite(opts.hp)
+      ? Math.max(1, Math.min(coopMaxHp, Math.round(opts.hp)))
+      : coopMaxHp;
 
     eggheadBoss.active = true;
     eggheadBoss.phase = 'rise';
     eggheadBoss.t = 0;
-    eggheadBoss.hp = 100;
-    eggheadBoss.maxHp = 100;
+    eggheadBoss.hp = startHp;
+    eggheadBoss.maxHp = coopMaxHp;
     eggheadBoss.arenaX = arenaX;
     eggheadBoss.arenaZ = arenaZ;
     eggheadBoss.x = arenaX;
@@ -1490,6 +1703,8 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     eggheadBoss.farTimer = 0;
     eggheadBoss.attackIndex = 0;
     eggheadBoss.hitFlash = 0;
+    eggheadBoss.localContributed = !opts.fromRemote;
+    eggheadBoss.rewardedDefeat = false;
 
     clearBossOrbs();
     eggheadBossVisual.shockwaveRing.visible = false;
@@ -1500,10 +1715,21 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     eggheadBossVisual.group.visible = true;
 
     emitBossState();
-    bus.emit('toast', {
-      text: '👁️ 2:00 AM SECRET BOSS AWAKENED! Land Tricks, Grab Golden Orbs, Ring Bell (H) or Spray (Q)!',
-      tone: 'bad',
-    });
+    if (!opts.fromRemote) {
+      bus.emit('egghead:coopSync', {
+        kind: 'awaken',
+        x: arenaX,
+        z: arenaZ,
+        hp: startHp,
+        maxHp: coopMaxHp,
+      });
+      bus.emit('toast', {
+        text: activePeers.size > 0
+          ? '👁️ 2:00 AM CO-OP BOSS AWAKENED! Team up with friends, Land Tricks & Grab Golden Orbs!'
+          : '👁️ 2:00 AM SECRET BOSS AWAKENED! Land Tricks, Grab Golden Orbs, Ring Bell (H) or Spray (Q)!',
+        tone: 'bad',
+      });
+    }
   }
 
   function updateEggheadBoss(dt) {
@@ -1515,9 +1741,21 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     b.sprayCooldown = Math.max(0, b.sprayCooldown - dt);
     b.hitFlash = Math.max(0, b.hitFlash - dt);
 
-    // Despawn cleanly if player leaves the campus encounter area for 15s
-    if (lastPlayer.valid && b.phase !== 'defeat') {
-      if (Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) > 95) {
+    if (lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 55) {
+      b.localContributed = true;
+    }
+
+    // Despawn cleanly if all local & remote players leave the arena for 15s
+    if (b.phase !== 'defeat') {
+      const localNear = lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 95;
+      let peerNear = false;
+      for (const peer of activePeers.values()) {
+        if (Math.hypot(peer.x - b.x, peer.z - b.z) <= 95) {
+          peerNear = true;
+          break;
+        }
+      }
+      if (!localNear && !peerNear) {
         b.farTimer += dt;
         if (b.farTimer >= 15) {
           finishBossEncounter(false);
@@ -1788,13 +2026,17 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       if (b.t >= 2.0) {
         const gY = safeGroundY(terrain, b.x, b.z);
         spawnConfetti(b.x, gY + 5, b.z, 120);
-        bus.emit('egghead:defeated', {
-          x: b.x,
-          z: b.z,
-          rewardCash: 2500,
-          rewardSpins: 5,
-          rewardXp: 1200,
-        });
+        const nearby = lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 85;
+        if (!b.rewardedDefeat && (b.localContributed || nearby)) {
+          b.rewardedDefeat = true;
+          bus.emit('egghead:defeated', {
+            x: b.x,
+            z: b.z,
+            rewardCash: 2500,
+            rewardSpins: 5,
+            rewardXp: 1200,
+          });
+        }
         finishBossEncounter(true);
         return;
       }
@@ -1876,6 +2118,74 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       summonEnforcer(px, pz);
     }));
     unsubs.push(bus.on('jackpot:remoteWon', onJackpotCelebration));
+    unsubs.push(bus.on('stunt:remoteHighScore', (detail) => {
+      const peer = detail?.peerId ? activePeers.get(detail.peerId) : null;
+      if (peer) {
+        spawnConfetti(peer.x, peer.y + 2.2, peer.z, 36);
+      }
+    }));
+    unsubs.push(bus.on('egghead:remoteSync', (detail) => {
+      if (!detail || !detail.kind) return;
+      if (detail.kind === 'awaken' || detail.kind === 'state') {
+        if (!eggheadBoss.active && (detail.hp ?? 100) > 0) {
+          summonEggheadBoss(detail.x, detail.z, {
+            fromRemote: true,
+            hp: detail.hp,
+            maxHp: detail.maxHp,
+          });
+          if (detail.kind === 'awaken') {
+            bus.emit('toast', {
+              text: `👁️ ${detail.by || 'An Aggie'} awakened Arneson's Midnight Egghead! Team up at the Quad!`,
+              tone: 'bad',
+            });
+          }
+        } else if (eggheadBoss.active) {
+          eggheadBoss.maxHp = Math.max(eggheadBoss.maxHp, detail.maxHp || 100);
+          if (Number.isFinite(detail.hp)) {
+            eggheadBoss.hp = Math.max(0, Math.min(eggheadBoss.hp, Math.round(detail.hp)));
+          }
+          emitBossState();
+        }
+      } else if (detail.kind === 'hit') {
+        if (!eggheadBoss.active && (detail.hp ?? 0) > 0) {
+          const restoredHp = Math.min(detail.maxHp || 100, (detail.hp || 0) + (detail.dmg || 0));
+          summonEggheadBoss(detail.x, detail.z, {
+            fromRemote: true,
+            hp: restoredHp,
+            maxHp: detail.maxHp || 100,
+          });
+          eggheadBoss.phase = 'hover';
+        }
+        damageBoss(detail.dmg || 10, detail.reason || 'trick', {
+          fromRemote: true,
+          remoteHp: detail.hp,
+          maxHp: detail.maxHp,
+          by: detail.by,
+        });
+        if (detail.dizzy && eggheadBoss.active && eggheadBoss.phase !== 'defeat') {
+          eggheadBoss.phase = 'dizzy';
+          eggheadBoss.t = 0;
+          eggheadBoss.dizzyDur = 2.6;
+          eggheadBossVisual.shockwaveRing.visible = false;
+          eggheadBossVisual.reticleGroup.visible = false;
+          emitBossState({ lastHitReason: 'spray', lastHitBy: detail.by || null });
+          bus.emit('toast', {
+            text: `🌶️ ${detail.by || 'Teammate'} stunned the Egghead! 2× Co-op Trick Damage!`,
+            tone: 'good',
+          });
+        }
+      } else if (detail.kind === 'defeat') {
+        if (eggheadBoss.active && eggheadBoss.phase !== 'defeat') {
+          eggheadBoss.hp = 0;
+          eggheadBoss.phase = 'defeat';
+          eggheadBoss.t = 0;
+          eggheadBossVisual.shockwaveRing.visible = false;
+          eggheadBossVisual.reticleGroup.visible = false;
+          clearBossOrbs();
+          emitBossState({ lastHitReason: detail.reason || 'trick', lastHitBy: detail.by || null });
+        }
+      }
+    }));
     unsubs.push(bus.on('egghead:awaken', (detail) => {
       const ax = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
       const az = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
@@ -2045,14 +2355,61 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     updateEnforcer(safeDt);
     updateEggheadBoss(safeDt);
 
-    // 2. Update Multiplayer Peers
+    // 2. Update Multiplayer Peers (interpolated transforms + live trick & customization animations)
     for (const entry of activePeers.values()) {
+      const prevX = entry.x;
+      const prevZ = entry.z;
       entry.x = THREE.MathUtils.lerp(entry.x, entry.targetX, posLerp);
       entry.y = THREE.MathUtils.lerp(entry.y, entry.targetY, posLerp);
       entry.z = THREE.MathUtils.lerp(entry.z, entry.targetZ, posLerp);
       entry.yaw = lerpAngle(entry.yaw, entry.targetYaw, yawLerp);
       entry.visual.group.position.set(entry.x, entry.y, entry.z);
       entry.visual.group.rotation.y = entry.yaw;
+
+      if (entry.isBiking) {
+        const peerDist = Math.hypot(entry.x - prevX, entry.z - prevZ);
+        entry.wheelAngle -= peerDist / 0.34;
+        entry.visual.wf.rotation.x = entry.wheelAngle;
+        entry.visual.wr.rotation.x = entry.wheelAngle;
+      }
+
+      if (entry.air) {
+        entry.spin = THREE.MathUtils.lerp(entry.spin, entry.targetSpin, posLerp);
+        entry.flip = THREE.MathUtils.lerp(entry.flip, entry.targetFlip, posLerp);
+      } else {
+        entry.spin = lerpAngle(entry.spin, 0, posLerp);
+        entry.flip = lerpAngle(entry.flip, 0, posLerp);
+      }
+      entry.roll = THREE.MathUtils.lerp(entry.roll, entry.targetRoll, posLerp);
+      entry.pitch = THREE.MathUtils.lerp(entry.pitch, entry.targetPitch, posLerp);
+      entry.visual.stuntPivot.rotation.set(entry.flip, entry.spin, 0);
+      entry.visual.leanPivot.rotation.set(entry.pitch, 0, entry.roll);
+
+      if (entry.trick === 'bar') {
+        entry.visual.handlebarGroup.rotation.y = (animT * 18) % (Math.PI * 2);
+      } else {
+        entry.visual.handlebarGroup.rotation.y = 0;
+      }
+
+      if (entry.trick === 'whip') {
+        entry.visual.bikeWhipPivot.rotation.y = Math.sin(animT * 15) * 1.45;
+      } else if (entry.trick === 'feeble') {
+        entry.visual.bikeWhipPivot.rotation.y = 0.24;
+      } else {
+        entry.visual.bikeWhipPivot.rotation.y = 0;
+      }
+
+      if (entry.trick === 'super') {
+        entry.visual.character.rotation.x = -1.1;
+        entry.visual.character.position.set(0, 0.65, 0.55);
+      } else {
+        entry.visual.character.rotation.x = entry.isBiking ? -0.14 : 0;
+        entry.visual.character.position.set(0, entry.isBiking ? 0.25 : 0, 0);
+      }
+
+      if (entry.visual.underglowMesh.visible) {
+        entry.visual.underglowMat.opacity = 0.55 + Math.sin(animT * 4.5) * 0.22;
+      }
     }
 
     // 3. Update Confetti Particles

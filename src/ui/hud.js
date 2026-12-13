@@ -1679,6 +1679,19 @@ export function createHud({
       }
     }),
 
+    bus.on('stunt:remoteHighScore', (d) => {
+      if (!d?.isLobbyRecord) return;
+      const pts = Math.round(Number(d.totalPoints) || 0);
+      if (pts < 1000) return;
+      const mult = Math.max(1, Math.round(Number(d.multiplier) || 1));
+      const who = String(d.by || 'Aggie').toUpperCase();
+      pushStuntCallout({
+        title: `🏆 LOBBY RECORD: ${who}!`,
+        subtitle: `${pts.toLocaleString()} PTS • ×${mult} • ${d.bestTrick || 'FREESTYLE'}`,
+        tone: 'cyan',
+      });
+    }),
+
     bus.on('egghead:bossState', (d) => {
       if (!d || !d.active) {
         bossBarEl.classList.add('hidden');
@@ -1692,9 +1705,13 @@ export function createHud({
       bossFillEl.style.width = `${pct.toFixed(1)}%`;
       bossStateEl.classList.toggle('hidden', !d.dizzy);
       bossBarEl.classList.toggle('is-dizzy', Boolean(d.dizzy));
-      bossSubEl.textContent = d.dizzy
-        ? '⚡ EGGHEAD STUNNED! Land Any Trick Now for 2× Damage!'
-        : 'Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q) • Jump Rings (Space)';
+      if (d.dizzy) {
+        bossSubEl.textContent = '⚡ EGGHEAD STUNNED! Land Any Trick Now for 2× Damage!';
+      } else if (d.lastHitBy && Number(d.lastDamage) > 0) {
+        bossSubEl.textContent = `⚔️ ${d.lastHitBy} dealt -${Math.round(Number(d.lastDamage))} HP! • Tricks, Golden Orbs, Bell (H) / Spray (Q)`;
+      } else {
+        bossSubEl.textContent = 'Land Bike Tricks (F/C/V/X) • Grab Golden Orbs • Bell (H) / Spray (Q) • Jump Rings (Space)';
+      }
       bossBarEl.classList.remove('hidden');
     }),
 
