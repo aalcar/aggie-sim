@@ -96,14 +96,16 @@ const widths={road:8,service:4,walk:2,bike:3,rail:3};
 for(const [kind,line,name,bikes] of survey.paths) {
   let width=widths[kind];
   if(!width) continue;
+  if(kind==='bike' && (bikes?.street || bikes?.circle)) width=5.4;
   // Keep the centerline continuous on narrow streets with tight setbacks.
-  if(kind==='road') {
+  const minimum=kind==='bike'?3:4;
+  if(kind==='road' || (kind==='bike' && width>minimum)) {
     for(let i=1;i<line.length;i++) {
       const [x,z]=line[i-1], [u,v]=line[i];
       const n=Math.ceil(Math.hypot(u-x,v-z)*2);
       for(let k=0;k<n;k++) {
         const t=(k+.5)/n;
-        while(width>4 && blocked(x+t*(u-x),z+t*(v-z),width/2+.25)) width-=.5;
+        while(width>minimum && blocked(x+t*(u-x),z+t*(v-z),width/2+.25)) width=Math.max(minimum,width-.5);
       }
     }
   }
