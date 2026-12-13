@@ -193,6 +193,57 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     });
   }
 
+  function addCircleCollider(cx, cz, radius, label) {
+    colliders.push({
+      minX: cx - radius,
+      maxX: cx + radius,
+      minZ: cz - radius,
+      maxZ: cz + radius,
+      x: cx,
+      z: cz,
+      radius,
+      kind: 'circle',
+      label,
+    });
+  }
+
+  function addRotatedBoxCollider(cx, cz, width, depth, rotY, label) {
+    const hw = width * 0.5;
+    const hd = depth * 0.5;
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
+    // Three.js rotation.y maps local (lx, lz) -> (lx*c + lz*s, -lx*s + lz*c)
+    const footprint = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ].map(([lx, lz]) => [cx + lx * c + lz * s, cz - lx * s + lz * c]);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < footprint.length; i++) {
+      const [px, pz] = footprint[i];
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    colliders.push({
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      x: cx,
+      z: cz,
+      footprint,
+      holes: [],
+      kind: 'polygon',
+      label,
+    });
+  }
+
   // Shared palette materials
   const mats = {
     stucco: trackMat(new THREE.MeshStandardMaterial({ color: P.yoloStucco, roughness: 0.82 })),
@@ -364,6 +415,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const flagMesh = new THREE.Mesh(flagGeo, flagSign.material);
     flagMesh.position.set(0.12, 12.6, 0);
     fpGroup.add(flagMesh);
+    addCircleCollider(fpX, fpZ, 1.45, 'MU_FLAGPOLE');
 
     // CoHo Espresso Kiosk positioned cleanly north of Opus's COHO_COFFEE spot (mu.x + 10, mu.z + 4),
     // facing south (+Z) toward the glowing coffee marker without blocking its radius-4 interaction zone.
@@ -459,7 +511,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     shSignMesh.rotation.y = Math.PI; // face north (-Z)
     libGroup.add(shSignMesh);
 
-    addCollider(sh.x, libZ, 38, 16, 'SHIELDS_LIBRARY');
+    // Exact tight colliders matching Shields main mass (38.2x15.2), north portico (14x2.8), and 4 columns
+    addCollider(sh.x, libZ, 38.2, 15.2, 'SHIELDS_LIBRARY');
+    addCollider(sh.x, libZ - 8.3, 14.0, 2.8, 'SHIELDS_LIBRARY_PORTICO');
+    for (const cx of [-6.0, -3.6, 3.6, 6.0]) {
+      addCircleCollider(sh.x + cx, libZ - 9.8, 0.52, 'SHIELDS_LIBRARY_COLUMN');
+    }
 
     // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
     const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
@@ -583,8 +640,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     addBox(siloGroup, 11.8, 0.6, 9.2, 8.5, 5.4, 1.5, mats.navy);
     addBox(siloGroup, 7.5, 2.4, 0.25, 8.5, 2.6, 5.82, mats.windowWarm, false, false);
 
-    addCollider(towerX, towerZ, 11, 11, 'SILO_TOWER');
-    addCollider(towerX + 8.5, towerZ + 1.5, 11, 8.5, 'SILO_CRAFT_PAVILION');
+    // Exact cylindrical collider for Silo Tower (zero invisible square corners!) + tight Craft Pavilion box
+    addCircleCollider(towerX, towerZ, 5.4, 'SILO_TOWER');
+    addCollider(towerX + 8.5, towerZ + 1.5, 11.0, 8.5, 'SILO_CRAFT_PAVILION');
 
     // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway near (-290, 360)
     const pitX = -290;
@@ -945,9 +1003,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       fGroup.add(archRing);
     }
 
-    // Colliders only on outer wing walls — center (f.x, f.z) stays 100% open!
-    addCollider(f.x - 7.5, f.z, 2.4, 9.5, 'ARBORETUM_CULVERT_W');
-    addCollider(f.x + 7.5, f.z, 2.4, 9.5, 'ARBORETUM_CULVERT_E');
+    // Colliders only on outer wing walls (exact 2.2 x 9.5 visual size) — center (f.x, f.z) stays 100% open!
+    addCollider(f.x - 7.5, f.z, 2.2, 9.5, 'ARBORETUM_CULVERT_W');
+    addCollider(f.x + 7.5, f.z, 2.2, 9.5, 'ARBORETUM_CULVERT_E');
 
     // Graffiti accent panel on inner west culvert wall
     const graf = createSignCanvas(512, 256, (ctx, w, h) => {
@@ -1090,7 +1148,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     chopSignMesh.rotation.y = -Math.PI / 2;
     chopGroup.add(chopSignMesh);
 
-    addCollider(chopX + 7.7, chopZ, 1.6, 6.4, 'DEPOT_CHOP_BENCH');
+    // Exact workbench (1.35 x 4.25) + 4 lean-to timber posts (zero invisible overhang past bench ends!)
+    addCollider(chopX + 7.7, chopZ, 1.35, 4.25, 'DEPOT_CHOP_BENCH');
+    for (const [px, pz] of [[-2.2, -3.2], [-2.2, 3.2], [2.2, -3.2], [2.2, 3.2]]) {
+      addCollider(chopX + 6.2 + px, chopZ + pz, 0.32, 0.32, 'DEPOT_CHOP_POST');
+    }
 
     // Railroad Tracks + Animated Capitol Corridor Commuter Train (along z = dep.z - 26)
     trainTrackCenterX = dep.x;
@@ -1410,7 +1472,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     calcSignMesh.position.set(0, 2.38, -0.3);
     cartGroup.add(calcSignMesh);
 
-    addCollider(cartX, cartZ, 2.0, 1.3, 'MU_BOOKSTORE_CART');
+    addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0.45, 'MU_BOOKSTORE_CART');
 
     // 2. CoHo Espresso Tip Jar stand beside (mu.x + 14, mu.z + 9)
     const tipX = mu.x + 16.5;
@@ -1462,7 +1524,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     tipSignMesh.position.set(0, 0.62, 0.57);
     tipGroup.add(tipSignMesh);
 
-    addCollider(tipX, tipZ, 1.4, 2.2, 'COHO_TIP_STAND');
+    addCollider(tipX, tipZ, 1.22, 2.32, 'COHO_TIP_STAND');
 
     // 3. TAPS Citation Lockbox behind (135, 235) — collider strictly behind z - 3.5!
     const tapsX = 135;
@@ -1571,7 +1633,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     truckSignMesh.rotation.y = Math.PI; // Face north (-Z) toward serving spot!
     truckGroup.add(truckSignMesh);
 
-    addCollider(truckX, truckZ, 6.8, 2.6, 'SILO_FOOD_TRUCK');
+    // Exact kitchen + cab bounds: visual spans x in [-3.15, +3.525] (center +0.19, width 6.68) x depth 2.42
+    addCollider(truckX + 0.19, truckZ, 6.68, 2.42, 'SILO_FOOD_TRUCK');
   }
 
   // =========================================================================

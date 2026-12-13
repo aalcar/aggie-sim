@@ -381,8 +381,41 @@ export function campusChunks(records, base = null) {
     chunk.buildings.push(b);
   }
 
-  // 3. Remove any tree or streetlamp sitting inside an accepted building or reserved landmark zone
-  const filterPointList = (list, margin) => list.filter((item) => {
+  // Pre-collect asphalt road segments so trees never spawn inside roadway lanes
+  const roadSegs = [];
+  const rawRoads = Array.isArray(base?.roads) ? base.roads : [];
+  for (let i = 0; i < rawRoads.length; i++) {
+    const r = rawRoads[i];
+    const kind = String(r?.kind || r?.type || '').toLowerCase();
+    if (kind !== 'road' && kind !== 'primary' && kind !== 'secondary') continue;
+    const pts = r?.points || r?.pts;
+    if (!Array.isArray(pts) || pts.length < 2) continue;
+    const halfW = Math.max(4.0, Number(r?.width || 8.5) * 0.5 + 0.6);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const x0 = Number(pts[k][0]);
+      const z0 = Number(pts[k][1]);
+      const x1 = Number(pts[k + 1][0]);
+      const z1 = Number(pts[k + 1][1]);
+      if (Number.isFinite(x0) && Number.isFinite(z0) && Number.isFinite(x1) && Number.isFinite(z1)) {
+        roadSegs.push({ x0, z0, x1, z1, halfW });
+      }
+    }
+  }
+
+  function isOnRoadAsphalt(px, pz) {
+    for (let i = 0; i < roadSegs.length; i++) {
+      const s = roadSegs[i];
+      const dx = s.x1 - s.x0;
+      const dz = s.z1 - s.z0;
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((px - s.x0) * dx + (pz - s.z0) * dz) / l2));
+      if (Math.hypot(px - (s.x0 + dx * t), pz - (s.z0 + dz * t)) < s.halfW) return true;
+    }
+    return false;
+  }
+
+  // 3. Remove any tree or streetlamp sitting inside an accepted building, reserved landmark zone, or road asphalt
+  const filterPointList = (list, margin, avoidRoads = false) => list.filter((item) => {
     const px = Array.isArray(item) ? Number(item[0]) : Number(item?.x);
     const pz = Array.isArray(item) ? Number(item[1]) : Number(item?.z);
     if (!Number.isFinite(px) || !Number.isFinite(pz)) return false;
@@ -390,18 +423,19 @@ export function campusChunks(records, base = null) {
     for (let i = 0; i < RESERVED_ZONES.length; i++) {
       if (pointInBox(px, pz, RESERVED_ZONES[i], 0)) return false;
     }
+    if (avoidRoads && isOnRoadAsphalt(px, pz)) return false;
     return true;
   });
 
   for (const chunk of Object.values(chunks)) {
     if (Array.isArray(chunk.trees)) {
-      chunk.trees = filterPointList(chunk.trees, TREE_BUILDING_MARGIN);
+      chunk.trees = filterPointList(chunk.trees, TREE_BUILDING_MARGIN, true);
     }
     if (Array.isArray(chunk.lamps)) {
-      chunk.lamps = filterPointList(chunk.lamps, LAMP_BUILDING_MARGIN);
+      chunk.lamps = filterPointList(chunk.lamps, LAMP_BUILDING_MARGIN, false);
     }
     if (Array.isArray(chunk.streetlamps)) {
-      chunk.streetlamps = filterPointList(chunk.streetlamps, LAMP_BUILDING_MARGIN);
+      chunk.streetlamps = filterPointList(chunk.streetlamps, LAMP_BUILDING_MARGIN, false);
     }
   }
 

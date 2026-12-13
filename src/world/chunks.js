@@ -208,19 +208,46 @@ function appendConeTier(b, cx, baseY, cz, radius, height, sides, color) {
   }
 }
 
+/** Clean a 2D polygon ring: remove consecutive near-duplicate vertices and normalize signed area sign */
+function cleanRing(rawRing, wantPositiveArea) {
+  if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
+  const pts = [];
+  for (let i = 0; i < rawRing.length; i++) {
+    const p = rawRing[i];
+    const x = Array.isArray(p) ? Number(p[0]) : Number(p?.x);
+    const z = Array.isArray(p) ? Number(p[1]) : Number(p?.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    if (pts.length > 0 && Math.hypot(x - pts[pts.length - 1][0], z - pts[pts.length - 1][1]) < 0.05) {
+      continue;
+    }
+    pts.push([x, z]);
+  }
+  while (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.05) {
+    pts.pop();
+  }
+  if (pts.length < 3) return null;
+
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i];
+    const [x1, z1] = pts[(i + 1) % pts.length];
+    area2 += x0 * z1 - x1 * z0;
+  }
+  if (Math.abs(area2) < 0.001) return null;
+  if ((wantPositiveArea && area2 < 0) || (!wantPositiveArea && area2 > 0)) {
+    pts.reverse();
+  }
+  return pts;
+}
+
 /** Normalize a building entry from JSON into { footprint: [[x,z],...], height, style, aabb } */
 function normalizeBuilding(raw) {
   if (!raw) return null;
   let pts = raw.footprint || raw.polygon || raw.points || raw.pts;
 
   if (Array.isArray(pts) && pts.length >= 3) {
-    pts = pts.map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p.x), Number(p.z)]));
-    // Strip duplicate closing vertex if present
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    if (pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.05) {
-      pts = pts.slice(0, -1);
-    }
+    pts = cleanRing(pts, true);
+    if (!pts) return null;
   } else {
     // Box-format building { x, z, w/width, d/depth, h/height, rot/yaw }
     const cx = Number(raw.x ?? raw.cx ?? 0);
@@ -238,20 +265,20 @@ function normalizeBuilding(raw) {
       [hw, hd],
       [-hw, hd],
     ];
-    pts = corners.map(([lx, lz]) => [cx + lx * c - lz * s, cz + lx * s + lz * c]);
+    pts = cleanRing(
+      corners.map(([lx, lz]) => [cx + lx * c - lz * s, cz + lx * s + lz * c]),
+      true,
+    );
+    if (!pts) return null;
   }
 
-  if (pts.length < 3) return null;
-
-  // Ensure positive signed area in XZ so outward normals are consistent
-  let area2 = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x0, z0] = pts[i];
-    const [x1, z1] = pts[(i + 1) % pts.length];
-    area2 += x0 * z1 - x1 * z0;
+  // Normalize courtyard holes to negative signed area (opposite of outer ring) so inner walls face into courtyards
+  const rawHoles = Array.isArray(raw.holes) ? raw.holes : [];
+  const holes = [];
+  for (let i = 0; i < rawHoles.length; i++) {
+    const cleaned = cleanRing(rawHoles[i], false);
+    if (cleaned) holes.push(cleaned);
   }
-  if (Math.abs(area2) < .001) return null;
-  if (area2 < 0) pts = [...pts].reverse();
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -284,7 +311,7 @@ function normalizeBuilding(raw) {
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
-    footprint: pts, holes:raw.holes || [], pitched:raw.pitched, levels:raw.levels,
+    footprint: pts, holes, pitched:raw.pitched, levels:raw.levels,
     cx: sumX / pts.length,
     cz: sumZ / pts.length,
     height,
@@ -828,8 +855,15 @@ export function createChunkManager(scene, terrain, lighting) {
     return autoLampsByChunk;
   }
 
-  /** Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call) */
-  function buildChunkRecord(cx, cz, chunkData, autoLamps) {
+  /**
+   * Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call)
+   * @param {number} cx
+   * @param {number} cz
+   * @param {any} chunkData
+   * @param {any[] | undefined} autoLamps
+   * @param {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }> | null} [globalBuildingBoxes]
+   */
+  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingBoxes = null) {
     const key = `${cx},${cz}`;
     const fullGroup = new THREE.Group();
     fullGroup.name = `Chunk_${key}`;
@@ -920,8 +954,9 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
       if (terrain?.isWater?.(lx, lz)) continue;
       let blockedLamp = false;
-      for (let cIdx = 0; cIdx < colliders.length; cIdx++) {
-        const col = colliders[cIdx];
+      const checkBoxes = globalBuildingBoxes || colliders;
+      for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
+        const col = checkBoxes[cIdx];
         if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
           blockedLamp = true;
           break;
@@ -1093,19 +1128,31 @@ export function createChunkManager(scene, terrain, lighting) {
     const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
     const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
 
+    // Pre-collect all building AABBs across every chunk so roadside auto-lamps never clip cross-chunk buildings
+    /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
+    const globalBuildingBoxes = [];
+    for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+      const chBldgs = entries[eIdx][2]?.buildings;
+      if (!Array.isArray(chBldgs)) continue;
+      for (let bIdx = 0; bIdx < chBldgs.length; bIdx++) {
+        const nb = normalizeBuilding(chBldgs[bIdx]);
+        if (nb && isValidCollider(nb.aabb)) globalBuildingBoxes.push(nb.aabb);
+      }
+    }
+
     // Build every chunk from JSON
     const builtKeys = new Set();
     for (const [cx, cz, ch] of entries) {
       const key = `${cx},${cz}`;
       builtKeys.add(key);
-      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key));
+      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingBoxes);
     }
 
     // Ensure roadside lamp-only chunks along corridor roads also materialize
     for (const [key, lamps] of autoLampsByChunk) {
       if (builtKeys.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
-      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps);
+      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingBoxes);
     }
 
     // Activate initial chunks around spawn (0, 0)

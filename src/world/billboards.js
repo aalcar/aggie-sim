@@ -39,9 +39,11 @@ const BILLBOARD_LAYOUTS = {
   },
   billboard_g_street_arch: {
     rotY: 0, // Spans over G Street facing approaching South/North traffic
-    mount: 'arch',
+    mount: 'cantilever_arch',
     doubleSidedFace: true,
-    legHeight: 7.4,
+    legHeight: 9.4,
+    offsetX: -3.8,
+    offsetY: 2.4,
   },
   billboard_silo_casino_wall: {
     rotY: Math.PI, // Faces the Speakeasy floor & incoming players from the north
@@ -208,7 +210,11 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
 
     const group = new THREE.Group();
     group.name = `Billboard_${spec.id}`;
-    group.position.set(spec.worldPos.x, spec.worldPos.y, spec.worldPos.z);
+    group.position.set(
+      spec.worldPos.x + (layout.offsetX || 0),
+      spec.worldPos.y + (layout.offsetY || 0),
+      spec.worldPos.z + (layout.offsetZ || 0),
+    );
     group.rotation.y = layout.rotY;
     root.add(group);
 
@@ -284,7 +290,20 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
 
     // Support structure tailored to placement type
     const bottomY = -bh * 0.5 - frameThick;
-    if (layout.mount === 'arch') {
+    if (layout.mount === 'cantilever_arch') {
+      // Single-mast cantilevered highway gantry mounted strictly on the clear west curb (lx = -6.4)
+      // so zero support columns ever clip into the Crazy Deeds storefront east of G Street!
+      const mastX = -(bw * 0.5 + 1.4);
+      const beamLen = bw + 2.4;
+      // Overhead horizontal steel truss spanning from west mast across the full billboard width
+      addBox(group, beamLen, 0.42, 0.54, -0.9, bottomY - 0.2, 0, steelMat);
+      addBox(group, beamLen, 0.22, 0.34, -0.9, bh * 0.5 + frameThick + 0.14, 0, strutMat);
+      // Angled structural knee-brace from mast up into the cantilevered beam
+      const brace = addBox(group, 3.2, 0.22, 0.26, mastX + 1.35, bottomY - 1.35, 0, strutMat);
+      brace.rotation.z = 0.68;
+      // Heavy twin-chord mast on the clear west curb (footing flush at y=0)
+      addTrussLeg(group, mastX, bh * 0.5 + frameThick, layout.legHeight + bh * 0.5 + frameThick);
+    } else if (layout.mount === 'arch') {
       const archSpanX = bw * 0.5 + 0.45;
       // Overhead steel truss beam extending to arch columns
       addBox(group, bw + 1.5, 0.42, 0.54, 0, bottomY - 0.2, 0, steelMat);

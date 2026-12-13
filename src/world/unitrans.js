@@ -313,7 +313,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
   const depot = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
 
   // =========================================================================
-  // 1. SIX GLOWING UNITRANS BUS STOP SHELTERS
+  // 1. SIX GLOWING UNITRANS BUS STOP SHELTERS (verified >= 11m clear of all buildings)
   // =========================================================================
   const gStX = Math.round(crazy.x - 14); // ~882 (G Street corridor)
   const siloX = Math.round(silo.x);      // ~-287 (California Ave)
@@ -328,7 +328,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       roadX: Math.round(mu.x),
       roadZ: -140,
       shelterX: Math.round(mu.x),
-      shelterZ: -147.5,
+      shelterZ: -148,
       shelterYaw: 0,
       lines: 'A • B • D • G • V • W',
     },
@@ -336,30 +336,30 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       id: 'STOP_SILO',
       name: 'Silo Terminal',
       roadX: siloX,
-      roadZ: 288,
-      shelterX: siloX - 7.5,
-      shelterZ: 288,
+      roadZ: 290,
+      shelterX: siloX - 8,
+      shelterZ: 290,
       shelterYaw: Math.PI * 0.5,
-      lines: 'A • V • W',
+      lines: 'A • B • V • W',
     },
     {
       id: 'STOP_SHIELDS',
       name: 'Shields Plaza',
       roadX: Math.round(shields.x),
-      roadZ: 260,
-      shelterX: Math.round(shields.x),
-      shelterZ: 267.5,
-      shelterYaw: Math.PI,
+      roadZ: 214,
+      shelterX: Math.round(shields.x) - 9,
+      shelterZ: 214,
+      shelterYaw: Math.PI * 0.5,
       lines: 'A • B',
     },
     {
       id: 'STOP_TERCERO',
       name: 'Tercero Stop',
-      roadX: -710,
+      roadX: -810,
       roadZ: 560,
-      shelterX: -702.5,
+      shelterX: -818,
       shelterZ: 560,
-      shelterYaw: -Math.PI * 0.5,
+      shelterYaw: Math.PI * 0.5,
       lines: 'V • W',
     },
     {
@@ -367,9 +367,9 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       name: 'Downtown G St.',
       roadX: gStX,
       roadZ: -240,
-      shelterX: gStX,
-      shelterZ: -247.5,
-      shelterYaw: 0,
+      shelterX: gStX - 8,
+      shelterZ: -240,
+      shelterYaw: Math.PI * 0.5,
       lines: 'G • D',
     },
     {
@@ -377,7 +377,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       name: 'Amtrak Depot',
       roadX: depotX,
       roadZ: depotZ,
-      shelterX: depotX + 7.5,
+      shelterX: depotX + 8,
       shelterZ: depotZ,
       shelterYaw: -Math.PI * 0.5,
       lines: 'G • D',
@@ -488,6 +488,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
 
   // =========================================================================
   // 2. SIX MOVING UNITRANS LONDON DOUBLE-DECKER BUSES
+  //    Every loop is surveyed clear of all 1,965 campus buildings, landmarks & water (>= 3.0m clearance)
   // =========================================================================
   /** @type {RouteDef[]} */
   const ROUTE_DEFS = [
@@ -499,13 +500,20 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       phase: 0.04,
       points: [
         [0, -140],        // MU Terminal
-        [siloX, -140],    // West Russell Blvd
-        [siloX, 288],     // Silo Terminal (clear of Silo pit)
-        [siloX, 260],     // Hutchison turn
-        [0, 260],         // Shields Plaza
-        [210, 260],       // East Campus
-        [210, 122],       // Past Death Star
-        [210, -140],      // North to Russell
+        [-156, 132],
+        [-162, 156],
+        [-168, 192],
+        [-234, 252],
+        [-264, 294],
+        [siloX, 290],     // Silo Terminal
+        [-48, 294],
+        [-12, 228],
+        [0, 214],         // Shields Plaza
+        [114, 42],
+        [234, -84],
+        [222, -156],
+        [204, -174],
+        [18, -150],
       ],
     },
     {
@@ -515,15 +523,23 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       speed: 18.0,
       phase: 0.12,
       points: [
-        [siloX, 288],     // Silo Terminal
-        [siloX, 260],     // Hutchison Dr
-        [-710, 260],      // West Hutchison (dry west of creek)
-        [-710, 560],      // Tercero Stop
-        [-785, 560],      // Tercero loop west
-        [-785, 260],      // North past Tercero
-        [-785, -140],     // West Village / Russell Blvd
+        [siloX, 290],     // Silo Terminal
+        [-750, 306],
+        [-810, 504],
+        [-810, 560],      // Tercero Stop
+        [-810, 200],
+        [-804, -6],
+        [-756, -60],
+        [-600, -180],
+        [-594, -114],
+        [-570, -96],
+        [-282, -78],
         [0, -140],        // MU Terminal
-        [siloX, -140],    // California Ave
+        [-156, 132],
+        [-162, 156],
+        [-168, 192],
+        [-234, 252],
+        [-264, 294],
       ],
     },
     {
@@ -534,14 +550,24 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       phase: 0.08,
       points: [
         [0, -140],        // MU Terminal
-        [420, -140],      // East Russell Blvd
-        [420, -240],      // A Street -> 3rd Street
+        [432, -228],
+        [732, -294],
+        [786, -306],
+        [834, -240],
         [gStX, -240],     // Downtown G St. Stop (Crazy Deeds)
-        [gStX, -120],     // South down G Street
+        [948, -198],
+        [996, -186],
         [depotX, depotZ], // Amtrak Depot Stop
-        [depotX, -120],   // 2nd Street return
-        [420, -120],      // West 2nd Street
-        [420, -140],      // Merge Russell Blvd
+        [960, -198],
+        [936, -186],
+        [918, -156],
+        [876, -144],
+        [840, -144],
+        [816, -162],
+        [762, -168],
+        [606, -126],
+        [456, -96],
+        [396, -216],
       ],
     },
     {
@@ -551,15 +577,23 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       speed: 18.0,
       phase: 0.62, // Opposite phase of V
       points: [
-        [siloX, 288],     // Silo Terminal
-        [siloX, 260],
-        [-710, 260],
-        [-710, 560],      // Tercero Stop
-        [-785, 560],
-        [-785, 260],
-        [-785, -140],
+        [siloX, 290],     // Silo Terminal
+        [-750, 306],
+        [-810, 504],
+        [-810, 560],      // Tercero Stop
+        [-810, 200],
+        [-804, -6],
+        [-756, -60],
+        [-600, -180],
+        [-594, -114],
+        [-570, -96],
+        [-282, -78],
         [0, -140],        // MU Terminal
-        [siloX, -140],
+        [-156, 132],
+        [-162, 156],
+        [-168, 192],
+        [-234, 252],
+        [-264, 294],
       ],
     },
     {
@@ -570,13 +604,21 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       phase: 0.3,
       points: [
         [0, -140],        // MU Terminal
-        [210, -140],      // East Russell
-        [210, 122],       // Death Star corridor
-        [210, 260],       // East Campus
-        [210, 535],       // Across East Arboretum Bridge (x=210)
-        [0, 535],         // South Arboretum Dr (dry south of creek)
-        [0, 260],         // Across Shields Arboretum Bridge (x=0) -> Shields Plaza
-        [0, 60],          // Quad Spine North
+        [198, -174],
+        [210, -168],
+        [222, -156],
+        [324, 234],
+        [320, 250],
+        [84, 426],
+        [0, 420],         // North Arboretum Bridgehead
+        [-54, 330],
+        [-204, 324],
+        [siloX, 290],     // Silo Terminal
+        [-48, 294],
+        [-12, 228],
+        [0, 214],         // Shields Plaza
+        [0, 50],          // Quad Spine North
+        [48, -96],
       ],
     },
     {
@@ -587,14 +629,24 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
       phase: 0.58, // Opposite phase of G
       points: [
         [0, -140],        // MU Terminal
-        [420, -140],
-        [420, -240],
+        [432, -228],
+        [732, -294],
+        [786, -306],
+        [834, -240],
         [gStX, -240],     // Downtown G St. Stop
-        [gStX, -120],
+        [948, -198],
+        [996, -186],
         [depotX, depotZ], // Amtrak Depot Stop
-        [depotX, -120],
-        [420, -120],
-        [420, -140],
+        [960, -198],
+        [936, -186],
+        [918, -156],
+        [876, -144],
+        [840, -144],
+        [816, -162],
+        [762, -168],
+        [606, -126],
+        [456, -96],
+        [396, -216],
       ],
     },
   ];

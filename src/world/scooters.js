@@ -17,6 +17,7 @@
  * Model convention: forward = -Z, yaw = Math.atan2(-fx, -fz) (matches Three.js rotation.y & minimap).
  */
 import * as THREE from 'three';
+import { wallDistance } from './footprint.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -132,14 +133,94 @@ function isTypingTarget(el) {
  * Create the 10 hostile Rogue E-Scooter Opps across Davis.
  * @param {any} scene
  * @param {any} terrain
- * @param {{ bus?: any }} [options]
+ * @param {{ bus?: any, getColliders?: ((x: number, z: number, radius?: number) => any[]) | null }} [options]
  */
-export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
+export function createScooterOpps(scene, terrain, { bus = DavisBus, getColliders = null } = {}) {
   const root = new THREE.Group();
   root.name = 'RogueScooterOpps';
   scene.add(root);
 
   const rng = seededRng(53099);
+
+  /** Push an Opp cleanly outside any building polygon, AABB, or circle collider */
+  function resolveOppWalls(opp, radius = 0.72) {
+    if (typeof getColliders !== 'function') return;
+    const cols = getColliders(opp.x, opp.z, 18);
+    if (!Array.isArray(cols) || cols.length === 0) return;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let c = 0; c < cols.length; c++) {
+        const col = cols[c];
+        if (!col) continue;
+        let nx = 0;
+        let nz = 0;
+        let pen = 0;
+
+        if (col.kind === 'circle' && Number.isFinite(col.x) && Number.isFinite(col.z) && Number.isFinite(col.radius)) {
+          const dx = opp.x - col.x;
+          const dz = opp.z - col.z;
+          const minD = radius + col.radius;
+          const dSq = dx * dx + dz * dz;
+          if (dSq >= minD * minD) continue;
+          const d = Math.sqrt(dSq) || 1e-4;
+          nx = dx / d;
+          nz = dz / d;
+          pen = minD - d;
+        } else if (col.footprint) {
+          if (
+            Number.isFinite(col.minX) &&
+            (opp.x < col.minX - radius || opp.x > col.maxX + radius || opp.z < col.minZ - radius || opp.z > col.maxZ + radius)
+          ) {
+            continue;
+          }
+          const hit = wallDistance(col, opp.x, opp.z);
+          if (!Number.isFinite(hit.distance) || hit.distance >= radius) continue;
+          nx = Number.isFinite(hit.nx) ? hit.nx : 0;
+          nz = Number.isFinite(hit.nz) ? hit.nz : 0;
+          if (nx === 0 && nz === 0) continue;
+          pen = radius - hit.distance;
+        } else if (
+          Number.isFinite(col.minX) &&
+          Number.isFinite(col.maxX) &&
+          Number.isFinite(col.minZ) &&
+          Number.isFinite(col.maxZ)
+        ) {
+          const cx = Math.max(col.minX, Math.min(col.maxX, opp.x));
+          const cz = Math.max(col.minZ, Math.min(col.maxZ, opp.z));
+          const dx = opp.x - cx;
+          const dz = opp.z - cz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq >= radius * radius) continue;
+          if (dSq > 1e-8) {
+            const d = Math.sqrt(dSq);
+            nx = dx / d;
+            nz = dz / d;
+            pen = radius - d;
+          } else {
+            const dL = Math.abs(opp.x - col.minX);
+            const dR = Math.abs(col.maxX - opp.x);
+            const dT = Math.abs(opp.z - col.minZ);
+            const dB = Math.abs(col.maxZ - opp.z);
+            const m = Math.min(dL, dR, dT, dB);
+            if (m === dL) { nx = -1; pen = dL + radius; }
+            else if (m === dR) { nx = 1; pen = dR + radius; }
+            else if (m === dT) { nz = -1; pen = dT + radius; }
+            else { nz = 1; pen = dB + radius; }
+          }
+        } else {
+          continue;
+        }
+
+        opp.x += nx * pen;
+        opp.z += nz * pen;
+        const vn = opp.vx * nx + opp.vz * nz;
+        if (vn < 0) {
+          opp.vx -= vn * nx;
+          opp.vz -= vn * nz;
+        }
+      }
+    }
+  }
 
   /** @type {{ geometries: any[], materials: any[] }} */
   const disposables = { geometries: [], materials: [] };
@@ -157,14 +238,14 @@ export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
   const PATROL_ZONES = [
     { id: 'opp_quad_north', zone: 'Quad North', x: mu.x + 12, z: mu.z + 58, rx: 32, rz: 26 },
     { id: 'opp_quad_south', zone: 'Quad South', x: mu.x - 16, z: mu.z + 150, rx: 34, rz: 28 },
-    { id: 'opp_silo_circle_1', zone: 'Silo Bike Circle', x: silo.x + 6, z: silo.z - 36, rx: 24, rz: 24 },
-    { id: 'opp_silo_circle_2', zone: 'Silo Plaza', x: silo.x + 48, z: 260, rx: 36, rz: 18 },
-    { id: 'opp_shields', zone: 'Shields Plaza', x: shields.x + 18, z: shields.z + 16, rx: 28, rz: 22 },
-    { id: 'opp_death_star', zone: 'Death Star Entrance', x: deathStar.x - 12, z: deathStar.z + 18, rx: 26, rz: 30 },
+    { id: 'opp_silo_circle_1', zone: 'Silo Bike Circle', x: Math.round(silo.x), z: Math.round(silo.z) - 37, rx: 14, rz: 14 },
+    { id: 'opp_silo_circle_2', zone: 'Silo Plaza', x: Math.round(silo.x) + 47, z: 322, rx: 18, rz: 14 },
+    { id: 'opp_shields', zone: 'Shields Plaza', x: Math.round(shields.x) + 24, z: 205, rx: 22, rz: 16 },
+    { id: 'opp_death_star', zone: 'Death Star Entrance', x: Math.round(deathStar.x) - 35, z: -48, rx: 16, rz: 18 },
     { id: 'opp_arb_bridge', zone: 'Arboretum Bridge', x: 0, z: 422, rx: 24, rz: 16 },
-    { id: 'opp_g_street_n', zone: 'Downtown G St. North', x: crazy.x - 14, z: crazy.z + 8, rx: 14, rz: 44 },
-    { id: 'opp_g_street_s', zone: 'Downtown G St. South', x: crazy.x - 40, z: -135, rx: 46, rz: 18 },
-    { id: 'opp_tercero', zone: 'Tercero Path', x: (silo.x + tercero.x) * 0.52, z: 330, rx: 42, rz: 28 },
+    { id: 'opp_g_street_n', zone: 'Downtown G St. North', x: Math.round(crazy.x) - 14, z: -236, rx: 8, rz: 34 },
+    { id: 'opp_g_street_s', zone: 'Downtown G St. South', x: 920, z: -115, rx: 18, rz: 12 },
+    { id: 'opp_tercero', zone: 'Tercero Path', x: -660, z: Math.round(tercero.z) - 251, rx: 26, rz: 20 },
   ];
 
   // Shared geometries & materials for the chaotic Rogue E-Scooter Opps
@@ -698,6 +779,7 @@ export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
         opp.vz *= Math.pow(0.08, safeDt);
         opp.x += opp.vx * safeDt;
         opp.z += opp.vz * safeDt;
+        resolveOppWalls(opp);
         opp.y = safeGroundY(terrain, opp.x, opp.z);
 
         const wobble = Math.sin(clock * 19 + i * 1.3) * 0.36;
@@ -731,6 +813,7 @@ export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
         if (!isSubmerged(terrain, nx, nz)) {
           opp.x = nx;
           opp.z = nz;
+          resolveOppWalls(opp);
         }
         opp.y = safeGroundY(terrain, opp.x, opp.z);
 
@@ -755,6 +838,7 @@ export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
         if (!isSubmerged(terrain, nx, nz)) {
           opp.x = nx;
           opp.z = nz;
+          resolveOppWalls(opp);
         }
         opp.vx *= Math.pow(0.45, safeDt);
         opp.vz *= Math.pow(0.45, safeDt);
@@ -835,6 +919,7 @@ export function createScooterOpps(scene, terrain, { bus = DavisBus } = {}) {
       if (!isSubmerged(terrain, nextX, nextZ)) {
         opp.x = nextX;
         opp.z = nextZ;
+        resolveOppWalls(opp);
       } else {
         // Deflect away from deep Arboretum creek
         opp.vx *= -0.6;

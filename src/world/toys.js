@@ -325,7 +325,7 @@ export const RAMP_SPECS = [
   { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -746, z: 611, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'death_star_courtyard', name: 'Death Star Approach Launch', x: 80, z: -51, yaw: 0, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'corridor_highway', name: 'Corridor Highway Jump', x: 480, z: -60, yaw: -Math.PI * 0.4, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
-  { id: 'g_street_entry', name: 'Downtown G St. Entry Launch', x: 840, z: -220, yaw: -Math.PI * 0.35, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
+  { id: 'g_street_entry', name: 'Downtown G St. Entry Launch', x: 816, z: -244, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
   { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990, z: -175, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
 ];
 
@@ -368,7 +368,7 @@ const GROUND_TOKEN_COORDS = [
   // Shields -> Silo Bike Circle (5 coins)
   [-60, 225], [-120, 210], [-200, 295], [-260, 322], [-287, 345],
   // Death Star -> Corridor -> Downtown G Street (6 coins)
-  [315, 25], [405, -22], [565, -98], [680, -155], [770, -172], [892, -242],
+  [315, 25], [405, -22], [565, -116], [680, -155], [770, -172], [892, -242],
 ];
 
 const ARC_RAMP_IDS = [

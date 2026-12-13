@@ -60,11 +60,6 @@ export async function createWorld({
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
   const billboards = createBillboards(engine.scene, { bus });
-  const ambient = createAmbient(engine.scene, terrain);
-  const entities = createWorldEntities(engine.scene, terrain, { bus });
-  const toys = createToys(engine.scene, terrain, { bus });
-  const unitrans = createUnitrans(engine.scene, terrain, { bus });
-  const scooters = createScooterOpps(engine.scene, terrain, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
   function getColliders(x, z, radius = 25) {
@@ -79,6 +74,12 @@ export async function createWorld({
     }
     return chunkCols.length ? chunkCols.concat(nearLandmarks) : nearLandmarks;
   }
+
+  const ambient = createAmbient(engine.scene, terrain, { getColliders });
+  const entities = createWorldEntities(engine.scene, terrain, { bus });
+  const toys = createToys(engine.scene, terrain, { bus });
+  const unitrans = createUnitrans(engine.scene, terrain, { bus });
+  const scooters = createScooterOpps(engine.scene, terrain, { bus, getColliders });
 
   const player = createPlayerController({
     scene: engine.scene,
