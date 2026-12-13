@@ -15,6 +15,8 @@ import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
 import { createToys } from '../world/toys.js';
+import { createUnitrans } from '../world/unitrans.js';
+import { createScooterOpps } from '../world/scooters.js';
 import { createPlayerController } from '../player/controller.js';
 import { createWorldInteract } from '../player/world_interact.js';
 
@@ -61,6 +63,8 @@ export async function createWorld({
   const ambient = createAmbient(engine.scene, terrain);
   const entities = createWorldEntities(engine.scene, terrain, { bus });
   const toys = createToys(engine.scene, terrain, { bus });
+  const unitrans = createUnitrans(engine.scene, terrain, { bus });
+  const scooters = createScooterOpps(engine.scene, terrain, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
   function getColliders(x, z, radius = 25) {
@@ -83,6 +87,8 @@ export async function createWorld({
     getColliders,
     ambient,
     toys,
+    unitrans,
+    scooters,
     bus,
   });
 
@@ -148,6 +154,8 @@ export async function createWorld({
     ambient.update(dt, p, p.speed);
     entities.update(dt);
     toys?.update?.(dt, p, lightState);
+    unitrans.update(dt, p);
+    scooters.update(dt, p);
     worldInteract.update(dt);
 
     engine.updateCamera(dt, p, p.yaw, p.isBiking);
@@ -167,6 +175,8 @@ export async function createWorld({
     ambient,
     entities,
     toys,
+    unitrans,
+    scooters,
     player,
     worldInteract,
     setCrimeClockGetter(fn) {
@@ -180,6 +190,8 @@ export async function createWorld({
       frameListeners.clear();
       worldInteract.dispose();
       player.dispose();
+      scooters.dispose();
+      unitrans.dispose();
       toys?.dispose?.();
       entities.dispose();
       ambient.dispose();
