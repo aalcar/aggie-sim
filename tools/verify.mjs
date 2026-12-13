@@ -288,5 +288,89 @@ section('ads');
   check('blocked script -> house ad -> reward', bus.count('ads:rewarded') === 1);
 }
 
+// ---------- 3e. petty crimes, missions, rank, extra ads ----------
+section('petty crimes');
+{ // Counterfeit: closed at night, pays or draws 2★ by day
+  const r = rig({ seed: 5 });
+  const c = r.spot('MUSHKAS_CAFE:COUNTER');
+  r.bus.emit('time:tick', { hourFloat: 3 }); r.goto(c.x, c.z); r.tick(0.1);
+  check('counter closed at 3 AM', /closed/.test(r.bus.last('interact:prompt')?.label));
+  r.bus.emit('time:tick', { hourFloat: 12 }); r.tick(0.1);
+  const before = r.wallet.aggieBucks; r.holdE(2.1);
+  const ev = r.bus.last('crime:done');
+  check('counterfeit resolves (cash or 2★)', (ev.kind === 'COUNTERFEIT' && r.wallet.aggieBucks > before) || (ev.kind === 'COUNTERFEIT_CAUGHT' && r.crime.heat.stars >= 2), ev.kind);
+}
+{ // Cow tip + coffee
+  const r = rig({ seed: 2 });
+  const cow = r.spot('TERCERO_COW_0'); r.goto(cow.x, cow.z); r.tick(0.1); r.holdE(1.6);
+  check('cow tip pays $10 + emits cow:tipped', r.wallet.aggieBucks === 30 && !!r.bus.last('cow:tipped'));
+  r.crime.heat.clear();
+  const co = r.spot('COHO_COFFEE'); r.goto(co.x, co.z); r.tick(0.1); r.holdE(0.9);
+  check('coffee costs $5 and gives speed', r.wallet.aggieBucks === 25 && r.bus.last('player:speedMultiplier')?.multiplier === 1.25);
+  r.tick(61);
+  check('caffeine wears off', r.bus.last('player:speedMultiplier')?.multiplier === 1);
+}
+{ // Escape credit + double haul
+  const r = rig();
+  const ds = HIDE_ZONES.find((h) => h.id === 'DEATH_STAR');
+  r.goto(ds.x, ds.z); r.crime.heat.atLeast(3); r.tick(16);
+  check('escape emits crime:done ESCAPE with peak stars', r.bus.log.some(([n, d]) => n === 'crime:done' && d.kind === 'ESCAPE' && d.stars === 3));
+  r.bus.emit('time:tick', { hourFloat: 2.2 });
+  const reg = r.spot('CRAZY_DEEDS:REGISTER'); r.goto(reg.x, reg.z); r.tick(0.1); r.holdE(1.3); r.holdE(9.2);
+  const loot = r.wallet.unbankedLoot; r.crime.heat.clear();
+  const f = r.spot('ARBORETUM_FENCE'); r.goto(f.x, f.z); r.tick(0.1); r.holdE(3.2);
+  check('crack offers double-haul ad', r.bus.last('ads:offer')?.placementId === 'reward_double_haul');
+  const banked = r.wallet.aggieBucks;
+  r.bus.emit('ads:rewarded', { placementId: 'reward_double_haul', grantedAt: 0 });
+  check('double-haul ad pays the haul again', r.wallet.aggieBucks === banked + loot);
+  r.bus.emit('ads:rewarded', { placementId: 'reward_double_haul', grantedAt: 0 });
+  check('double-haul only once', r.wallet.aggieBucks === banked + loot);
+}
+
+section('missions + rank');
+{
+  const { createMissions, missionsForDay, rankFor, RANKS } = await import('../src/crime/missions.js');
+  check('3 distinct missions per day, stable', new Set(missionsForDay('2026-12-12').map((m) => m.id)).size === 3 && missionsForDay('2026-12-12')[0].id === missionsForDay('2026-12-12')[0].id);
+  check('days differ', JSON.stringify(missionsForDay('2026-12-12')) !== JSON.stringify(missionsForDay('2026-12-13')));
+  check('rank thresholds', rankFor(0) === 0 && rankFor(499) === 0 && rankFor(500) === 1 && rankFor(1e9) === RANKS.length - 1);
+  const bus = new Bus(); const storage = memStorage();
+  const wallet = createWallet({ bus, storage });
+  let t = new Date(2026, 11, 12, 15).getTime();
+  const m = createMissions({ bus, wallet, storage, now: () => t });
+  const first = m.today[0];
+  const ev = { kind: first.kind, value: first.sum ? first.goal : 10, stars: 5, night: true };
+  for (let i = 0; i < first.goal && !bus.last('missions:update')?.missions.find((x) => x.id === first.id)?.done; i++) bus.emit('crime:done', ev);
+  check('completing a mission pays its reward', bus.last('missions:update').missions.find((x) => x.id === first.id).done && wallet.aggieBucks >= 20 + first.reward, first.id);
+  check('rank:update carries loot multiplier', bus.last('rank:update')?.lootMultiplier >= 1);
+  const xp = m.xp; for (let i = 0; i < 40; i++) bus.emit('crime:done', { kind: 'RIP' });
+  check('XP ranks you up', m.xp === xp + 6000 && bus.count('rank:up') >= 1 && bus.last('rank:update').lootMultiplier > 1);
+  t += 86400e3; bus.emit('crime:done', { kind: 'BATHROOM' });
+  check('new day resets progress', !Object.keys(m.progress).some((k) => k === first.id) || m.progress[first.id] < first.goal);
+  const m2 = createMissions({ bus: new Bus(), wallet, storage, now: () => t });
+  check('xp persists across reload', m2.xp === m.xp);
+}
+
+section('extra ads');
+{
+  const bus = new Bus(); const storage = memStorage(); const t = fakeTimers();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 100 }));
+  const wallet = createWallet({ bus, storage });
+  let clock = 1e12;
+  const casino = createCasino({ bus, wallet, storage, rng: seeded(1), ...t, now: () => clock });
+  bus.emit('slots:open', { cabinetId: 'CRAZY_HOT_777' });
+  check('slots:open offers timed spins', bus.last('ads:offer')?.placementId === 'reward_timed_spins');
+  bus.emit('ads:rewarded', { placementId: 'reward_timed_spins' });
+  check('timed spins grant 3', wallet.freeSpins === 3);
+  bus.emit('ads:rewarded', { placementId: 'reward_timed_spins' });
+  check('timed spins respect 4h cooldown', wallet.freeSpins === 3 && casino.timedSpinsReadyAt === clock + 4 * 3600e3);
+
+  let calls = 0, now = 0;
+  const ads = createAds({ bus: new Bus(), ...fakeTimers(), now: () => now, adBreak: (o) => { if (o.type === 'next') calls++; } });
+  check('no interstitial in first 2 min', ads.interstitial() === false && calls === 0);
+  now = 121e3; check('interstitial after grace', ads.interstitial() === true && calls === 1);
+  now = 200e3; check('interstitial capped to 1 per 3 min', ads.interstitial() === false);
+  now = 302e3; check('interstitial again after gap', ads.interstitial() === true && calls === 2);
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

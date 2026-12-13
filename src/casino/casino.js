@@ -5,13 +5,18 @@
 import { DavisBus, SLOT_CABINETS, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
 import { spinReels, evaluate, BONUS, FREE_SPIN, JACKPOT_SEED } from './slots.js';
 import { sharedWallet } from '../crime/wallet.js';
+import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
 
 const POT_KEY = 'davisSim.cowPot.v1';
+const TIMED_KEY = 'davisSim.timedSpins.v1';
 
 export function createCasino({
   bus = DavisBus, rng = Math.random, wallet = sharedWallet(), storage = globalThis.localStorage,
-  setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout,
+  setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, now = Date.now,
 } = {}) {
+  const TIMED = EXTRA_PLACEMENTS.REWARDED_TIMED_SPINS;
+  let lastTimed = Number(storage?.getItem(TIMED_KEY)) || 0;
+  const timedReadyAt = () => lastTimed + TIMED.cooldownHours * 3600e3;
   let pot = Number(storage?.getItem(POT_KEY)) || JACKPOT_SEED;
   let bonus = null; // { cabinetId, bet, total, smashesLeft, timer }
   const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
@@ -94,6 +99,16 @@ export function createCasino({
       const amt = Math.round(Number(d?.amount) || 0);
       toast(`Someone just hit the Tercero Cow Jackpot${amt ? ` for $${amt.toLocaleString()}` : ''}! 🐄`, 'good');
     }),
+    bus.on('slots:open', (d) => {
+      if (now() >= timedReadyAt()) bus.emit('ads:offer', { placementId: TIMED.placementId, cabinetId: d?.cabinetId });
+    }),
+    bus.on('ads:rewarded', (d) => {
+      if (d?.placementId !== TIMED.placementId || now() < timedReadyAt()) return;
+      lastTimed = now();
+      try { storage?.setItem(TIMED_KEY, String(lastTimed)); } catch { /* ignore */ }
+      wallet.addSpins(TIMED.rewardSpins);
+      toast(`+${TIMED.rewardSpins} free spins. Next batch in ${TIMED.cooldownHours}h.`, 'good');
+    }),
     bus.on('ads:rewarded', (d) => {
       const p = AD_PLACEMENTS.REWARDED_SLOT_SPINS;
       if (d?.placementId !== p.placementId) return;
@@ -104,7 +119,7 @@ export function createCasino({
   ];
   emitPot();
 
-  return { spin, smash, get pot() { return pot; }, get bonus() { return bonus; }, dispose() { offs.forEach((f) => f()); } };
+  return { spin, smash, get timedSpinsReadyAt() { return timedReadyAt(); }, get pot() { return pot; }, get bonus() { return bonus; }, dispose() { offs.forEach((f) => f()); } };
 }
 
 export const startCasino = () => createCasino();
