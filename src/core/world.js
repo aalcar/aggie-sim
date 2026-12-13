@@ -56,7 +56,13 @@ export async function createWorld({
   engine.setTerrain(terrain);
 
   const chunks = createChunkManager(engine.scene, terrain, lighting);
-  await chunks.load('./data/davis_chunks.json');
+  const [,transit]=await Promise.all([
+    chunks.load('./data/davis_chunks.json'),
+    createUnitrans(engine.scene,terrain,bus).catch(error=>{
+      console.warn('Unitrans unavailable',error);
+      return null;
+    }),
+  ]);
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
   const billboards = createBillboards(engine.scene, { bus });
@@ -78,7 +84,7 @@ export async function createWorld({
   const ambient = createAmbient(engine.scene, terrain, { getColliders });
   const entities = createWorldEntities(engine.scene, terrain, { bus });
   const toys = createToys(engine.scene, terrain, { bus });
-  const unitrans = createUnitrans(engine.scene, terrain, { bus });
+  const unitrans = transit;
 
   const player = createPlayerController({
     scene: engine.scene,
@@ -210,7 +216,7 @@ export async function createWorld({
     player,
     landmarks,
     ambient,
-    billboards,
+    billboards, transit,
   });
 
   // Prime initial chunk streaming around spawn before first frame
@@ -266,7 +272,7 @@ export async function createWorld({
     ambient.update(dt, p, p.speed);
     entities.update(dt);
     toys?.update?.(dt, p, lightState);
-    unitrans.update(dt, p);
+    transit?.update(dt,p);
     worldInteract.update(dt);
 
     engine.updateCamera(dt, p, p.yaw, p.isBiking);
@@ -288,7 +294,7 @@ export async function createWorld({
     toys,
     unitrans,
     player,
-    worldInteract,
+    worldInteract, transit,
     setCrimeClockGetter(fn) {
       currentCrimeGetter = fn;
     },
@@ -304,8 +310,8 @@ export async function createWorld({
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
       worldInteract.dispose();
+      transit?.dispose();
       player.dispose();
-      unitrans.dispose();
       toys?.dispose?.();
       entities.dispose();
       ambient.dispose();

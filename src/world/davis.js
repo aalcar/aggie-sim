@@ -50,7 +50,7 @@ export function buildDavis(map) {
     surface(ring,[],height,color);
   }
   flush('Ground and water');
-  for (const [type,line] of map.paths) {
+  for (const [type,line,,bikes] of map.paths) {
     const [width,y,color] = routes[type];
     for (let i=1;i<line.length;i++) {
       const [x,z] = line[i-1], [u,v] = line[i];
@@ -58,6 +58,12 @@ export function buildDavis(map) {
       if (!length) continue;
       const dx = (v-z)*width/(2*length), dz = (x-u)*width/(2*length);
       quad([x-dx,y,z-dz],[x+dx,y,z+dz],[u+dx,y,v+dz],[u-dx,y,v-dz],color);
+      if(type==='road' && bikes!==false) {
+        for(const side of [-1,1]) {
+          const edge=(a,b,f)=>[a+side*dx*f,.106,b+side*dz*f];
+          quad(edge(x,z,.63),edge(x,z,.95),edge(u,v,.95),edge(u,v,.63),p.bikeLaneGreen);
+        }
+      }
     }
   }
   flush('Transport and streams');

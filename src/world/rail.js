@@ -22,6 +22,18 @@ export function rideFrame(from,elapsed) {
     z:station.track, direction, done:progress>=1};
 }
 
+// Frame the actual landmark groups in the live scene. Davis has a narrow
+// trackside arcade, while Sacramento has a deep forecourt beyond the platform.
+export function railCamera(x,z) {
+  const sac=Math.abs(x-SAC.x)<150;
+  const stop=STOPS[sac?1:0];
+  const focus=x+(stop.x-x)*.32;
+  return {
+    eye:[x+(sac?-19:16),sac?15:12,z+(sac?29:-24)],
+    target:[focus,sac?5:4,z+(sac?-14:6)],
+  };
+}
+
 // Scope the two interaction points to the station level. The shared spot
 // registry drives both the minimap and the existing hold-E payout handlers.
 export function stationServices(spots) {

@@ -1,3 +1,4 @@
+import { shields } from './shields.js';
 /**
  * Procedural 3D Landmarks, Parody Storefronts, Spot Rings & Sweeping Security Cameras
  * for Aggie Simulator.
@@ -6,6 +7,7 @@
  * so buildings, registers, restrooms, bike racks, hide zones, and camera cones align to the meter.
  */
 import * as THREE from 'three';
+import { shop, plaza } from './downtown.js';
 import { buildSacramento } from './sacramento.js';
 import { SAC, STOPS, stationServices } from './rail.js';
 import { station, union, batchArchitecture } from './architecture.js';
@@ -490,23 +492,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     libGroup.position.set(sh.x, libY, libZ);
     root.add(libGroup);
 
-    // Classic tiered Shields Library facade facing -Z (north toward racks)
-    addBox(libGroup, 38, 10.5, 15, 0, 5.25, 0, mats.stucco);
-    addBox(libGroup, 39, 0.9, 16, 0, 10.8, 0, mats.stuccoTrim);
-    addBox(libGroup, 26, 4.5, 11, 0, 13.3, 0.8, mats.stucco);
-    addBox(libGroup, 27, 0.8, 12, 0, 15.8, 0.8, mats.navy);
-    // Brick plinth accent
-    addBox(libGroup, 38.4, 2.2, 15.4, 0, 1.1, 0, mats.brick);
-    // Grand north archway & columns
-    addBox(libGroup, 14, 8.8, 2.8, 0, 4.4, -8.3, mats.stuccoTrim);
-    addBox(libGroup, 6.2, 6.4, 1.2, 0, 3.2, -9.2, mats.windowWarm, false, false);
-    for (const cx of [-6.0, -3.6, 3.6, 6.0]) {
-      addCyl(libGroup, 0.45, 0.52, 8.2, cx, 4.1, -9.8, mats.stuccoTrim, 10);
-    }
-    // Tall reading room windows along north facade
-    for (const wx of [-15, -11, 11, 15]) {
-      addBox(libGroup, 2.4, 5.2, 0.25, wx, 6.2, -7.56, mats.windowWarm, false, false);
-    }
+    shields(libGroup, {
+      box:addBox, cyl:addCyl, mats,
+      material:options=>trackMat(new THREE.MeshStandardMaterial(options)),
+      collide:(x,z,w,d)=>addCollider(sh.x+x,libZ+z,w,d,'SHIELDS_LIBRARY'),
+    });
+    batchArchitecture(libGroup,disposables);
 
     const shSign = createSignCanvas(512, 96, (ctx, w, h) => {
       ctx.fillStyle = '#022851';
@@ -521,17 +512,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       ctx.fillText('SHIELDS LIBRARY', w / 2, h / 2 + 2);
     }, disposables);
     nightNeonMaterials.push(shSign.material);
-    const shSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13, 2.4)), shSign.material);
-    shSignMesh.position.set(0, 9.8, -9.75);
+    const shSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.7, .92)), shSign.material);
+    shSignMesh.position.set(0, 4.36, -9.68);
     shSignMesh.rotation.y = Math.PI; // face north (-Z)
     libGroup.add(shSignMesh);
 
-    // Exact tight colliders matching Shields main mass (38.2x15.2), north portico (14x2.8), and 4 columns
-    addCollider(sh.x, libZ, 38.2, 15.2, 'SHIELDS_LIBRARY', 16.2);
-    addCollider(sh.x, libZ - 8.3, 14.0, 2.8, 'SHIELDS_LIBRARY_PORTICO', 9.0);
-    for (const cx of [-6.0, -3.6, 3.6, 6.0]) {
-      addCircleCollider(sh.x + cx, libZ - 9.8, 0.52, 'SHIELDS_LIBRARY_COLUMN', 8.4);
-    }
 
     // 3 Steel Bike Racks at SHIELDS_RACK_0/1/2: (sh.x + [-12, 0, 12], sh.z - 12)
     const bikeColors = [0xffbf00, 0xd93829, 0x2e8b57, 0x3b82f6, 0x022851, 0xf97316, 0xe11d48];
@@ -1088,6 +1073,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const stZ = dep.z - 16;
     const stY = safeGroundY(terrain, dep.x, stZ);
     const depGroup = new THREE.Group();
+    depGroup.name='Davis Station';
     depGroup.position.set(dep.x, stY, stZ);
     root.add(depGroup);
 
@@ -1308,6 +1294,28 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     },
   };
 
+  const shopGlass=trackMat(new THREE.MeshStandardMaterial({
+    color:0x92c6d0,roughness:.18,transparent:true,opacity:.24,depthWrite:false,side:THREE.DoubleSide,
+  }));
+  plaza(root,{
+    box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
+    ground:(x,z)=>safeGroundY(terrain,x,z),
+    label(parent,name,x,y,z) {
+      const sign=createSignCanvas(768,80,(ctx,w,h)=>{
+        ctx.fillStyle='#213237';
+        ctx.fillRect(0,0,w,h);
+        ctx.fillStyle='#fff0c4';
+        ctx.font='bold 50px Georgia, serif';
+        ctx.textAlign='center';
+        ctx.fillText(name,w/2,57,w-40);
+      },disposables);
+      const panel=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8,.84)),sign.material);
+      panel.position.set(x,y,z);
+      panel.rotation.y=Math.PI/2;
+      parent.add(panel);
+    },
+  });
+
   for (const store of Object.values(PARODY_TARGETS)) {
     const pos = latLonToWorld(store.lat, store.lon);
     const sy = safeGroundY(terrain, pos.x, pos.z);
@@ -1317,27 +1325,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     sGroup.position.set(pos.x, sy, pos.z);
     root.add(sGroup);
 
-    // Main shop body offset to x in [+2.2, +6.2] (width 4.0, depth 8.0 in Z: [-4.0, +4.0]).
-    // Leaves (0, 0) REGISTER spot AND (+7, 0) BATHROOM spot 100% open & walkable!
-    addBox(sGroup, 4.0, 6.2, 8.0, 4.2, 3.1, 0, theme.wallMat);
-    // Decorative parapet roofline
-    addBox(sGroup, 4.3, 0.65, 8.3, 4.2, 6.45, 0, theme.trimMat);
-
-    // Recessed open front vestibule / porch floor & awning over (0, 0)
-    addBox(sGroup, 3.4, 0.12, 7.6, 0.5, 0.06, 0, mats.stuccoTrim, false, true);
-    const awning = new THREE.Group();
-    awning.position.set(1.0, 3.45, 0);
-    awning.rotation.z = 0.25; // slopes down toward -X street front
-    for (let i = 0; i < 6; i++) {
-      addBox(awning, 2.6, 0.14, 1.24, 0, 0, -3.1 + i * 1.24, i % 2 === 0 ? theme.awningA : theme.awningB);
-    }
-    sGroup.add(awning);
-
-    // Front display windows on west facade (x = 2.15)
-    addBox(sGroup, 0.15, 2.2, 2.2, 2.15, 1.8, -2.3, mats.windowWarm, false, false);
-    addBox(sGroup, 0.15, 2.2, 2.2, 2.15, 1.8, 2.3, mats.windowWarm, false, false);
-    // Open doorway frame in center
-    addBox(sGroup, 0.22, 2.7, 1.8, 2.16, 1.35, 0, mats.darkMetal, false, false);
+    sGroup.name=store.displayName;
+    shop(sGroup,store.id,theme,{box:addBox,mats,collide:addCollider,glass:shopGlass});
 
     // Glowing 3D Cash Register on a counter right at (0.6, 0) — NO collider blocking (0, 0)!
     addBox(sGroup, 0.9, 1.05, 1.9, 0.95, 0.525, 0, mats.wood);
@@ -1356,24 +1345,24 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       ctx.font = 'bold 34px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(store.displayName.toUpperCase(), w / 2, h * 0.4);
+      ctx.fillText(store.displayName.toUpperCase(), w / 2, h * 0.4, w-34);
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '600 22px Inter, sans-serif';
       ctx.fillText(`${store.parodyAddress} • DAVIS`, w / 2, h * 0.77);
     }, disposables);
     nightNeonMaterials.push(storeSign.material);
-    const storeSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.2, 1.8)), storeSign.material);
-    storeSignMesh.position.set(2.12, 4.95, 0);
+    const storeSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.5, 1.52)), storeSign.material);
+    storeSignMesh.position.set(-1.82, 4.96, 0);
     storeSignMesh.rotation.y = -Math.PI / 2;
     sGroup.add(storeSignMesh);
 
     // Side-projecting neon blade sign readable from both North and South (no mirrored back text)
     const bladeGeo = trackGeo(new THREE.PlaneGeometry(1.8, 0.9));
     const bladeFront = new THREE.Mesh(bladeGeo, storeSign.material);
-    bladeFront.position.set(1.2, 5.1, -4.11);
+    bladeFront.position.set(-2.58, 5.1, -3.01);
     sGroup.add(bladeFront);
     const bladeBack = new THREE.Mesh(bladeGeo, storeSign.material);
-    bladeBack.position.set(1.2, 5.1, -4.19);
+    bladeBack.position.set(-2.58, 5.1, -3.09);
     bladeBack.rotation.y = Math.PI;
     sGroup.add(bladeBack);
 
@@ -1398,8 +1387,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     restSignMesh.rotation.y = Math.PI / 2;
     sGroup.add(restSignMesh);
 
-    // Collider ONLY on main shop core (exact 4.0 x 8.0 x 6.78m parapet height) — keeps (0,0) register, (+7,0) bathroom, (-8,0) camera 100% clear!
-    addCollider(pos.x + 4.2, pos.z, 4.0, 8.0, `STORE_${store.id}`, 6.78);
+    batchArchitecture(sGroup,disposables);
   }
 
   // =========================================================================

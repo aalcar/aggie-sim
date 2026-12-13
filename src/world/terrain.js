@@ -4,6 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
+import { LAKES, REDWOODS, WATERWAY } from './arboretum.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
@@ -27,38 +28,79 @@ const SILO_PIT_CENTER = { x: -290, z: 360 };
 const SILO_PIT_RADIUS = 14;
 const SILO_PIT_FLOOR_Y = -3.4;
 
-const WATER_MIN_X = -650;
-const WATER_MAX_X = 650;
-const WATER_HALF_WIDTH = 24;
-const WATER_BED_DEPTH = -2.8;
 const WATER_SURFACE_Y = -1.6;
 
+// OSM bridge endpoints and half widths. Extend decks onto both dry banks.
 const BRIDGES = [
-  { name: 'Shields Arboretum Bridge', x: 0, halfWidth: 4.5 },
-  { name: 'Silo Path Bridge', x: -287, halfWidth: 4.5 },
-  { name: 'East Arboretum Bridge', x: 210, halfWidth: 4.5 },
-];
+  [-649.1,1071.7,-643.9,1091.5,2.4], [634.5,190.3,636.5,203.7,1.7],
+  [-349.7,940.6,-336.1,957.1,1.7], [-230.8,885.7,-230.4,848.7,5.5],
+  [-236.9,847.8,-237.8,888.7,1.6], [-223.8,882.3,-223.6,845.7,1.6],
+  [-65.4,792.2,-73.3,777.4,1.7], [65.9,709.2,60.4,684.4,11.4],
+  [115.8,618.6,102.2,611,1.7], [193.3,369.7,209.4,376.4,1.7],
+  [326,263.3,329.7,281,1.7], [334.5,247.5,338.9,267.8,5.5],
+  [416.1,228.3,408.3,200.8,2.4], [494.2,192.8,496.4,204.2,1.7],
+  [659,197,653.1,205.5,1.7],
+].map(([a,b,c,d,w]) => ({
+  x:(a+c)/2, z:(b+d)/2, w, angle:Math.atan2(c-a,d-b),
+  span:Math.max(27, Math.hypot(c-a,d-b)+5),
+}));
 
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
-/** Deterministic centerline Z of the Arboretum Waterway / Putah Creek */
-export function zWater(x) {
-  return 455 + 32 * Math.sin(x * 0.0042) + 14 * Math.cos(x * 0.0019);
+// Index nearby shoreline features so a normal height query in town is O(1).
+const cellKey = (x,z) => Math.floor(x/64)*65536+Math.floor(z/64);
+const shores = new Map();
+function indexShore(points, closed) {
+  const xs = points.map(p=>p[0]), zs = points.map(p=>p[1]);
+  for (let x=Math.min(...xs)-32; x<=Math.max(...xs)+96; x+=64) {
+    for (let z=Math.min(...zs)-32; z<=Math.max(...zs)+96; z+=64) {
+      const key=cellKey(x,z);
+      if (!shores.has(key)) shores.set(key,[]);
+      shores.get(key).push({points,closed});
+    }
+  }
+}
+for (let i=1;i<WATERWAY.length;i++) indexShore(WATERWAY.slice(i-1,i+1),false);
+for (const lake of LAKES) indexShore(lake,true);
+
+// Signed metres from the water's edge. Creek and lake beds form one surface.
+function shoreDistance(x,z) {
+  const nearby=shores.get(cellKey(x,z));
+  if (!nearby) return Infinity;
+  let distance=Infinity;
+  for (const {points,closed} of nearby) {
+    let nearest=Infinity, inside=false;
+    for (let i=closed?0:1,j=closed?points.length-1:0;i<points.length;j=i++) {
+      const [u,v]=points[j], [a,b]=points[i];
+      const dx=a-u, dz=b-v;
+      const t=Math.max(0,Math.min(1,((x-u)*dx+(z-v)*dz)/(dx*dx+dz*dz)));
+      nearest=Math.min(nearest,(x-u-t*dx)**2+(z-v-t*dz)**2);
+      if ((v>z)!==(b>z) && x<u+dx*(z-v)/dz) inside=!inside;
+    }
+    // Tighter banks under the eastern paths and Mrak Hall Drive.
+    const width=5-2.6*Math.max(smoothstep(295,330,x),1-smoothstep(20,45,Math.abs(x-64)));
+    const margin=closed ? (inside?-1:1)*Math.sqrt(nearest) : Math.sqrt(nearest)-width;
+    distance=Math.min(distance,margin);
+  }
+  return distance;
 }
 
-/** Compute the raw creek channel height before culvert/bridges */
-function getRawCreekHeight(x, z) {
-  if (x < WATER_MIN_X || x > WATER_MAX_X) return 0;
-  const dz = Math.abs(z - zWater(x));
-  if (dz >= WATER_HALF_WIDTH) return 0;
-
-  const xFade = smoothstep(WATER_MIN_X, WATER_MIN_X + 60, x)
-    * (1 - smoothstep(WATER_MAX_X - 60, WATER_MAX_X, x));
-  const cross = 1 - smoothstep(5.5, WATER_HALF_WIDTH, dz);
-  return WATER_BED_DEPTH * cross * xFade;
+// Local low knolls in the western gardens. Leave city blocks and roads level.
+const KNOLLS = [
+  [-1060,1385,68,57,3.7], [-1220,1286,57,38,2.8], [-917,1177,57,41,2.3],
+  [-680,1220,65,48,3.1], [-545,1135,57,37,1.9],
+];
+function relief(x,z) {
+  if (x>-470 || z<1090) return 0;
+  let y=0;
+  for (const [u,v,w,h,rise] of KNOLLS) {
+    const f=Math.max(0,1-((x-u)/w)**2-((z-v)/h)**2);
+    y+=rise*f*f;
+  }
+  return y;
 }
 
 /** Compute Silo Sub-Basement Speakeasy pit height with smooth NE ramp */
@@ -69,7 +111,7 @@ function getSiloPitHeight(x, z) {
   if (r >= 21) return 0;
 
   // Direction toward north-east (+X, -Z) gets a gentle extended ramp out to 20.5m
-  const neDot = r > 0.001 ? ((dx * 0.7071 - dz * 0.7071) / r) : 0;
+  const neDot = r > 0.001 ? ((dx * Math.SQRT1_2 - dz * Math.SQRT1_2) / r) : 0;
   const rampBias = smoothstep(0.15, 0.85, neDot);
   const outerRadius = SILO_PIT_RADIUS + rampBias * 6.5; // 14m around pit, 20.5m along NE ramp
   const innerRadius = 7.2;
@@ -82,8 +124,8 @@ function getSiloPitHeight(x, z) {
 }
 
 /** Terrain bed height (used for visual ground mesh so water flows visibly under bridges) */
-function getBedHeight(x, z) {
-  let y = getRawCreekHeight(x, z);
+function getBedHeight(x, z, shore=shoreDistance(x,z)) {
+  let y = shore < 4 ? 2 * WATER_SURFACE_Y * (1-smoothstep(-4,4,shore)) : relief(x,z);
 
   // Arboretum Culvert Fence dry concrete basin around (87, 455)
   const rc = Math.hypot(x - CULVERT_CENTER.x, z - CULVERT_CENTER.z);
@@ -102,7 +144,7 @@ function getBedHeight(x, z) {
 
   // Silo Sub-Basement Speakeasy sunken concrete court
   const pitY = getSiloPitHeight(x, z);
-  if (pitY < y) {
+  if (pitY < 0 && pitY < y) {
     y = pitY;
   }
 
@@ -113,16 +155,13 @@ function getBedHeight(x, z) {
 function getBridgeFactor(x, z) {
   for (let i = 0; i < BRIDGES.length; i++) {
     const b = BRIDGES[i];
-    const adx = Math.abs(x - b.x);
-    if (adx > b.halfWidth + 1.5) continue;
-    const zc = zWater(b.x);
-    const adz = Math.abs(z - zc);
-    if (adz > WATER_HALF_WIDTH + 3) continue;
-
-    const fx = 1 - smoothstep(b.halfWidth - 0.4, b.halfWidth + 1.2, adx);
-    const fz = 1 - smoothstep(WATER_HALF_WIDTH - 1.0, WATER_HALF_WIDTH + 2.5, adz);
-    const f = fx * fz;
-    if (f > 0) return f;
+    const dx=x-b.x, dz=z-b.z;
+    if (Math.abs(dx)>30 || Math.abs(dz)>30) continue;
+    const across=Math.abs(dx*Math.cos(b.angle)-dz*Math.sin(b.angle));
+    const along=Math.abs(dx*Math.sin(b.angle)+dz*Math.cos(b.angle));
+    if (across<b.w+0.7 && along<b.span/2+1) {
+      return (1-smoothstep(b.w,b.w+0.7,across))*(1-smoothstep(b.span/2,b.span/2+1,along));
+    }
   }
   return 0;
 }
@@ -137,15 +176,7 @@ export function getGroundHeight(x, z) {
 
 /** Returns true when (x, z) is in the submerged Arboretum Waterway */
 export function isWater(x, z) {
-  if (x < WATER_MIN_X || x > WATER_MAX_X) return false;
-  if (getBridgeFactor(x, z) > 0.35) return false;
-
-  // Dry concrete culvert basin at ARBORETUM_FENCE
-  const rc = Math.hypot(x - CULVERT_CENTER.x, z - CULVERT_CENTER.z);
-  if (rc < CULVERT_RADIUS - 2) return false;
-
-  const bedY = getBedHeight(x, z);
-  return bedY < WATER_SURFACE_Y - 0.05;
+  return shoreDistance(x,z)<0 && getGroundHeight(x,z)<WATER_SURFACE_Y;
 }
 
 /** Simple deterministic 2D value noise for subtle Yolo turf variation */
@@ -170,24 +201,10 @@ function smoothNoise(x, z) {
 
 /** Build the high-resolution vertex-colored Yolo plain terrain mesh */
 function buildGroundMesh() {
-  const minX = -1200;
-  const maxX = 1400;
-  const minZ = -700;
-  const maxZ = 1000;
-  const width = maxX - minX; // 2600m
-  const depth = maxZ - minZ; // 1700m
-  const segX = 320;
-  const segZ = 210;
-
-  const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
-  geo.rotateX(-Math.PI / 2);
-
-  const centerX = (minX + maxX) * 0.5;
-  const centerZ = (minZ + maxZ) * 0.5;
-  const pos = geo.attributes.position;
-  const count = pos.count;
-  const colors = new Float32Array(count * 3);
-
+  // A single continuous mesh replaces the overlapping outskirts plane that
+  // used to cover everything below -0.12 m, including the lake and silo pit.
+  const positions=[], colors=[], indices=[], water=[];
+  const vertices=new Map();
   const cTurf = new THREE.Color(P.yoloTurf);
   const cQuadLush = new THREE.Color(0x5b8a42);
   const cRiparian = new THREE.Color(P.arboretumCanopy);
@@ -199,12 +216,14 @@ function buildGroundMesh() {
   const cDowntownPad = new THREE.Color(0x7c8084);
   const cTmp = new THREE.Color();
 
-  for (let i = 0; i < count; i++) {
-    const wx = pos.getX(i) + centerX;
-    const wz = pos.getZ(i) + centerZ;
-    const wy = getBedHeight(wx, wz);
-
-    pos.setXYZ(i, wx, wy, wz);
+  function vertex(wx,wz) {
+    const key=wx*65536+wz;
+    if (vertices.has(key)) return vertices.get(key);
+    const shore=shoreDistance(wx,wz);
+    const wy=getBedHeight(wx,wz,shore);
+    const index=positions.length/3;
+    vertices.set(key,index);
+    positions.push(wx,wy,wz);
 
     // Base Yolo plain turf with organic variation
     const n = smoothNoise(wx * 0.015, wz * 0.015);
@@ -231,19 +250,10 @@ function buildGroundMesh() {
     }
 
     // Arboretum riparian zone & creek bed shading
-    if (wx >= WATER_MIN_X - 20 && wx <= WATER_MAX_X + 20) {
-      const dz = Math.abs(wz - zWater(wx));
-      if (dz < 44) {
-        const rip = 1 - smoothstep(18, 44, dz);
-        cTmp.lerp(cRiparian, rip * 0.45);
-      }
-      if (dz < WATER_HALF_WIDTH) {
-        const bank = 1 - smoothstep(11, WATER_HALF_WIDTH, dz);
-        cTmp.lerp(cBankDirt, bank * 0.65);
-        if (wy < -1.1) {
-          cTmp.lerp(cCreekBed, smoothstep(-1.1, -2.5, wy) * 0.85);
-        }
-      }
+    if (shore<22) {
+      cTmp.lerp(cRiparian,(1-smoothstep(3,22,shore))*0.55);
+      cTmp.lerp(cBankDirt,(1-smoothstep(0,4,shore))*0.88);
+      cTmp.lerp(cCreekBed,1-smoothstep(-3,0,shore));
     }
 
     // Arboretum Culvert Fence dry concrete basin
@@ -260,12 +270,44 @@ function buildGroundMesh() {
       cTmp.lerp(rp < 9 ? cCulvertDark : cCulvert, pw * 0.94);
     }
 
-    colors[i * 3] = cTmp.r;
-    colors[i * 3 + 1] = cTmp.g;
-    colors[i * 3 + 2] = cTmp.b;
+    colors.push(cTmp.r,cTmp.g,cTmp.b);
+    return index;
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  function patch(x,z,u,v) {
+    const a=vertex(x,z), b=vertex(x,v), c=vertex(u,v), d=vertex(u,z);
+    indices.push(a,b,d,b,c,d);
+  }
+  for (let x=-1536;x<1536;x+=64) {
+    for (let z=-768;z<1600;z+=64) {
+      const wet=shores.has(cellKey(x,z));
+      const pit=Math.abs(x+32-SILO_PIT_CENTER.x)<56 && Math.abs(z+32-SILO_PIT_CENTER.z)<56;
+      for (let u=x;u<x+64;u+=16) {
+        for (let v=z;v<z+64;v+=16) {
+          // Refine slopes only. Half the tile diagonal plus the bank width
+          // is under 16 m, so transitions always meet on level ground.
+          const garden=u>=-1312 && u< -464 && v>=1088 && v<1472;
+          const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
+          const bank=wet && shoreDistance(u+8,v+8)<16;
+          const step=pit || basin || bank ? 2 : garden ? 4 : 16;
+          for (let a=u;a<u+16;a+=step) {
+            for (let b=v;b<v+16;b+=step) patch(a,b,a+step,b+step);
+          }
+        }
+      }
+      if (wet) water.push([x,z]);
+    }
+  }
+  // The four farm strips meet the detailed terrain only at its edges.
+  patch(-12000,-2850,-1536,4650);
+  patch(1536,-2850,4000,4650);
+  patch(-1536,-2850,1536,-768);
+  patch(-1536,1600,1536,4650);
+
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
@@ -277,53 +319,33 @@ function buildGroundMesh() {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'YoloPlainTerrain';
   mesh.receiveShadow = true;
-  return mesh;
+  return {mesh,water};
 }
 
-/** Build the curved shimmering Arboretum Waterway ribbon at y = -1.6m */
-function buildWaterMesh() {
-  const segX = 160;
-  const halfW = 19.5;
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-
-  for (let i = 0; i <= segX; i++) {
-    const t = i / segX;
-    const x = WATER_MIN_X + 20 + t * (WATER_MAX_X - WATER_MIN_X - 40);
-    const zc = zWater(x);
-
-    // Dip slightly under the dry concrete culvert basin so water never z-fights through the floor
-    const zNorth = zc - halfW;
-    const zSouth = zc + halfW;
-    const dNorth = Math.hypot(x - CULVERT_CENTER.x, zNorth - CULVERT_CENTER.z);
-    const dSouth = Math.hypot(x - CULVERT_CENTER.x, zSouth - CULVERT_CENTER.z);
-    const yNorth = dNorth < CULVERT_RADIUS ? WATER_SURFACE_Y - 0.35 : WATER_SURFACE_Y;
-    const ySouth = dSouth < CULVERT_RADIUS ? WATER_SURFACE_Y - 0.35 : WATER_SURFACE_Y;
-
-    positions.push(x, yNorth, zNorth);
-    positions.push(x, ySouth, zSouth);
-
-    uvs.push(t * 28, 0);
-    uvs.push(t * 28, 1);
-
-    if (i < segX) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      indices.push(a, b, c, b, d, c);
+// Restrict the reflective layer to tiles along the channel. The sloping
+// terrain clips the shoreline naturally, including both open lake basins.
+function buildWaterMesh(tiles) {
+  const positions=[], colors=[];
+  for (const [x,z] of tiles) {
+    for (let i=x;i<x+64;i+=8) {
+      for (let j=z;j<z+64;j+=8) {
+        if (shoreDistance(i+4,j+4)>7) continue;
+        for (const [u,v] of [[0,0],[0,8],[8,0],[0,8],[8,8],[8,0]]) {
+          positions.push(i+u,WATER_SURFACE_Y,j+v);
+          const depth=smoothstep(-8,2,shoreDistance(i+u,j+v));
+          const color=new THREE.Color(0x146381).lerp(new THREE.Color(0x53bfc0),depth);
+          colors.push(color.r,color.g,color.b);
+        }
+      }
     }
   }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(P.arboretumWater),
+    vertexColors: true,
     emissive: new THREE.Color(0x0b2530),
     emissiveIntensity: 0.25,
     roughness: 0.2,
@@ -377,6 +399,7 @@ function pushBox(out, cx, cy, cz, sx, sy, sz, color) {
 
 /** Build merged Arboretum footbridges + concrete culvert apron + Silo pit floor trim (1 draw call) */
 function buildStructuresMesh() {
+  /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
   const out = { pos: [], norm: [], col: [], idx: [] };
 
   const cWoodDeck = new THREE.Color(0x9b7653);
@@ -385,34 +408,27 @@ function buildStructuresMesh() {
   const cConcreteDark = new THREE.Color(P.concreteShadow);
   const cGoldTrim = new THREE.Color(P.aggieGold);
 
-  // 1. Three Arboretum wooden/concrete footbridges
-  for (const b of BRIDGES) {
-    const zc = zWater(b.x);
-    const spanZ = WATER_HALF_WIDTH * 2 + 4; // 52m
-    const deckW = b.halfWidth * 2; // 9m
-
-    // Main bridge deck sitting cleanly at y = 0 top surface
-    pushBox(out, b.x, -0.18, zc, deckW, 0.36, spanZ, cWoodDeck);
-
-    // Concrete curb edges & side railings
-    for (const side of [-1, 1]) {
-      const rx = b.x + side * (b.halfWidth - 0.2);
-      pushBox(out, rx, 0.08, zc, 0.35, 0.2, spanZ, cConcrete);
-      // Top & mid rail beams
-      pushBox(out, rx, 1.02, zc, 0.16, 0.14, spanZ, cWoodRail);
-      pushBox(out, rx, 0.56, zc, 0.12, 0.1, spanZ, cWoodRail);
-
-      // Rail posts every 6m
-      for (let dz = -24; dz <= 24; dz += 6) {
-        pushBox(out, rx, 0.54, zc + dz, 0.22, 1.08, 0.22, cWoodRail);
+  // Bridge deck, rails and piers share the same local axes as collision.
+  for (const {x,z,w,span,angle} of BRIDGES) {
+    const start=out.pos.length;
+    pushBox(out,0,-0.2,0,2*w,0.4,span,w>4?cConcrete:cWoodDeck);
+    for (const side of [-1,1]) {
+      const edge=side*(w-0.1);
+      pushBox(out,edge,1.08,0,0.14,0.12,span,cWoodRail);
+      pushBox(out,edge,0.54,0,0.09,0.09,span,cWoodRail);
+      const posts=Math.ceil(span/4);
+      for (let i=0;i<=posts;i++) {
+        pushBox(out,edge,0.54,(i/posts-0.5)*span,0.17,1.08,0.17,cWoodRail);
       }
+      for (const v of [-5,5]) pushBox(out,edge*0.8,-1.8,v,0.6,3.2,0.6,cConcreteDark);
     }
-
-    // Concrete support piers descending into creek bed
-    for (const dz of [-14, 0, 14]) {
-      for (const side of [-1, 1]) {
-        pushBox(out, b.x + side * (b.halfWidth - 1.1), -1.7, zc + dz, 0.7, 3.0, 0.7, cConcreteDark);
-      }
+    const c=Math.cos(angle), s=Math.sin(angle);
+    for (let i=start;i<out.pos.length;i+=3) {
+      const u=out.pos[i], v=out.pos[i+2], nx=out.norm[i], nz=out.norm[i+2];
+      out.pos[i]=x+c*u+s*v;
+      out.pos[i+2]=z-s*u+c*v;
+      out.norm[i]=c*nx+s*nz;
+      out.norm[i+2]=-s*nx+c*nz;
     }
   }
 
@@ -448,20 +464,43 @@ function buildStructuresMesh() {
   return mesh;
 }
 
+function buildRedwoods() {
+  const grove=new THREE.Group();
+  grove.name='T. Elliot Weier Redwood Grove';
+  const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18,1,1,9),
+    new THREE.MeshStandardMaterial({color:0x824e37}),REDWOODS.length);
+  const crowns=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,9),
+    new THREE.MeshStandardMaterial(),REDWOODS.length*5);
+  const tree=new THREE.Object3D();
+  REDWOODS.forEach(([x,z],i)=>{
+    const height=25+hash2(x,z)*19;
+    const y=getBedHeight(x,z);
+    tree.position.set(x,y+height*0.42-0.2,z);
+    tree.scale.set(height/46,height*0.84,height/46);
+    tree.updateMatrix();
+    trunks.setMatrixAt(i,tree.matrix);
+    for (let j=0;j<5;j++) {
+      const r=(4.5-j*0.52)*(0.8+0.35*hash2(i,j));
+      tree.position.set(x,y+height*(0.39+0.115*j),z);
+      tree.scale.set(r,height*0.30,r);
+      tree.rotation.y=i+j;
+      tree.updateMatrix();
+      crowns.setMatrixAt(i*5+j,tree.matrix);
+      crowns.setColorAt(i*5+j,new THREE.Color(0x194936).offsetHSL(0,0,j*0.027+hash2(x,j)*0.035));
+    }
+  });
+  trunks.castShadow=crowns.castShadow=true;
+  grove.add(trunks,crowns);
+  return grove;
+}
+
 export function createTerrain(scene) {
   const group = new THREE.Group();
   group.name = 'DavisTerrainGroup';
 
-  const groundMesh = buildGroundMesh();
-  const waterMesh = buildWaterMesh();
-  const structuresMesh = buildStructuresMesh();
-
-  // The western farms extend beyond the detailed corridor terrain.
-  const outskirts=new THREE.Mesh(new THREE.PlaneGeometry(16000,7500),
-    new THREE.MeshStandardMaterial({color:STYLE_GUIDE.palette.yoloTurf}));
-  outskirts.rotation.x=-Math.PI/2;
-  outskirts.position.set(-4000,-.12,900);
-  group.add(groundMesh, waterMesh, structuresMesh,outskirts);
+  const {mesh:groundMesh,water}=buildGroundMesh();
+  const waterMesh=buildWaterMesh(water);
+  group.add(groundMesh, waterMesh, buildStructuresMesh(), buildRedwoods());
   scene.add(group);
 
   let shimmerTime = 0;

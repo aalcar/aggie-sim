@@ -4,7 +4,7 @@ import { createCrime } from '../src/crime/crime.js';
 import { createWallet } from '../src/crime/wallet.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { createWorldInteract } from '../src/player/world_interact.js';
-import { STOPS, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
+import { STOPS, railCamera, rideFrame, RIDE_SECONDS, FENCER, stationServices } from '../src/world/rail.js';
 
 const interaction=createWorldInteract({bus});
 const boards=[];
@@ -19,6 +19,13 @@ for(const from of [0,1]) {
   assert.equal(end.z,STOPS[1-from].track);
   assert.equal(end.x,STOPS[1-from].x);
   assert(end.done);
+  for(let t=0;t<=RIDE_SECONDS;t+=.05) {
+    const frame=rideFrame(from,t);
+    const {eye,target}=railCamera(frame.x,frame.z);
+    assert([...eye,...target].every(Number.isFinite));
+    // The train should separate the camera from the station at both ends.
+    assert((eye[2]-frame.z)*(target[2]-frame.z)<0);
+  }
 }
 assert.deepEqual(boards,[0,1]);
 interaction.dispose();

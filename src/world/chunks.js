@@ -332,6 +332,8 @@ function normalizeBuilding(raw) {
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
+    name:raw.name || '',
+    campusId:typeof raw.photo==='boolean' ? raw.id : null,
     footprint: pts, holes, pitched:raw.pitched, levels:raw.levels,
     cx: sumX / pts.length,
     cz: sumZ / pts.length,
@@ -341,15 +343,163 @@ function normalizeBuilding(raw) {
   };
 }
 
+// Place rotated trim directly into the merged facade buffer. Positive depth is
+// outward from the wall, so the entry can follow any surveyed street angle.
+function facadeBeam(buf,x,z,nx,nz,width,height,depth,y,out,color) {
+  const start=buf.pos.length;
+  appendBox(buf,0,y,0,width,height,depth,color);
+  for(let i=start;i<buf.pos.length;i+=3) {
+    const a=buf.pos[i], b=buf.pos[i+2];
+    buf.pos[i]=x-nz*a+nx*(out-b);
+    buf.pos[i+2]=z+nx*a+nz*(out-b);
+    const u=buf.norm[i],v=buf.norm[i+2];
+    buf.norm[i]=-nz*u-nx*v;
+    buf.norm[i+2]=nx*u-nz*v;
+  }
+}
+
+// A light steel lattice over the museum. Each strip has a different elevation
+// and slope, approximating the changing pitch of the Grand Canopy.
+function museumCanopy(buf,bounds,y,footprint) {
+  const {minX,maxX,minZ,maxZ}=bounds;
+  const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
+  const w=maxX-minX+5,d=maxZ-minZ+4;
+  const white=new THREE.Color(0xeeeae0);
+  const wave=t=>1.35+.85*Math.sin(t*Math.PI*2);
+  // Only place posts over the roof slab, leaving the adjacent paths clear.
+  for(let i=1;i<12;i+=2) for(let j=-4;j<=4;j++) {
+    const px=x+(i/12-.5)*w, pz=z+j*d*.1;
+    let inside=false;
+    footprint.forEach(([ax,az],k)=>{
+      const [bx,bz]=footprint[(k+1)%footprint.length];
+      if((az>pz)!==(bz>pz) && px<ax+(bx-ax)*(pz-az)/(bz-az)) inside=!inside;
+    });
+    const rise=wave(i/12);
+    if(inside) appendBox(buf,px,y+rise/2,pz,.23,rise,.23,white);
+  }
+  for(let i=0;i<=72;i++) {
+    const t=i/72;
+    appendBox(buf,x+(t-.5)*w,y+wave(t),z,.38,.36,d*(.91+.09*Math.sin(4*t)),white);
+  }
+  for(let j=-4;j<=4;j++) for(let i=0;i<12;i++) {
+    const a=wave(i/12), b=wave((i+1)/12);
+    const start=buf.pos.length;
+    appendBox(buf,0,0,z+j*d*.1,Math.hypot(w/12,b-a)+.02,.45,.24,white);
+    const angle=Math.atan2(b-a,w/12), c=Math.cos(angle),s=Math.sin(angle);
+    for(let k=start;k<buf.pos.length;k+=3) {
+      const u=buf.pos[k],v=buf.pos[k+1];
+      buf.pos[k]=x+w*((i+.5)/12-.5)+c*u-s*v;
+      buf.pos[k+1]=y+(a+b)/2-.19+s*u+c*v;
+      const p=buf.norm[k],q=buf.norm[k+1];
+      buf.norm[k]=c*p-s*q;
+      buf.norm[k+1]=s*p+c*q;
+    }
+  }
+}
+
+// Downtown's rotated street grid means the longest wall often faces a
+// neighboring shop. Cast outward to the nearest parallel public street.
+function streetFronts(roads) {
+  const streets=[];
+  for(const r of roads) {
+    if(r.kind!=='road') continue;
+    for(let i=1;i<r.points.length;i++) {
+      const [x,z]=r.points[i-1],[a,b]=r.points[i];
+      if(Math.max(x,a)<365 || Math.min(x,a)>1050 || Math.max(z,b)<-670 || Math.min(z,b)>-45) continue;
+      streets.push({x,z,u:a-x,v:b-z,width:r.width});
+    }
+  }
+  return (x,z,nx,nz)=>{
+    for(const r of streets) {
+      const cross=nx*r.v-nz*r.u;
+      if(!cross || cross*cross<.8*(r.u*r.u+r.v*r.v)) continue;
+      const t=((r.x-x)*nz-(r.z-z)*nx)/cross;
+      if(t<0 || t>1) continue;
+      const gap=(r.x-x+t*r.u)*nx+(r.z-z+t*r.v)*nz-r.width/2;
+      if(gap>1.6 && gap<17) return true;
+    }
+    return false;
+  };
+}
+
+// Inspired by the brick and green storefronts at Second and G. Use the
+// chunk's existing vertex colors and night glazing, with no per-shop meshes.
+const storefronts=[
+  {wall:0xa65d44,roof:0x62514a,trim:0xedd1a0,awning:0x245449},
+  {wall:0xe1c695,roof:0x776a60,trim:0xffeed3,awning:0x974b39},
+  {wall:0xc78e6e,roof:0x765f56,trim:0xf8dfaf,awning:0x274864},
+  {wall:0xbfc4ae,roof:0x706957,trim:0xf1e6cc,awning:0x435651},
+];
+function shopFront(main,windows,x,z,nx,nz,len,y,story,building,palette,trim) {
+  const frame=new THREE.Color(0x293841),accent=new THREE.Color(palette.awning);
+  const beam=(a,w,h,d,cy,out,c)=>facadeBeam(main,x-nz*a,z+nx*a,nx,nz,w,h,d,y+cy,out,c);
+  function pane(a,w,low,high,out=.07) {
+    appendWallQuad(windows,x-nz*(a-w/2)+nx*out,z+nx*(a-w/2)+nz*out,
+      x-nz*(a+w/2)+nx*out,z+nx*(a+w/2)+nz*out,y+low,y+high,nx,nz,trim);
+  }
+  const top=building.height;
+  beam(0,len,.18,.32,top,.13,trim);
+  beam(0,len,.09,.18,top-.29,.08,accent);
+  if(building.name==='Old City Hall' && nx<-.85) {
+    // Paired arched engine bays on the historic fire hall's west elevation.
+    for(const side of [-1,1]) {
+      const a=side*len*.24,w=Math.min(4.7,len*.39);
+      pane(a,w,.08,2.35);
+      for(let k=0;k<16;k++) {
+        const u=(k+.5)/8-1;
+        pane(a+u*w/2,w/16,2.35,2.35+.81*Math.sqrt(1-u*u));
+      }
+      for(let k=-2;k<=2;k++) beam(a+k*w/4,.09,2.35,.13,1.18,.1,frame);
+      beam(a,w,.12,.15,2.35,.09,frame);
+    }
+    return;
+  }
+  const gallery=building.name==='Pence Gallery';
+  const bays=Math.min(9,Math.max(2,Math.round(len/3.6))),pitch=len/bays;
+  const height=Math.min(3.2,story-.29);
+  for(let j=0;j<bays;j++) {
+    const a=(j+.5)*pitch-len/2;
+    const door=j===Math.floor(bays/2);
+    pane(a,pitch-.32,door ? .06 : .44,height);
+    beam(a,.075,height-.1,.12,height/2+.05,.11,frame);
+    beam(a,pitch-.3,.09,.14,height-.53,.11,frame);
+    if(door) {
+      for(const side of [-1,1]) beam(a+side*.18,.045,.48,.11,1.05,.19,trim);
+    } else beam(a,pitch-.18,.15,.28,.4,.13,trim);
+  }
+  if(gallery) {
+    beam(-len*.35,len*.23,top+.6,.34,top/2,.2,new THREE.Color(0xe8b944));
+    for(let k=0;k<=bays;k++) beam(k*pitch-len/2,.14,top,.26,top/2,.11,frame);
+  } else {
+    const count=Math.max(1,Math.round(len/8));
+    for(let j=0;j<count;j++) {
+      const a=((j+.5)/count-.5)*len;
+      beam(a,len/count-.4,.13,1.15,height+.1,.56,accent);
+      beam(a,len/count-.4,.23,.09,height,1.09,accent);
+      beam(a,len/count-.4,.04,.12,height-.1,1.1,trim);
+    }
+  }
+}
+
 /** Extrude one building into main building builder + optional window strip builder + silhouette builder */
-function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder) {
+function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet) {
   const pts = bldg.footprint;
   const n = pts.length;
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
   const yTop = baseY + h;
 
-  const pal = getStylePalette(bldg.style);
+  const id=bldg.campusId;
+  const mondavi=id===1125, museum=id===1321, social=id>=1079 && id<=1082;
+  const downtown=!id && bldg.cx>410 && bldg.cx<1000 && bldg.cz>-615 && bldg.cz<-85;
+  const shop=storefronts[Math.floor(hashVal(bldg.cz,bldg.cx)*storefronts.length)];
+  let pal=mondavi ? {wall:0xd9b588,roof:0x86827c,trim:0xf1efe9} : getStylePalette(bldg.style);
+  if(downtown) {
+    pal=shop;
+    if(bldg.name==='Pence Gallery') pal={...shop,wall:0x9ca4a4};
+    if(bldg.name==='Old City Hall') pal=storefronts[1];
+  }
+  if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
   const roofCol = new THREE.Color(bldg.pitched ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
@@ -361,6 +511,12 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   const trimH = Math.min(0.45, h * 0.09);
   const floors = bldg.levels || Math.max(1, Math.floor((h - 1.2) / 3.4));
 
+  // The longest full wall supplies an estimated public entrance.
+  let front=-1, longest=5;
+  if(id && h>=4) pts.forEach(([x,z],i)=>{
+    const [u,v]=pts[(i+1)%n], len=Math.hypot(u-x,v-z);
+    if(len>longest){longest=len;front=i;}
+  });
   for (let i = 0; i < n; i++) {
     const [x0, z0] = pts[i];
     const [x1, z1] = pts[(i + 1) % n];
@@ -386,6 +542,29 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       appendWallQuad(silBuilder, x0, z0, x1, z1, y0, yTop, nx, nz, silCol);
     }
 
+    const mx=(x0+x1)/2,mz=(z0+z1)/2;
+    const story=(h-trimH)/floors;
+    if(id && len>=5) {
+      const beam=(w,height,d,y,out,col)=>facadeBeam(mainBuilder,mx,mz,nx,nz,w,height,d,baseY+y,out,col);
+      if(social || mondavi || (i===front && floors>1)) {
+        for(let f=1;f<floors;f++) beam(len,.25,social?1.35:.48,f*story,.12,trimCol);
+      }
+      if(i===front) {
+        const frame=new THREE.Color(0x334448);
+        const doorH=Math.min(2.8,story*.86);
+        beam(3.5,doorH,.2,doorH/2,.11,frame);
+        for(const dir of [-1,1]) {
+          const shift=dir*.81;
+          facadeBeam(mainBuilder,mx-nz*shift,mz+nx*shift,nx,nz,1.48,doorH-.3,.06,
+            baseY+doorH/2,.22,new THREE.Color(0x62828a));
+        }
+        const awning=mondavi?Math.min(30,len):Math.min(6,len);
+        beam(awning,.25,mondavi?7:1.7,mondavi?8:doorH+.18,mondavi?3.45:.8,trimCol);
+      }
+    }
+
+    const retail=downtown && len>=5 && story>=2.8 && facesStreet(mx,mz,nx,nz);
+    if(retail) shopFront(mainBuilder,winBuilder,mx,mz,nx,nz,len,baseY,story,bldg,pal,trimCol);
     // Window strip bands (offset 0.08m outward to prevent z-fighting)
     if (winBuilder && len >= 3.2) {
       const margin = Math.min(1.1, len * 0.14);
@@ -396,15 +575,16 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       const wx1 = x0 + dx * t1 + nx * 0.08;
       const wz1 = z0 + dz * t1 + nz * 0.08;
 
-      for (let fl = 0; fl < floors; fl++) {
-        const story=(h-trimH)/floors;
-        const glass=bldg.style==='glass';
+      for (let fl = retail ? 1 : 0; fl < floors; fl++) {
+        const glass=mondavi ? nz>.35 || nx>.55 : museum || bldg.style==='glass';
+        if(mondavi && !glass) continue;
         const wy0=baseY+(fl+(glass ? .09:.31))*story;
         const wy1=baseY+(fl+(glass ? .94:.79))*story;
         const bays=Math.max(1,Math.floor(len/(glass?2.4:bldg.style==='industrial'?12:4)));
-        const gap=glass ? .03:bldg.style==='dorm' ? .48:.24;
+        const gap=social ? .12:glass ? .03:bldg.style==='dorm' ? .48:.24;
         for(let j=0;j<bays;j++) {
           const a=(j+gap*.5)/bays, b=(j+1-gap*.5)/bays;
+          if(fl===0 && i===front && a<.5+1.7/(len-2*margin) && b>.5-1.7/(len-2*margin)) continue;
           appendWallQuad(winBuilder,wx0+(wx1-wx0)*a,wz0+(wz1-wz0)*a,
             wx0+(wx1-wx0)*b,wz0+(wz1-wz0)*b,wy0,wy1,nx,nz,winCol);
         }
@@ -472,7 +652,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 }
 
 /** Append a ribbon polyline onto a geometry builder, conforming smoothly to terrain height */
-function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight) {
+function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight, lateral = 0) {
   if (!Array.isArray(rawPts) || rawPts.length < 2) return;
 
   // Subdivide long segments (~14m max) so ribbons conform cleanly across bridges & slopes
@@ -511,10 +691,10 @@ function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight)
     const rx = -tz;
     const rz = tx;
 
-    const lx = x - rx * halfW;
-    const lz = z - rz * halfW;
-    const rxp = x + rx * halfW;
-    const rzp = z + rz * halfW;
+    const lx = x + rx * (lateral - halfW);
+    const lz = z + rz * (lateral - halfW);
+    const rxp = x + rx * (lateral + halfW);
+    const rzp = z + rz * (lateral + halfW);
 
     const yl = (getGroundHeight ? getGroundHeight(lx, lz) : 0) + yOffset;
     const yr = (getGroundHeight ? getGroundHeight(rxp, rzp) : 0) + yOffset;
@@ -653,7 +833,17 @@ export function createChunkManager(scene, terrain, lighting) {
     roughness: 0.55,
     metalness: 0.4,
   });
-  lighting?.registerWindowMaterial?.(streetlampMat, 'streetlamp');
+  lighting?.registerWindowMaterial?.(streetlampMat, {kind:'streetlamp',scale:3.2});
+  // Shared soft pavement glow for distant fixtures. Only nearby bulbs cast
+  // dynamic light on the player, vehicles, signs and surrounding walls.
+  const spill=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,
+    blending:THREE.AdditiveBlending,depthWrite:false,opacity:0,fog:false});
+  const fixtures=[];
+  const lights=Array.from({length:3},()=>{
+    const light=new THREE.PointLight(0xffdeaa,0,24,1.65);
+    rootGroup.add(light);
+    return light;
+  });
 
   const silhouetteMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -673,6 +863,7 @@ export function createChunkManager(scene, terrain, lighting) {
   /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
   let roadSegments = [];
+  let facesStreet=streetFronts([]);
   let usingFallbackData = false;
   let isCampusOnlyMode = false;
   /** @type {number} */
@@ -721,6 +912,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const cWalk = new THREE.Color(0xc9bca6);
     const cAsphalt = new THREE.Color(P.asphaltRoad);
     const cStripe = new THREE.Color(0xd9c27a);
+    const laneEdge = new THREE.Color(0xf5f1db);
     const cBikeGreen = new THREE.Color(P.bikeLaneGreen);
     const cIsland = new THREE.Color(P.deathStarConcrete);
     const cBallast = new THREE.Color(0x5a554c);
@@ -739,6 +931,9 @@ export function createChunkManager(scene, terrain, lighting) {
       arr.push({ x, z });
     };
 
+    if(roads.length) {
+      for(const [x,z] of [[-30,-230],[-20,-184],[-8,-210],[-350,300],[-316,300],[-298,300]]) addAutoLamp(x,z);
+    }
     const normalizedRoads = [];
 
     for (let i = 0; i < roads.length; i++) {
@@ -790,30 +985,40 @@ export function createChunkManager(scene, terrain, lighting) {
         appendRibbonPolyline(asphaltBuilder, pts, width, 0.05, cAsphalt, getGround);
         // Subtle center lane stripe
         if (rawType !== 'service') appendRibbonPolyline(asphaltBuilder, pts, 0.24, 0.062, cStripe, getGround);
-        // Painted green UC Davis bike shoulder lanes on wider avenues
-        if (width >= 9.5) {
-          const leftLane = [];
-          const rightLane = [];
-          const off = width * 0.5 - 0.85;
-          for (let k = 0; k < pts.length; k++) {
-            const prev = pts[Math.max(0, k - 1)];
-            const next = pts[Math.min(pts.length - 1, k + 1)];
-            let tx = next[0] - prev[0];
-            let tz = next[1] - prev[1];
-            const l = Math.hypot(tx, tz) || 1;
-            tx /= l;
-            tz /= l;
-            const rx = -tz * off;
-            const rz = tx * off;
-            leftLane.push([pts[k][0] - rx, pts[k][1] - rz]);
-            rightLane.push([pts[k][0] + rx, pts[k][1] + rz]);
+        // Sample the same cross sections as the asphalt so both shoulders
+        // stay on the road around bends. Narrow streets get shared markings.
+        if (rawType === 'road' && r.bikes!==false) {
+          const separate=width>=7;
+          const offset=separate ? width/2-.85 : width*.27;
+          for(const side of [-1,1]) {
+            if(separate) {
+              appendRibbonPolyline(bikeBuilder,pts,1.52,.068,laneEdge,getGround,side*offset);
+              appendRibbonPolyline(bikeBuilder,pts,1.27,.075,cBikeGreen,getGround,side*offset);
+            }
+            let nextMark=10;
+            for(let k=1;k<pts.length;k++) {
+              const [x,z]=pts[k-1], dx=pts[k][0]-x, dz=pts[k][1]-z;
+              const len=Math.hypot(dx,dz);
+              if(len<.25) continue;
+              const ux=dx/len, uz=dz/len;
+              for(;nextMark<len;nextMark+=36) {
+                if(nextMark<1.4 || nextMark>len-1.4) continue;
+                const point=(along,across)=>[
+                  x+ux*(nextMark+side*along)-uz*(side*offset+across),
+                  z+uz*(nextMark+side*along)+ux*(side*offset+across),
+                ];
+                const color=separate?laneEdge:cBikeGreen;
+                for(const tip of [.15,1]) {
+                  appendRibbonPolyline(bikeBuilder,[point(tip-.6,-.4),point(tip,0),point(tip-.6,.4)],.16,.093,color,getGround);
+                }
+              }
+              nextMark-=len;
+            }
           }
-          appendRibbonPolyline(bikeBuilder, leftLane, 1.35, 0.062, cBikeGreen, getGround);
-          appendRibbonPolyline(bikeBuilder, rightLane, 1.35, 0.062, cBikeGreen, getGround);
         }
       }
 
-      // Collect roadside lamp positions spaced ~48m along roads & bike spines
+      // Collect roadside lamp positions spaced ~32m along roads & bike spines
       if (isBike || rawType === 'road') {
         let accum = 20;
         for (let k = 0; k < pts.length - 1; k++) {
@@ -831,7 +1036,7 @@ export function createChunkManager(scene, terrain, lighting) {
               x0 + (x1 - x0) * f + nx * sideOffset * side,
               z0 + (z1 - z0) * f + nz * sideOffset * side,
             );
-            accum += 48;
+            accum += 32;
           }
           accum -= segLen;
         }
@@ -873,6 +1078,7 @@ export function createChunkManager(scene, terrain, lighting) {
     }
 
     roadSegments = normalizedRoads;
+    facesStreet=streetFronts(roadSegments);
     return autoLampsByChunk;
   }
 
@@ -895,6 +1101,8 @@ export function createChunkManager(scene, terrain, lighting) {
     const silBuilder = createBuilder();
     const treeBuilder = createBuilder();
     const lampBuilder = createBuilder(true);
+    /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
+    const pools=createBuilder();
 
     const colliders = [];
 
@@ -904,7 +1112,8 @@ export function createChunkManager(scene, terrain, lighting) {
       const b = normalizeBuilding(rawBuildings[i]);
       if (!b) continue;
       const baseY = getGround(b.cx, b.cz);
-      appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder);
+      if(b.name==='Pence Gallery') { b.height=8.6; b.levels=2; }
+      appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
       if (
         isValidCollider(b.aabb) &&
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
@@ -1004,6 +1213,16 @@ export function createChunkManager(scene, terrain, lighting) {
       const baseY = getGround(lx, lz);
       const lh = Number(l.height ?? 5.6);
 
+      fixtures.push({x:lx+.85,y:baseY+lh-.45,z:lz});
+      const start=pools.pos.length/3;
+      for(let j=0;j<=16;j++) {
+        const angle=j*Math.PI/8;
+        const x=lx+.85+(j?11*Math.cos(angle):0),z=lz+(j?11*Math.sin(angle):0);
+        pools.pos.push(x,getGround(x,z)+.095,z);
+        pools.norm.push(0,1,0);
+        pools.col.push(j?0:1,j?0:.68,j?0:.32);
+        if(j) pools.idx.push(start,start+1+j%16,start+j);
+      }
       // Pole shaft & arm (uvU = 0.25 -> non-emissive)
       appendBox(lampBuilder, lx, baseY + lh * 0.5, lz, 0.18, lh, 0.18, cPole, 0.25);
       appendBox(lampBuilder, lx + 0.45, baseY + lh - 0.08, lz, 0.95, 0.14, 0.16, cPole, 0.25);
@@ -1038,6 +1257,11 @@ export function createChunkManager(scene, terrain, lighting) {
       drawCalls++;
     }
 
+    const poolGeo=buildBufferGeometry(pools);
+    if(poolGeo) {
+      fullGroup.add(new THREE.Mesh(poolGeo,spill));
+      drawCalls++;
+    }
     const lampGeo = buildBufferGeometry(lampBuilder);
     if (lampGeo) {
       const m = new THREE.Mesh(lampGeo, streetlampMat);
@@ -1079,6 +1303,7 @@ export function createChunkManager(scene, terrain, lighting) {
         rootGroup.remove(rec.silMesh);
       }
     }
+    fixtures.length=0;
     chunkMap.clear();
     lastPlayerCx = Number.NaN;
     lastPlayerCz = Number.NaN;
@@ -1195,6 +1420,19 @@ export function createChunkManager(scene, terrain, lighting) {
     const pcx = Math.floor(px / chunkSize);
     const pcz = Math.floor(pz / chunkSize);
 
+    const night=Math.min(1,lighting?.getState?.().streetlampIntensity??0);
+    spill.opacity=night*.27;
+    const candidates=[];
+    if(night>.02) for(const f of fixtures) {
+      const d=(f.x-px)**2+(f.z-pz)**2;
+      if(d<42**2) candidates.push({f,d});
+    }
+    candidates.sort((a,b)=>a.d-b.d);
+    lights.forEach((light,i)=>{
+      const c=candidates[i];
+      light.intensity=c?night*105*Math.min(1,(42-Math.sqrt(c.d))/14):0;
+      if(c) light.position.set(c.f.x,c.f.y,c.f.z);
+    });
     if (pcx === lastPlayerCx && pcz === lastPlayerCz) return;
     lastPlayerCx = pcx;
     lastPlayerCz = pcz;

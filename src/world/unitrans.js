@@ -1,79 +1,12 @@
-/**
- * Iconic UC Davis Unitrans Red London Double-Decker Buses & Glowing Bus Stop Shelters.
- *
- * Features:
- *  - 6 moving 3D Unitrans Red Double-Decker Buses (#C8102E + Aggie Gold stripe) with
- *    upper & lower deck warm glowing windows, spinning black tires, glowing headlights,
- *    red tail-lights, and dynamic CanvasTexture glowing amber LED headsigns (front & sides).
- *  - 6 glowing 3D Unitrans Bus Stop Shelters along Davis road corridors with 3.2s dwell stops.
- *  - Bus-surfing roof physics + ground-level collision honk via checkBusInteraction().
- *  - Emits 'unitrans:update' at ~6 Hz and 'unitrans:honk' on bumper collisions.
- *
- * Model convention: forward = -Z, yaw = Math.atan2(-fx, -fz) (matches Three.js rotation.y & minimap).
- */
-import * as THREE from 'three';
-import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
-import {
-  UNITRANS_STOPS,
-  UNITRANS_ROUTES,
-  roundPolylineCorners,
-} from './unitrans_routes.js';
-
+import * as THREE from 'three';
+import {service,journey,terminalIslands} from './transit.js';
 const P = STYLE_GUIDE.palette;
 const UNITRANS_RED = 0xc8102e;
-const DWELL_SECONDS = 3.2;
 const BUS_ROOF_HEIGHT = 4.35;
 const BUS_SURF_MIN_Y = 3.2;
 const BUS_HALF_W = 1.42;
 const BUS_HALF_L = 5.4;
-
-/**
- * @typedef {{ id: string, name: string, roadX: number, roadZ: number, shelterX: number, shelterZ: number, shelterYaw: number, lines: string }} BusStopDef
- * @typedef {{ id: string, line: string, headsign: string, speed: number, phase: number, points: Array<[number, number]> }} RouteDef
- * @typedef {{
- *   id: string,
- *   line: string,
- *   headsign: string,
- *   group: any,
- *   wheels: any[],
- *   tailMat: any,
- *   points: Array<[number, number]>,
- *   segLengths: number[],
- *   cumLengths: number[],
- *   totalLength: number,
- *   stopDists: Array<{ dist: number, stopId: string }>,
- *   dist: number,
- *   cruiseSpeed: number,
- *   speed: number,
- *   dwellTimer: number,
- *   lastStopIdx: number,
- *   x: number,
- *   y: number,
- *   z: number,
- *   vx: number,
- *   vz: number,
- *   yaw: number,
- *   wheelSpin: number,
- *   honkCooldown: number,
- *   stopped: boolean,
- * }} BusRecord
- */
-
-/** @param {any} terrain @param {number} x @param {number} z */
-function safeGroundY(terrain, x, z) {
-  if (terrain && typeof terrain.getGroundHeight === 'function') {
-    const h = terrain.getGroundHeight(x, z);
-    return Number.isFinite(h) ? h : 0;
-  }
-  return 0;
-}
-
-/** @param {number} a */
-function wrapAngle(a) {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
-
 /**
  * Build a glowing amber LED matrix CanvasTexture for Unitrans headsigns.
  * @param {string} line
@@ -154,303 +87,87 @@ function createLedHeadsignMaterial(line, text, isSide, disposables) {
   disposables.materials.push(mat);
   return mat;
 }
-
-/**
- * Build a glowing CanvasTexture sign for a Unitrans Bus Stop Shelter.
- * @param {string} stopName
- * @param {string} linesText
- * @param {{ textures: any[], materials: any[] }} disposables
- */
-function createShelterSignMaterial(stopName, linesText, disposables) {
-  if (typeof document === 'undefined') {
-    const fallback = new THREE.MeshStandardMaterial({
-      color: UNITRANS_RED,
-      emissive: 0xffbf00,
-      emissiveIntensity: 0.5,
-    });
-    disposables.materials.push(fallback);
-    return fallback;
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
-  const ctx = /** @type {CanvasRenderingContext2D | null} */ (canvas.getContext('2d'));
-
-  if (ctx) {
-    ctx.fillStyle = '#022851';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Top Unitrans red header band
-    ctx.fillStyle = '#c8102e';
-    ctx.fillRect(0, 0, canvas.width, 52);
-
-    // Gold accent stripe
-    ctx.fillStyle = '#ffbf00';
-    ctx.fillRect(0, 52, canvas.width, 6);
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText('UNITRANS • UC DAVIS', canvas.width * 0.5, 27);
-
-    ctx.fillStyle = '#ffdf70';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText(stopName.toUpperCase(), canvas.width * 0.5, 92, canvas.width - 28);
-
-    ctx.fillStyle = '#d7e7ff';
-    ctx.font = 'bold 24px "Courier New", monospace';
-    ctx.fillText(`LINES: ${linesText}`, canvas.width * 0.5, 134, canvas.width - 28);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  disposables.textures.push(tex);
-
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    emissiveMap: tex,
-    emissive: new THREE.Color(0xfff0c8),
-    emissiveIntensity: 0.85,
-    roughness: 0.35,
-    metalness: 0.08,
-  });
-  disposables.materials.push(mat);
-  return mat;
-}
-
-/**
- * Compute closed polyline cumulative segment lengths and stop distances.
- * @param {Array<[number, number]>} points
- * @param {BusStopDef[]} stops
- */
-function buildRouteMetrics(points, stops) {
-  const n = points.length;
-  /** @type {number[]} */
-  const segLengths = [];
-  /** @type {number[]} */
-  const cumLengths = [0];
-  let totalLength = 0;
-
-  for (let i = 0; i < n; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % n];
-    const len = Math.max(0.001, Math.hypot(b[0] - a[0], b[1] - a[1]));
-    segLengths.push(len);
-    totalLength += len;
-    cumLengths.push(totalLength);
-  }
-
-  /** @type {Array<{ dist: number, stopId: string, off: number }>} */
-  const matches = [];
-  for (let s = 0; s < stops.length; s++) {
-    const st = stops[s];
-    let bestOff = 6.5;
-    let bestDist = -1;
-    for (let i = 0; i < n; i++) {
-      const a = points[i];
-      const b = points[(i + 1) % n];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const l2 = dx * dx + dz * dz;
-      const u = l2 > 1e-6 ? Math.max(0, Math.min(1, ((st.roadX - a[0]) * dx + (st.roadZ - a[1]) * dz) / l2)) : 0;
-      const px = a[0] + dx * u;
-      const pz = a[1] + dz * u;
-      const d = Math.hypot(px - st.roadX, pz - st.roadZ);
-      if (d <= bestOff) {
-        bestOff = d;
-        bestDist = cumLengths[i] + segLengths[i] * u;
-      }
-    }
-    if (bestDist >= 0) {
-      const normDist = ((bestDist % totalLength) + totalLength) % totalLength;
-      const tooClose = matches.some((m) => {
-        if (m.stopId !== st.id) return false;
-        const delta = Math.abs(m.dist - normDist);
-        return Math.min(delta, totalLength - delta) < 40;
-      });
-      if (!tooClose) {
-        matches.push({ dist: normDist, stopId: st.id, off: bestOff });
-      }
-    }
-  }
-
-  matches.sort((a, b) => a.dist - b.dist);
-  const stopDists = matches.map(({ dist, stopId }) => ({ dist, stopId }));
-
-  return { segLengths, cumLengths, totalLength, stopDists };
-}
-
-/**
- * Sample a closed polyline at arc-length distance `s` (wrapped to [0, totalLength)).
- * @param {Array<[number, number]>} points
- * @param {number[]} segLengths
- * @param {number[]} cumLengths
- * @param {number} totalLength
- * @param {number} s
- */
-function sampleClosedPolyline(points, segLengths, cumLengths, totalLength, s) {
-  const wrapped = ((s % totalLength) + totalLength) % totalLength;
-  const n = points.length;
-  let segIdx = 0;
-  for (let i = 0; i < n; i++) {
-    if (wrapped <= cumLengths[i + 1] || i === n - 1) {
-      segIdx = i;
-      break;
-    }
-  }
-
-  const segLen = segLengths[segIdx];
-  const t = Math.max(0, Math.min(1, (wrapped - cumLengths[segIdx]) / segLen));
-  const a = points[segIdx];
-  const b = points[(segIdx + 1) % n];
-  const x = a[0] + (b[0] - a[0]) * t;
-  const z = a[1] + (b[1] - a[1]) * t;
-  const fx = (b[0] - a[0]) / segLen;
-  const fz = (b[1] - a[1]) / segLen;
-  return { x, z, fx, fz, yaw: Math.atan2(-fx, -fz) };
-}
-
-/**
- * Create the 6 moving Unitrans Red Double-Decker Buses and 6 glowing Bus Stop Shelters.
- * @param {any} scene
- * @param {any} terrain
- * @param {{ bus?: any }} [options]
- */
-export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
-  const root = new THREE.Group();
-  root.name = 'UnitransDoubleDeckers';
+export async function createUnitrans(scene,terrain,bus) {
+  const res=await fetch(new URL('../../data/unitrans.json',import.meta.url));
+  if(!res.ok) throw Error('Unitrans feed '+res.status);
+  const network=service(await res.json());
+  const root=new THREE.Group();
+  root.name='Unitrans';
   scene.add(root);
+  const cube=new THREE.BoxGeometry(),paint=new THREE.MeshStandardMaterial({roughness:.65});
+  const matrix=new THREE.Matrix4(),color=new THREE.Color();
+  const labels=new Map();
+  const plane=new THREE.PlaneGeometry();
+  function sign(parent,text,w,h,y,bg='#ac1426',ink='#ffffff') {
+    const key=text+bg;
+    if(!labels.has(key)) {
+      const c=document.createElement('canvas');
+      c.width=512;c.height=128;
+      const ctx=/** @type {CanvasRenderingContext2D} */(c.getContext('2d'));
+      ctx.fillStyle=bg;ctx.fillRect(0,0,512,128);
+      ctx.font='900 82px sans-serif';ctx.textAlign='center';ctx.fillStyle=ink;
+      ctx.fillText(text,256,93,475);
+      const map=new THREE.CanvasTexture(c);
+      map.colorSpace=THREE.SRGBColorSpace;
+      labels.set(key,new THREE.MeshBasicMaterial({map}));
+    }
+    const mesh=new THREE.Mesh(plane,labels.get(key));
+    mesh.position.y=y;mesh.scale.set(w,h,1);
+    parent.add(mesh);
+    return mesh;
+  }
+  function boxes(parent,capacity) {
+    const mesh=new THREE.InstancedMesh(cube,paint,capacity);
+    mesh.count=0;
+    parent.add(mesh);
+    return (x,y,z,w,h,d,hex)=>{
+      matrix.makeScale(w,h,d).setPosition(x,y,z);
+      mesh.setMatrixAt(mesh.count,matrix);
+      mesh.setColorAt(mesh.count++,color.set(hex));
+    };
+  }
+  const pole=boxes(root,network.stops.length*3);
+  const signs=[];
+  for(const s of network.stops) {
+    const y=terrain.getGroundHeight(s.x,s.z);
+    pole(s.x,y+1.6,s.z,.1,3.2,.1,0x404651);
+    pole(s.x,y+3,s.z,.96,.83,.12,0xe01c30);
+    pole(s.x,y+2.3,s.z,.54,.56,.12,0xeae9d8);
+    const board=sign(root,'UNITRANS',1.9,.55,y+3.55);
+    board.position.set(s.x,y+3.55,s.z);
+    signs.push(board);
+  }
+  // Howard Way's long north/south islands tilt east at their south end.
+  // The Hutchison loop has an east/west island below Haring Hall.
+  function island(x,z,yaw,length,title) {
+    const group=new THREE.Group();
+    root.add(group);
+    group.position.set(x,terrain.getGroundHeight(x,z),z);
+    group.rotation.y=yaw;
+    const box=boxes(group,80);
+    box(0,.08,0,4.1,.16,length,0xcbbda5);
+    for(const side of [-1,1]) box(1.85*side,.17,0,.23,.025,length,0xffc233);
+    for(const offset of [-length*.28,0,length*.28]) {
+      box(0,3.35,offset,4,.22,8.5,0x405665);
+      box(0,3.15,offset,3.7,.12,7.7,0xffefc4);
+      for(const k of [-1,1]) {
+        box(0,1.7,offset+3.6*k,.18,3.2,.18,0x303942);
+        box(.74*k,.61,offset,.55,.15,4.5,0x906245);
+        box(.48*k,.91,offset,.12,.66,4.5,0x815233);
+        for(const end of [-1,1]) box(.74*k,.37,offset+end*1.9,.35,.5,.13,0x303942);
+      }
+    }
+    for(const k of [-1,1]) {
+      const board=sign(group,title,7.6,1.25,3.93);
+      board.rotation.y=k*Math.PI/2;
+      board.position.x=k*1.94;
+    }
+  }
+  for(const {x,z,yaw,length,title} of terminalIslands) island(x,z,yaw,length,title);
 
-  /** @type {{ geometries: any[], materials: any[], textures: any[] }} */
-  const disposables = { geometries: [], materials: [], textures: [] };
+  const disposables = { geometries: /** @type {any[]} */([]), materials: /** @type {any[]} */([]), textures: /** @type {any[]} */([]) };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
-
-  // =========================================================================
-  // 1. SIX GLOWING UNITRANS BUS STOP SHELTERS (curb-aligned, road-network verified)
-  // =========================================================================
-  /** @type {BusStopDef[]} */
-  const BUS_STOPS = UNITRANS_STOPS;
-
-  // Shared shelter geometries & materials
-  const matShelterNavy = trackMat(new THREE.MeshStandardMaterial({ color: P.aggieNavy, roughness: 0.55, metalness: 0.25 }));
-  const matShelterRed = trackMat(new THREE.MeshStandardMaterial({ color: UNITRANS_RED, roughness: 0.45, metalness: 0.15 }));
-  const matShelterGold = trackMat(new THREE.MeshStandardMaterial({ color: P.aggieGold, roughness: 0.4, metalness: 0.2 }));
-  const matShelterGlass = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xaad8ff,
-    emissive: 0x1c3d5a,
-    emissiveIntensity: 0.35,
-    roughness: 0.15,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.42,
-  }));
-  const matShelterBench = trackMat(new THREE.MeshStandardMaterial({ color: 0x8f623c, roughness: 0.8 }));
-  const matBeaconGlow = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xffd166,
-    emissive: 0xffaa00,
-    emissiveIntensity: 1.8,
-    roughness: 0.2,
-  }));
-  const matPadConcrete = trackMat(new THREE.MeshStandardMaterial({ color: P.deathStarConcrete, roughness: 0.9 }));
-
-  const shelterPadGeo = trackGeo(new THREE.BoxGeometry(6.8, 0.16, 3.0));
-  const shelterPostGeo = trackGeo(new THREE.BoxGeometry(0.16, 2.7, 0.16));
-  const shelterRoofGeo = trackGeo(new THREE.BoxGeometry(6.4, 0.22, 2.6));
-  const shelterTrimGeo = trackGeo(new THREE.BoxGeometry(6.5, 0.1, 2.7));
-  const shelterBackGlassGeo = trackGeo(new THREE.BoxGeometry(5.6, 2.1, 0.08));
-  const shelterBenchGeo = trackGeo(new THREE.BoxGeometry(3.8, 0.14, 0.6));
-  const shelterBenchLegGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.48, 0.5));
-  const shelterSignBoxGeo = trackGeo(new THREE.BoxGeometry(4.4, 0.92, 0.16));
-  const shelterTotemPoleGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.11, 3.6, 8));
-  const shelterBeaconGeo = trackGeo(new THREE.SphereGeometry(0.24, 10, 8));
-
-  /** @type {any[]} */
-  const shelterBeacons = [];
-
-  for (let i = 0; i < BUS_STOPS.length; i++) {
-    const st = BUS_STOPS[i];
-    const g = new THREE.Group();
-    g.name = `UnitransShelter_${st.id}`;
-    const sy = safeGroundY(terrain, st.shelterX, st.shelterZ);
-    g.position.set(st.shelterX, sy, st.shelterZ);
-    g.rotation.y = st.shelterYaw;
-
-    const pad = new THREE.Mesh(shelterPadGeo, matPadConcrete);
-    pad.position.set(0, 0.08, 0);
-    pad.receiveShadow = true;
-    g.add(pad);
-
-    // Four steel support posts
-    const postCoords = [[-2.8, -0.95], [2.8, -0.95], [-2.8, 0.95], [2.8, 0.95]];
-    for (let k = 0; k < postCoords.length; k++) {
-      const post = new THREE.Mesh(shelterPostGeo, matShelterNavy);
-      post.position.set(postCoords[k][0], 1.45, postCoords[k][1]);
-      post.castShadow = true;
-      g.add(post);
-    }
-
-    // Iconic red roof canopy + Aggie Gold edge trim
-    const roof = new THREE.Mesh(shelterRoofGeo, matShelterRed);
-    roof.position.set(0, 2.86, 0);
-    roof.castShadow = true;
-    g.add(roof);
-
-    const trim = new THREE.Mesh(shelterTrimGeo, matShelterGold);
-    trim.position.set(0, 2.72, 0);
-    g.add(trim);
-
-    // Glowing overhead backlit sign facing the road (+Z local)
-    const signMat = createShelterSignMaterial(st.name, st.lines, disposables);
-    const signBoard = new THREE.Mesh(shelterSignBoxGeo, signMat);
-    signBoard.position.set(0, 3.42, 0.9);
-    g.add(signBoard);
-
-    // Glass windbreak back panel
-    const backGlass = new THREE.Mesh(shelterBackGlassGeo, matShelterGlass);
-    backGlass.position.set(0, 1.45, -0.92);
-    g.add(backGlass);
-
-    // Waiting bench
-    const bench = new THREE.Mesh(shelterBenchGeo, matShelterBench);
-    bench.position.set(-0.3, 0.62, -0.32);
-    g.add(bench);
-    const legL = new THREE.Mesh(shelterBenchLegGeo, matShelterNavy);
-    legL.position.set(-1.7, 0.34, -0.32);
-    const legR = new THREE.Mesh(shelterBenchLegGeo, matShelterNavy);
-    legR.position.set(1.1, 0.34, -0.32);
-    g.add(legL, legR);
-
-    // Glowing amber Unitrans bus-stop beacon pole on the side
-    const totem = new THREE.Mesh(shelterTotemPoleGeo, matShelterRed);
-    totem.position.set(3.5, 1.85, 0.7);
-    g.add(totem);
-
-    const beacon = new THREE.Mesh(shelterBeaconGeo, matBeaconGlow);
-    beacon.position.set(3.5, 3.76, 0.7);
-    g.add(beacon);
-    shelterBeacons.push(beacon);
-
-    root.add(g);
-  }
-
-  // =========================================================================
-  // 2. SIX MOVING UNITRANS LONDON DOUBLE-DECKER BUSES
-  //    Every loop follows real road polylines with Bezier corner rounding
-  // =========================================================================
-  /** @type {RouteDef[]} */
-  const ROUTE_DEFS = UNITRANS_ROUTES.map((route) => ({
-    id: route.id,
-    line: route.line,
-    headsign: route.headsign,
-    speed: route.speed,
-    phase: route.phase,
-    points: roundPolylineCorners(route.points, 5.5, 4),
-  }));
-
   // Shared double-decker bus geometries & materials (minimizes draw calls & memory)
   const matBusRed = trackMat(new THREE.MeshStandardMaterial({ color: UNITRANS_RED, roughness: 0.38, metalness: 0.18 }));
   const matBusRedDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x990b22, roughness: 0.48, metalness: 0.2 }));
@@ -506,7 +223,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
 
   /**
    * Build one complete 3D Unitrans London Double-Decker Bus mesh hierarchy (forward = -Z).
-   * @param {RouteDef} def
+   * @param {{line:string,headsign:string}} def
    */
   function buildDoubleDeckerBus(def) {
     const group = new THREE.Group();
@@ -614,9 +331,9 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
     // Side mirrors
     for (const side of [-1, 1]) {
       const arm = new THREE.Mesh(mirrorArmGeo, matBumper);
-      arm.position.set(side * 1.45, 2.05, -5.05);
+      arm.position.set(side * 1.23, 2.05, -5.05);
       const mir = new THREE.Mesh(mirrorGlassGeo, matBumper);
-      mir.position.set(side * 1.62, 1.94, -5.12);
+      mir.position.set(side * 1.36, 1.94, -5.12);
       body.add(arm, mir);
     }
 
@@ -658,204 +375,65 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
     return { group, wheels, tailMat, body };
   }
 
-  /** @type {BusRecord[]} */
-  const buses = [];
-
-  for (let i = 0; i < ROUTE_DEFS.length; i++) {
-    const def = ROUTE_DEFS[i];
-    const metrics = buildRouteMetrics(def.points, BUS_STOPS);
-    const built = buildDoubleDeckerBus(def);
-    root.add(built.group);
-
-    const initDist = def.phase * metrics.totalLength;
-    const pose = sampleClosedPolyline(
-      def.points,
-      metrics.segLengths,
-      metrics.cumLengths,
-      metrics.totalLength,
-      initDist,
-    );
-    const gy = safeGroundY(terrain, pose.x, pose.z);
-    built.group.position.set(pose.x, gy, pose.z);
-    built.group.rotation.y = pose.yaw;
-
-    buses.push({
-      id: def.id,
-      line: def.line,
-      headsign: def.headsign,
-      group: built.group,
-      wheels: built.wheels,
-      tailMat: built.tailMat,
-      points: def.points,
-      segLengths: metrics.segLengths,
-      cumLengths: metrics.cumLengths,
-      totalLength: metrics.totalLength,
-      stopDists: metrics.stopDists,
-      dist: initDist,
-      cruiseSpeed: def.speed,
-      speed: def.speed,
-      dwellTimer: 0,
-      lastStopIdx: -1,
-      x: pose.x,
-      y: gy,
-      z: pose.z,
-      vx: pose.fx * def.speed,
-      vz: pose.fz * def.speed,
-      yaw: pose.yaw,
-      wheelSpin: 0,
-      honkCooldown: 0,
-      stopped: false,
-    });
-  }
-
-  // =========================================================================
-  // 3. UPDATE LOOP & 6 Hz MINIMAP TELEMETRY
-  // =========================================================================
-  let clock = 0;
-  let emitAccum = 0;
-
-  /**
-   * Advance all 6 Unitrans buses along their routes, stopping 3.2s at shelters.
-   * @param {number} dt
-   * @param {{ x?: number, y?: number, z?: number } | null} [_playerPos]
-   */
-  function update(dt, _playerPos = null) {
-    const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
-    clock += safeDt;
-
-    // Gentle beacon pulse on the 6 Unitrans shelters
-    matBeaconGlow.emissiveIntensity = 1.45 + Math.sin(clock * 3.8) * 0.45;
-    for (let i = 0; i < shelterBeacons.length; i++) {
-      const s = 0.94 + Math.sin(clock * 3.8 + i) * 0.08;
-      shelterBeacons[i].scale.set(s, s, s);
+  // Keep one double-decker per line. The occupied bus follows the passenger
+  // frame, so boarding cannot spawn a second coach on the same line.
+  const fleet=[...new Set(network.routes.map(r=>r.line))].map((line,i)=>{
+    const runs=network.routes.filter(r=>r.line===line).map(r=>journey(r,0,r.ids.length-1));
+    const headsign=network.routes.find(r=>r.line===line)?.name || line;
+    const model=buildDoubleDeckerBus({line,headsign});
+    root.add(model.group);
+    return {...model,id:'unitrans-'+line,line,headsign,runs,index:0,time:-(i%6)*3+i%3,
+      x:0,y:0,z:0,vx:0,vz:0,yaw:0,speed:0,stopped:true,honkCooldown:0,wheelSpin:0};
+  });
+  /** @type {typeof fleet} */
+  const buses=[];
+  let passenger=/** @type {any} */ (null), next='', emitAccum=0;
+  const planner=createPlanner(network,bus);
+  const off=bus.on('unitrans:motion',f=>{
+    passenger=f;
+    if(f && next!==f.next.id) bus.emit('toast',{text:f.line+' · Next stop · '+f.next.name,tone:'info'});
+    next=f?.next.id??'';
+  });
+  function update(dt,p) {
+    for(const s of signs) {
+      s.visible=Math.hypot(p.x-s.position.x,p.z-s.position.z)<100;
+      if(s.visible) s.rotation.y=Math.atan2(p.x-s.position.x,p.z-s.position.z);
     }
-
-    for (let i = 0; i < buses.length; i++) {
-      const b = buses[i];
-      if (b.honkCooldown > 0) b.honkCooldown = Math.max(0, b.honkCooldown - safeDt);
-
-      const prevX = b.x;
-      const prevZ = b.z;
-
-      if (b.dwellTimer > 0) {
-        b.dwellTimer = Math.max(0, b.dwellTimer - safeDt);
-        b.speed = Math.max(0, b.speed - 18 * safeDt);
-        b.stopped = true;
-        b.tailMat.emissiveIntensity = 2.6 + Math.sin(clock * 12) * 0.4;
-      } else {
-        b.stopped = false;
-        b.tailMat.emissiveIntensity = 1.25;
-
-        // Check distance to nearest upcoming stop for smooth braking & exact stop trigger
-        let distToNextStop = Infinity;
-        let nextStopIdx = -1;
-        for (let s = 0; s < b.stopDists.length; s++) {
-          let ahead = b.stopDists[s].dist - b.dist;
-          if (ahead < -0.5) ahead += b.totalLength;
-          if (ahead >= 0 && ahead < distToNextStop) {
-            distToNextStop = ahead;
-            nextStopIdx = s;
-          }
-        }
-
-        // Smooth approach deceleration within 26m of a shelter
-        let targetSpeed = b.cruiseSpeed;
-        if (nextStopIdx !== -1 && nextStopIdx !== b.lastStopIdx && distToNextStop < 26) {
-          targetSpeed = Math.max(3.2, b.cruiseSpeed * (distToNextStop / 26));
-        }
-
-        const accel = targetSpeed < b.speed ? 14.0 : 8.5;
-        if (b.speed < targetSpeed) {
-          b.speed = Math.min(targetSpeed, b.speed + accel * safeDt);
-        } else {
-          b.speed = Math.max(targetSpeed, b.speed - accel * safeDt);
-        }
-
-        const step = b.speed * safeDt;
-        // Trigger 3.2s shelter stop when crossing a bus stop distance
-        if (nextStopIdx !== -1 && nextStopIdx !== b.lastStopIdx && distToNextStop <= step + 0.85) {
-          b.dist = b.stopDists[nextStopIdx].dist;
-          b.dwellTimer = DWELL_SECONDS;
-          b.lastStopIdx = nextStopIdx;
-          b.speed = 0;
-          b.stopped = true;
-        } else {
-          b.dist = (b.dist + step) % b.totalLength;
-          if (b.lastStopIdx !== -1 && distToNextStop > 18) {
-            // Clear lastStopIdx once bus has departed the stop
-            let distFromLast = b.dist - b.stopDists[b.lastStopIdx].dist;
-            if (distFromLast < 0) distFromLast += b.totalLength;
-            if (distFromLast > 18 && distFromLast < b.totalLength - 18) {
-              b.lastStopIdx = -1;
-            }
-          }
-        }
+    buses.length=0;
+    for(const b of fleet) {
+      b.time+=dt;
+      if(b.time>b.runs[b.index].duration+5) {
+        b.index=(b.index+1)%b.runs.length;
+        b.time=-5;
       }
-
-      const pose = sampleClosedPolyline(
-        b.points,
-        b.segLengths,
-        b.cumLengths,
-        b.totalLength,
-        b.dist,
-      );
-      const aheadPose = sampleClosedPolyline(
-        b.points,
-        b.segLengths,
-        b.cumLengths,
-        b.totalLength,
-        b.dist + 0.5,
-      );
-
-      // Tightly track rounded road curves with a short forward lookahead
-      const yawDiff = wrapAngle(aheadPose.yaw - b.yaw);
-      b.yaw = wrapAngle(b.yaw + yawDiff * Math.min(1, safeDt * 12.0));
-
-      b.x = pose.x;
-      b.z = pose.z;
-      b.y = safeGroundY(terrain, b.x, b.z);
-
-      if (safeDt > 1e-5) {
-        b.vx = (b.x - prevX) / safeDt;
-        b.vz = (b.z - prevZ) / safeDt;
-      } else {
-        b.vx = 0;
-        b.vz = 0;
-      }
-
-      // Subtle engine idle / road suspension bounce
-      const bounceY = b.stopped
-        ? Math.sin(clock * 8.5 + i) * 0.015
-        : Math.sin(clock * 14 + i * 2) * 0.03;
-
-      b.group.position.set(b.x, b.y + bounceY, b.z);
-      b.group.rotation.y = b.yaw;
-
-      // Spin wheels proportional to road speed
-      b.wheelSpin -= (b.speed * safeDt) / 0.52;
-      for (let w = 0; w < b.wheels.length; w++) {
-        b.wheels[w].rotation.x = b.wheelSpin;
-      }
+      const ridden=passenger?.line===b.line;
+      const f=ridden?passenger:b.runs[b.index].frame(Math.max(0,b.time));
+      const distance=Math.hypot(f.x-p.x,f.z-p.z);
+      const clear=(!passenger || Math.hypot(f.x-passenger.x,f.z-passenger.z)>15) &&
+        !buses.some(a=>Math.hypot(f.x-a.x,f.z-a.z)<12);
+      b.group.visible=ridden || (clear && distance<250);
+      if(!ridden && !clear) continue;
+      // Ignore jumps between disconnected sections and on boarding.
+      const moving=dt>0 && Math.hypot(f.x-b.x,f.z-b.z)<60*dt;
+      b.vx=moving?(f.x-b.x)/dt:0;
+      b.vz=moving?(f.z-b.z)/dt:0;
+      b.speed=Math.hypot(b.vx,b.vz);
+      b.stopped=b.speed<.1;
+      b.honkCooldown=Math.max(0,b.honkCooldown-dt);
+      b.x=f.x; b.z=f.z; b.y=terrain.getGroundHeight(b.x,b.z); b.yaw=f.yaw;
+      b.group.position.set(b.x,b.y,b.z);
+      b.group.rotation.y=b.yaw;
+      b.tailMat.emissiveIntensity=b.stopped?2.6:1.4;
+      b.wheelSpin-=b.speed*dt/.52;
+      for(const wheel of b.wheels) wheel.rotation.x=b.wheelSpin;
+      buses.push(b);
     }
-
-    // Emit 'unitrans:update' at ~6 Hz for Carbon's minimap
-    emitAccum += safeDt;
-    if (emitAccum >= 1 / 6) {
-      emitAccum = 0;
-      bus?.emit?.('unitrans:update', {
-        buses: buses.map((b) => ({
-          id: b.id,
-          line: b.line,
-          x: b.x,
-          z: b.z,
-          yaw: b.yaw,
-          stopped: b.stopped,
-        })),
-      });
+    emitAccum+=dt;
+    if(emitAccum>=1/6) {
+      emitAccum=0;
+      bus.emit('unitrans:update',{buses:getBuses()});
     }
   }
-
-  // =========================================================================
   // 4. BUS-SURFING & BUMPER COLLISION INTERACTION
   // =========================================================================
   /**
@@ -938,7 +516,7 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
     return null;
   }
 
-  /** Return read-only snapshots of all 6 Unitrans buses */
+  /** Return read-only snapshots of active Unitrans buses */
   function getBuses() {
     return buses.map((b) => ({
       id: b.id,
@@ -956,20 +534,101 @@ export function createUnitrans(scene, terrain, { bus = DavisBus } = {}) {
     }));
   }
 
-  function dispose() {
-    scene.remove(root);
-    for (const g of disposables.geometries) g.dispose();
-    for (const m of disposables.materials) m.dispose();
-    for (const t of disposables.textures) t.dispose();
-  }
+  return {...network,update,checkBusInteraction,getBuses,dispose(){
+    planner();off();scene.remove(root);
+    root.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+    for(const mat of labels.values()){mat.map.dispose();mat.dispose();}
+    for(const item of [paint,cube,plane,...disposables.geometries,...disposables.materials,...disposables.textures])item.dispose();
+  }};
+}
 
-  // Initial placement pass so buses sit cleanly on roads at frame 0
-  update(0.016, null);
-
-  return {
-    update,
-    checkBusInteraction,
-    getBuses,
-    dispose,
+// The stop's departure board doubles as a route finder away from a platform.
+function createPlanner(network,bus) {
+  const panel=document.createElement('dialog');
+  panel.id='unitrans-board';
+  panel.style.cssText='margin:auto;width:min(92vw,460px);max-height:85dvh;overflow:auto;background:#102334;color:#f5f7fa;border:1px solid #516675;border-radius:20px;padding:20px;font:15px system-ui;pointer-events:auto';
+  document.body.append(panel);
+  const add=(tag,text)=>{
+    const el=document.createElement(tag);
+    el.textContent=text;
+    panel.append(el);
+    return el;
   };
+  function button(text,action,accent='#263f53') {
+    const el=add('button',text);
+    el.type='button';
+    el.style.cssText='display:block;width:100%;margin:7px 0;padding:12px;border:0;border-radius:10px;text-align:left;font:600 15px system-ui;cursor:pointer;color:white;background:'+accent;
+    el.onclick=action;
+  }
+  function close() {
+    panel.close();
+    bus.emit('ui:modalOpen',{open:false});
+  }
+  panel.oncancel=e=>{e.preventDefault();close();};
+  panel.onkeydown=e=>e.stopPropagation();
+  function pin(stop) {
+    close();
+    bus.emit('gps:pin',{id:'unitrans-'+stop.id,name:stop.name,x:stop.x,z:stop.z});
+    bus.emit('toast',{text:'GPS · '+stop.name,tone:'info'});
+  }
+  function show(stop) {
+    panel.replaceChildren();
+    const heading=add('div','UNITRANS     /     DAVIS');
+    heading.style.cssText='font-weight:850;letter-spacing:2px;color:#ffb544;margin-bottom:10px';
+    add('h2',stop?.name??'Find a bus stop');
+    add('p',stop?'Choose a line and your stop.':'Set a GPS pin, then use E or Interact at the stop.');
+    if(!stop) {
+      button('Memorial Union  ·  Howard Way',()=>pin(network.byId.get('22273')),'#a62238');
+      button('Silo  ·  Hutchison Drive',()=>pin(network.byId.get('22256')),'#a62238');
+    }
+    const choices=stop?stop.departures:network.routes.map(route=>({route,i:0}));
+    const select=add('select','');
+    select.setAttribute('aria-label','Unitrans line and direction');
+    select.style.cssText='width:100%;margin:12px 0;padding:12px;font-size:16px;background:#fff;color:#162637;border-radius:8px';
+    for(const {route} of choices) select.add(new Option(route.line+' → '+route.stops.at(-1).name));
+    const map=add('canvas','');
+    map.width=700;map.height=350;map.style.cssText='width:100%;background:#0a1926;border-radius:12px';
+    const results=add('div','');
+    function draw() {
+      results.replaceChildren();
+      const {route,i}=choices[select.selectedIndex];
+      const ctx=map.getContext('2d');
+      ctx.clearRect(0,0,700,350);
+      const project=([x,z])=>[350+x*.17,158+z*.165];
+      for(const r of [...network.routes,route]) {
+        ctx.beginPath();
+        for(const pt of r.points)ctx.lineTo(...project(pt));
+        ctx.strokeStyle=r===route?route.color:'#324858';
+        ctx.lineWidth=r===route?7:2;
+        ctx.stroke();
+      }
+      for(const [j,s] of route.stops.entries()) {
+        ctx.fillStyle=stop===s?'#ffbb50':'white';
+        ctx.beginPath();ctx.arc(...project([s.x,s.z]),7,0,Math.PI*2);ctx.fill();
+        if(j<(stop?i+1:0))continue;
+        const ride=stop?journey(route,i,j):null;
+        const el=document.createElement('button');
+        el.textContent=ride?'Ride · '+s.name+' · '+Math.ceil(ride.duration)+'s':'Pin · '+s.name;
+        el.style.cssText='width:100%;text-align:left;background:#203749;color:white;padding:12px;margin:5px 0;border:0;border-radius:6px;font:600 14px system-ui;cursor:pointer;border-left:5px solid '+route.color;
+        el.onclick=()=>{
+          if(!ride) return pin(s);
+          close();
+          bus.emit('unitrans:board',ride);
+        };
+        results.append(el);
+      }
+    }
+    select.onchange=draw;
+    draw();
+    add('small','On-demand rides · Mapped sections only · Unitrans GTFS');
+    button('Close',close);
+    panel.scrollTop=0;
+  }
+  const off=bus.on('unitrans:open',stop=>{
+    if(panel.open)return;
+    show(stop);
+    panel.showModal();
+    bus.emit('ui:modalOpen',{open:true});
+  });
+  return ()=>{if(panel.open)close();panel.remove();off();};
 }
