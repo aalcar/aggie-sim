@@ -20,6 +20,8 @@ Zero-build vanilla ES modules. No bundler, no npm install. Three.js + Trystero v
 - Gate: `node tools/verify.mjs` must pass before every push (CI runs it too).
 - 2D crime sandbox (dev only, the real world is 3D): http://localhost:8000/src/crime/sandbox.html
 - Deploy: Vercel, static, no build. Until `index.html` exists, `/` serves the sandbox (`vercel.json`); a real `index.html` wins automatically.
+  - Merge to `main` = auto-deploy to production (https://aggie-sim.vercel.app). PRs get Vercel preview links.
+  - Manual deploy (any collaborator): GitHub, then Actions, then **deploy**, then Run workflow, picking preview or production (production from `main` only). It runs the gate, deploys, then smoke-tests prod.
 
 ## Git
 
