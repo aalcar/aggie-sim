@@ -46,7 +46,7 @@ for (const e of elements) {
 }
 // Clip each segment parametrically. Start a new line after leaving the map.
 const min = latLonToWorld(bbox[3],bbox[0]), max = latLonToWorld(bbox[1],bbox[2]);
-function paths(kind,line) {
+function paths(kind,line,name) {
   let part;
   for (let i=1;i<line.length;i++) {
     const [x,z] = line[i-1], [u,v] = line[i];
@@ -64,7 +64,7 @@ function paths(kind,line) {
     const at = t => [+(x+t*(u-x)).toFixed(1),+(z+t*(v-z)).toFixed(1)];
     if (!part || start>0) {
       part = [at(start)];
-      map.paths.push([kind,part]);
+      map.paths.push(name && kind==='road' ? [kind,part,name] : [kind,part]);
     }
     part.push(at(end));
     if (end<1) part = null;
@@ -79,9 +79,9 @@ for (const {tags:t = {},nodes:ids} of ways.values()) {
   if (t.tunnel || t.highway === 'construction') continue;
   const kind = t.railway === 'rail' ? 'rail' : t.waterway === 'stream' ? 'stream' :
     t.highway === 'cycleway' ? 'bike' :
-    ['footway','path','steps','pedestrian'].includes(t.highway) ? 'walk' :
-    t.highway === 'service' ? 'service' : t.highway ? 'road' : null;
-  if (kind) paths(kind,points(ids));
+    ['footway','path','steps','pedestrian','platform'].includes(t.highway) ? 'walk' :
+    ['service','track'].includes(t.highway) ? 'service' : t.highway ? 'road' : null;
+  if (kind) paths(kind,points(ids),t.name);
 }
 if (!map.buildings.length || !map.paths.length) throw Error('Missing map features');
 await writeFile(new URL('../data/davis.json',import.meta.url),JSON.stringify(map));

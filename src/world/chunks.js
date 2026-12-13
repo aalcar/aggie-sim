@@ -584,6 +584,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const bikeBuilder = createBuilder();
     const railBuilder = createBuilder();
 
+    const cWalk = new THREE.Color(0xc9bca6);
     const cAsphalt = new THREE.Color(P.asphaltRoad);
     const cStripe = new THREE.Color(0xd9c27a);
     const cBikeGreen = new THREE.Color(P.bikeLaneGreen);
@@ -616,9 +617,10 @@ export function createChunkManager(scene, terrain, lighting) {
       const isRail = rawType.includes('rail') || rawType.includes('amtrak') || rawType.includes('train');
       const isBike = !isRail && (rawType.includes('bike') || rawType.includes('cycle') || rawType.includes('path') || rawType.includes('foot'));
       const defaultW = isRail ? 3.4 : isBike ? 4.2 : (rawType.includes('primary') ? 11.5 : 8.5);
-      const width = Math.max(2.2, Number(r.width || defaultW));
+      const width = Math.max(1.2, Number(r.width || defaultW));
 
-      normalizedRoads.push({
+      // Cartography already draws the survey's pedestrian and cycle layers.
+      if (rawType !== 'walk') normalizedRoads.push({
         name: r.name || '',
         kind: rawType,
         type: isRail ? 'rail' : isBike ? 'bike' : 'road',
@@ -646,12 +648,14 @@ export function createChunkManager(scene, terrain, lighting) {
         }
         appendRibbonPolyline(railBuilder, leftRail, 0.22, 0.11, cRailSteel, getGround);
         appendRibbonPolyline(railBuilder, rightRail, 0.22, 0.11, cRailSteel, getGround);
+      } else if (rawType === 'walk') {
+        appendRibbonPolyline(asphaltBuilder, pts, width, 0.04, cWalk, getGround);
       } else if (isBike) {
         appendRibbonPolyline(bikeBuilder, pts, width, 0.065, cBikeGreen, getGround);
       } else {
         appendRibbonPolyline(asphaltBuilder, pts, width, 0.05, cAsphalt, getGround);
         // Subtle center lane stripe
-        appendRibbonPolyline(asphaltBuilder, pts, 0.24, 0.062, cStripe, getGround);
+        if (rawType !== 'service') appendRibbonPolyline(asphaltBuilder, pts, 0.24, 0.062, cStripe, getGround);
         // Painted green UC Davis bike shoulder lanes on wider avenues
         if (width >= 9.5) {
           const leftLane = [];
@@ -676,7 +680,7 @@ export function createChunkManager(scene, terrain, lighting) {
       }
 
       // Collect roadside lamp positions spaced ~48m along roads & bike spines
-      if (!isRail) {
+      if (isBike || rawType === 'road') {
         let accum = 20;
         for (let k = 0; k < pts.length - 1; k++) {
           const [x0, z0] = pts[k];
@@ -702,7 +706,7 @@ export function createChunkManager(scene, terrain, lighting) {
 
     // Silo bike roundabouts (always render iconic Silo circle even if JSON omits roundabouts)
     const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-    const circleList = Array.isArray(roundabouts) && roundabouts.length > 0
+    const circleList = Array.isArray(roundabouts)
       ? roundabouts
       : [{ x: siloPos.x, z: siloPos.z - 36, innerRadius: 5.5, outerRadius: 11.5 }];
 
@@ -760,7 +764,7 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!b) continue;
       const baseY = getGround(b.cx, b.cz);
       appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder);
-      colliders.push(b.aabb);
+      colliders.push({...b.aabb,footprint:b.footprint,holes:b.holes});
       totalBuildings++;
     }
 
