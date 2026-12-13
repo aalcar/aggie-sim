@@ -1,0 +1,758 @@
+{
+ "179": [
+  "brick",
+  false
+ ],
+ "182": [
+  "stucco",
+  false
+ ],
+ "186": [
+  "brick",
+  true
+ ],
+ "188": [
+  "brick",
+  true
+ ],
+ "191": [
+  "brick",
+  true
+ ],
+ "192": [
+  "stucco",
+  true
+ ],
+ "193": [
+  "brick",
+  true
+ ],
+ "195": [
+  "stucco",
+  true
+ ],
+ "202": [
+  "concrete",
+  false
+ ],
+ "204": [
+  "concrete",
+  false
+ ],
+ "205": [
+  "stucco",
+  true
+ ],
+ "208": [
+  "brick",
+  true
+ ],
+ "209": [
+  "brick",
+  false
+ ],
+ "213": [
+  "stucco",
+  true
+ ],
+ "214": [
+  "stucco",
+  false
+ ],
+ "215": [
+  "stucco",
+  false
+ ],
+ "226": [
+  "brick",
+  true
+ ],
+ "230": [
+  "stucco",
+  false
+ ],
+ "231": [
+  "concrete",
+  false
+ ],
+ "232": [
+  "concrete",
+  false
+ ],
+ "233": [
+  "concrete",
+  false
+ ],
+ "234": [
+  "stucco",
+  true
+ ],
+ "236": [
+  "brick",
+  true
+ ],
+ "237": [
+  "stucco",
+  true
+ ],
+ "238": [
+  "stucco",
+  false
+ ],
+ "239": [
+  "concrete",
+  false
+ ],
+ "240": [
+  "brick",
+  true
+ ],
+ "242": [
+  "brick",
+  true
+ ],
+ "246": [
+  "stucco",
+  true
+ ],
+ "255": [
+  "concrete",
+  false
+ ],
+ "256": [
+  "concrete",
+  false
+ ],
+ "260": [
+  "stucco",
+  true
+ ],
+ "261": [
+  "stucco",
+  true
+ ],
+ "268": [
+  "stucco",
+  false
+ ],
+ "269": [
+  "stucco",
+  false
+ ],
+ "270": [
+  "brick",
+  false
+ ],
+ "288": [
+  "stucco",
+  false
+ ],
+ "297": [
+  "industrial",
+  true
+ ],
+ "299": [
+  "industrial",
+  true
+ ],
+ "300": [
+  "stucco",
+  true
+ ],
+ "308": [
+  "concrete",
+  false
+ ],
+ "385": [
+  "brick",
+  false
+ ],
+ "392": [
+  "industrial",
+  false
+ ],
+ "415": [
+  "concrete",
+  false
+ ],
+ "416": [
+  "concrete",
+  false
+ ],
+ "417": [
+  "concrete",
+  false
+ ],
+ "418": [
+  "stucco",
+  true
+ ],
+ "420": [
+  "stucco",
+  true
+ ],
+ "426": [
+  "brick",
+  false
+ ],
+ "429": [
+  "industrial",
+  false
+ ],
+ "430": [
+  "concrete",
+  false
+ ],
+ "437": [
+  "industrial",
+  false
+ ],
+ "439": [
+  "concrete",
+  false
+ ],
+ "444": [
+  "industrial",
+  false
+ ],
+ "446": [
+  "glass",
+  false
+ ],
+ "459": [
+  "industrial",
+  true
+ ],
+ "463": [
+  "industrial",
+  false
+ ],
+ "465": [
+  "industrial",
+  true
+ ],
+ "471": [
+  "stucco",
+  false
+ ],
+ "473": [
+  "stucco",
+  true
+ ],
+ "474": [
+  "stucco",
+  false
+ ],
+ "475": [
+  "stucco",
+  false
+ ],
+ "541": [
+  "dorm",
+  true
+ ],
+ "542": [
+  "dorm",
+  false
+ ],
+ "543": [
+  "dorm",
+  false
+ ],
+ "544": [
+  "dorm",
+  true
+ ],
+ "546": [
+  "dorm",
+  false
+ ],
+ "547": [
+  "brick",
+  true
+ ],
+ "578": [
+  "concrete",
+  false
+ ],
+ "579": [
+  "concrete",
+  false
+ ],
+ "580": [
+  "concrete",
+  false
+ ],
+ "583": [
+  "concrete",
+  false
+ ],
+ "584": [
+  "brick",
+  false
+ ],
+ "585": [
+  "brick",
+  false
+ ],
+ "586": [
+  "brick",
+  false
+ ],
+ "588": [
+  "stucco",
+  true
+ ],
+ "590": [
+  "industrial",
+  true
+ ],
+ "618": [
+  "stucco",
+  false
+ ],
+ "623": [
+  "brick",
+  false
+ ],
+ "627": [
+  "brick",
+  false
+ ],
+ "628": [
+  "brick",
+  false
+ ],
+ "636": [
+  "concrete",
+  false
+ ],
+ "695": [
+  "dorm",
+  true
+ ],
+ "696": [
+  "dorm",
+  true
+ ],
+ "720": [
+  "stucco",
+  true
+ ],
+ "757": [
+  "concrete",
+  false
+ ],
+ "776": [
+  "stucco",
+  false
+ ],
+ "777": [
+  "concrete",
+  false
+ ],
+ "778": [
+  "stucco",
+  false
+ ],
+ "779": [
+  "stucco",
+  true
+ ],
+ "784": [
+  "concrete",
+  false
+ ],
+ "785": [
+  "stucco",
+  false
+ ],
+ "797": [
+  "brick",
+  false
+ ],
+ "913": [
+  "industrial",
+  false
+ ],
+ "917": [
+  "industrial",
+  true
+ ],
+ "921": [
+  "glass",
+  false
+ ],
+ "923": [
+  "dorm",
+  false
+ ],
+ "935": [
+  "dorm",
+  false
+ ],
+ "936": [
+  "dorm",
+  false
+ ],
+ "937": [
+  "concrete",
+  false
+ ],
+ "939": [
+  "brick",
+  true
+ ],
+ "956": [
+  "stucco",
+  true
+ ],
+ "957": [
+  "stucco",
+  true
+ ],
+ "990": [
+  "industrial",
+  true
+ ],
+ "1006": [
+  "stucco",
+  true
+ ],
+ "1007": [
+  "stucco",
+  false
+ ],
+ "1016": [
+  "concrete",
+  false
+ ],
+ "1021": [
+  "dorm",
+  true
+ ],
+ "1023": [
+  "dorm",
+  false
+ ],
+ "1026": [
+  "stucco",
+  false
+ ],
+ "1028": [
+  "industrial",
+  false
+ ],
+ "1031": [
+  "dorm",
+  true
+ ],
+ "1056": [
+  "brick",
+  true
+ ],
+ "1060": [
+  "industrial",
+  true
+ ],
+ "1063": [
+  "concrete",
+  false
+ ],
+ "1066": [
+  "dorm",
+  false
+ ],
+ "1071": [
+  "dorm",
+  true
+ ],
+ "1072": [
+  "dorm",
+  true
+ ],
+ "1079": [
+  "concrete",
+  false
+ ],
+ "1080": [
+  "concrete",
+  false
+ ],
+ "1081": [
+  "concrete",
+  false
+ ],
+ "1082": [
+  "concrete",
+  false
+ ],
+ "1083": [
+  "glass",
+  false
+ ],
+ "1092": [
+  "brick",
+  false
+ ],
+ "1096": [
+  "stucco",
+  false
+ ],
+ "1103": [
+  "brick",
+  true
+ ],
+ "1106": [
+  "brick",
+  false
+ ],
+ "1112": [
+  "brick",
+  false
+ ],
+ "1115": [
+  "industrial",
+  false
+ ],
+ "1119": [
+  "brick",
+  true
+ ],
+ "1120": [
+  "industrial",
+  true
+ ],
+ "1125": [
+  "glass",
+  false
+ ],
+ "1127": [
+  "stucco",
+  true
+ ],
+ "1128": [
+  "glass",
+  false
+ ],
+ "1129": [
+  "stucco",
+  false
+ ],
+ "1131": [
+  "stucco",
+  true
+ ],
+ "1132": [
+  "stucco",
+  true
+ ],
+ "1160": [
+  "industrial",
+  false
+ ],
+ "1162": [
+  "stucco",
+  false
+ ],
+ "1163": [
+  "stucco",
+  true
+ ],
+ "1165": [
+  "concrete",
+  false
+ ],
+ "1166": [
+  "concrete",
+  false
+ ],
+ "1167": [
+  "industrial",
+  true
+ ],
+ "1168": [
+  "stucco",
+  false
+ ],
+ "1170": [
+  "glass",
+  false
+ ],
+ "1171": [
+  "concrete",
+  false
+ ],
+ "1172": [
+  "stucco",
+  true
+ ],
+ "1177": [
+  "dorm",
+  false
+ ],
+ "1178": [
+  "stucco",
+  false
+ ],
+ "1181": [
+  "glass",
+  false
+ ],
+ "1188": [
+  "brick",
+  true
+ ],
+ "1189": [
+  "dorm",
+  false
+ ],
+ "1190": [
+  "concrete",
+  false
+ ],
+ "1191": [
+  "stucco",
+  false
+ ],
+ "1198": [
+  "brick",
+  false
+ ],
+ "1200": [
+  "brick",
+  false
+ ],
+ "1205": [
+  "stucco",
+  false
+ ],
+ "1207": [
+  "dorm",
+  true
+ ],
+ "1209": [
+  "stucco",
+  false
+ ],
+ "1210": [
+  "industrial",
+  false
+ ],
+ "1211": [
+  "industrial",
+  false
+ ],
+ "1213": [
+  "industrial",
+  true
+ ],
+ "1214": [
+  "concrete",
+  false
+ ],
+ "1215": [
+  "stucco",
+  false
+ ],
+ "1225": [
+  "stucco",
+  false
+ ],
+ "1227": [
+  "stucco",
+  true
+ ],
+ "1231": [
+  "glass",
+  false
+ ],
+ "1233": [
+  "glass",
+  false
+ ],
+ "1234": [
+  "stucco",
+  false
+ ],
+ "1239": [
+  "industrial",
+  true
+ ],
+ "1249": [
+  "glass",
+  false
+ ],
+ "1256": [
+  "brick",
+  false
+ ],
+ "1267": [
+  "stucco",
+  false
+ ],
+ "1273": [
+  "glass",
+  false
+ ],
+ "1319": [
+  "glass",
+  false
+ ],
+ "1320": [
+  "brick",
+  true
+ ],
+ "1321": [
+  "concrete",
+  false
+ ],
+ "1359": [
+  "glass",
+  false
+ ],
+ "1368": [
+  "glass",
+  false
+ ],
+ "1374": [
+  "stucco",
+  false
+ ],
+ "1379": [
+  "glass",
+  true
+ ],
+ "1430": [
+  "stucco",
+  false
+ ],
+ "1431": [
+  "concrete",
+  false
+ ],
+ "1505": [
+  "stucco",
+  false
+ ],
+ "1507": [
+  "dorm",
+  true
+ ],
+ "1508": [
+  "dorm",
+  true
+ ],
+ "1509": [
+  "stucco",
+  false
+ ],
+ "1530": [
+  "concrete",
+  false
+ ],
+ "1532": [
+  "stucco",
+  false
+ ]
+}
