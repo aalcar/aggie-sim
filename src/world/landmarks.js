@@ -173,10 +173,15 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   const nightWindowMaterials = [];
   const pulseRings = [];
   const cameraVisuals = [];
+  /** @type {Array<{ group: any, x: number, z: number, radius: number }>} */
+  const culledGroups = [];
   const unsubs = [];
 
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
+  const registerCulled = (group, x, z, radius) => {
+    if (group) culledGroups.push({ group, x, z, radius });
+  };
 
   function addCollider(cx, cz, width, depth, label, height = 8) {
     const halfX = width * 0.5;
@@ -392,7 +397,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     flagBasePositions = new Float32Array(flagGeo.attributes.position.array);
     const flagMesh = new THREE.Mesh(flagGeo, flagSign.material);
     flagMesh.position.set(0.12, 12.6, 0);
+    flagMesh.userData.dynamic = true;
     fpGroup.add(flagMesh);
+    batchArchitecture(fpGroup, disposables);
+    registerCulled(fpGroup, fpX, fpZ, 320);
     addCircleCollider(fpX, fpZ, 1.45, 'MU_FLAGPOLE', 14.3);
 
     // CoHo Espresso Kiosk positioned cleanly north of Opus's COHO_COFFEE spot (mu.x + 10, mu.z + 4),
@@ -438,6 +446,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const cohoSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.4, 1.1)), cohoSign.material);
     cohoSignMesh.position.set(0, 3.9, -0.95);
     cohoGroup.add(cohoSignMesh);
+    batchArchitecture(cohoGroup, disposables);
+    registerCulled(cohoGroup, cohoX, cohoZ, 250);
 
     addCollider(cohoX, cohoZ - 2.2, 5.2, 2.6, 'COHO_KIOSK', 3.2);
   }
@@ -495,6 +505,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         rack.add(bike);
       }
 
+      batchArchitecture(rack, disposables);
+      registerCulled(rack, rx, rz, 220);
+
       // Tight waist-high steel rack collider positioned 0.85m+ clear of (spot.x, spot.z)
       addCollider(rx, rz, 5.2, 1.0, spot.id, 0.95);
     });
@@ -533,6 +546,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     reverseSign.position.z = -.16;
     reverseSign.rotation.y = Math.PI;
     dsGroup.add(dsSignMesh, reverseSign);
+    batchArchitecture(dsGroup, disposables);
+    registerCulled(dsGroup, ds.x, ds.z, 280);
   }
 
   // =========================================================================
@@ -579,6 +594,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const barnSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10, 1.85)), barnSign.material);
     barnSignMesh.position.set(0, 5.4, 6.16);
     barnGroup.add(barnSignMesh);
+    batchArchitecture(barnGroup, disposables);
+    registerCulled(barnGroup, cows.x, barnZ, 340);
 
     addCollider(cows.x, barnZ, 22, 12, 'TERCERO_DAIRY_BARN', 10.5);
 
@@ -637,6 +654,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     // Water trough
     addBox(fenceGroup, 4.2, 0.85, 1.5, -10, 0.425, 11, mats.steel);
     addBox(fenceGroup, 3.8, 0.15, 1.2, -10, 0.78, 11, mats.water, false, false);
+    batchArchitecture(fenceGroup, disposables);
+    registerCulled(fenceGroup, cows.x, cows.z, 320);
     addCollider(cows.x - 10, cows.z + 11, 4.2, 1.5, 'TERCERO_TROUGH', 0.85);
   }
 
@@ -722,6 +741,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     fenceLanternLight.position.set(5.3, 2.6, -1.6);
     fenceLanternLight.visible = false;
     fGroup.add(fenceLanternLight);
+    batchArchitecture(fGroup, disposables);
+    registerCulled(fGroup, f.x, f.z, 280);
   }
 
   // =========================================================================
@@ -744,7 +765,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       box:addBox, mats, geometry:trackGeo, material:trackMat,
       collide:(x,z,w,d,h=5)=>addCollider(dep.x+x,stZ+z,w,d,'DEPOT_PIER',h),
     });
-    batchArchitecture(depGroup,disposables);
     // Depot Clock
     const clockSign = createSignCanvas(160, 160, (ctx, w, h) => {
       ctx.beginPath();
@@ -781,6 +801,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       depGroup.add(plate);
     }
 
+    batchArchitecture(depGroup, disposables);
+    registerCulled(depGroup, dep.x, stZ, 380);
     addCollider(dep.x, stZ, 25, 9, 'AMTRAK_DEPOT_STATION', 9.2);
 
     // Chop Shop lean-to awning right beside DEPOT_CHOP (dep.x, dep.z + 10)
@@ -820,6 +842,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     chopSignMesh.position.set(-2.35, 3.9, 0);
     chopSignMesh.rotation.y = -Math.PI / 2;
     chopGroup.add(chopSignMesh);
+    batchArchitecture(chopGroup, disposables);
+    registerCulled(chopGroup, chopX + 6.2, chopZ, 280);
 
     // Exact workbench (1.35 x 4.25) + 4 lean-to timber posts (zero invisible overhang past bench ends!)
     addCollider(chopX + 7.7, chopZ, 1.35, 4.25, 'DEPOT_CHOP_BENCH', 1.05);
@@ -850,6 +874,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     }
     ties.instanceMatrix.needsUpdate = true;
     trackGroup.add(ties);
+    batchArchitecture(trackGroup, disposables);
+    registerCulled(trackGroup, trainTrackCenterX, trainTrackZ, 420);
 
     // Capitol Corridor Train (blue/gold low-poly engine + 3 bi-level cars)
     trainGroup = new THREE.Group();
@@ -877,10 +903,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       addBox(trainGroup, 2.0, 0.65, 2.2, cx - 4.8, 0.38, 0, mats.darkMetal);
       addBox(trainGroup, 1.4, 1.2, 1.6, cx + 8.2, 1.6, 0, mats.darkMetal);
     }
+    batchArchitecture(trainGroup, disposables);
   }
 
   // =========================================================================
-  buildSacramento(root,{
+  const sacBuilt = buildSacramento(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,material:trackMat,collide:addCollider,disposables,
     sign(parent,text,x,y,z,width,height,stone) {
       const panel=createSignCanvas(1024,128,(ctx,w,h)=>{
@@ -896,6 +923,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       parent.add(plate);
     },
   });
+  registerCulled(sacBuilt.stationGroup, SAC.x, SAC.z, 520);
+  for (const sb of sacBuilt.stopBoards) {
+    registerCulled(sb.group, sb.x, sb.z, 280);
+  }
   const services=stationServices(SPOTS);
   let inSac=false;
   let nearDepot=false;
@@ -960,7 +991,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   const shopGlass=trackMat(new THREE.MeshStandardMaterial({
     color:0x92c6d0,roughness:.18,transparent:true,opacity:.24,depthWrite:false,side:THREE.DoubleSide,
   }));
-  plaza(root,{
+  const plazaGroup = plaza(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
     ground:(x,z)=>safeGroundY(terrain,x,z),
     label(parent,name,x,y,z) {
@@ -978,6 +1009,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       parent.add(panel);
     },
   });
+  registerCulled(plazaGroup, 900, -289, 380);
 
   const walkUpSign = createSignCanvas(256, 72, (ctx, w, h) => {
     ctx.fillStyle = '#1E150C';
@@ -1085,6 +1117,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     sGroup.add(restSignMesh);
 
     batchArchitecture(sGroup,disposables);
+    registerCulled(sGroup, place.x, place.z, 320);
   }
 
   // =========================================================================
@@ -1179,6 +1212,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const calcSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 0.56)), calcSign.material);
     calcSignMesh.position.set(0, 2.38, -0.3);
     cartGroup.add(calcSignMesh);
+    batchArchitecture(cartGroup, disposables);
+    registerCulled(cartGroup, cartX, cartZ, 220);
 
     addRotatedBoxCollider(cartX, cartZ, 1.88, 1.04, 0, 'MU_BOOKSTORE_CART', 1.8);
 
@@ -1230,6 +1265,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const tipSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.5, 0.45)), tipSign.material);
     tipSignMesh.position.set(0, 0.62, 0.57);
     tipGroup.add(tipSignMesh);
+    batchArchitecture(tipGroup, disposables);
+    registerCulled(tipGroup, tipX, tipZ, 220);
 
     addCollider(tipX, tipZ, 2.32, 1.22, 'COHO_TIP_STAND', 1.15);
 
@@ -1277,6 +1314,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const tapsSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 0.92)), tapsSign.material);
     tapsSignMesh.position.set(0, 3.05, 1.14);
     tapsGroup.add(tapsSignMesh);
+    batchArchitecture(tapsGroup, disposables);
+    registerCulled(tapsGroup, tapsX, tapsZ, 240);
 
     addCollider(tapsX, tapsZ, 2.2, 4.4, 'TAPS_CITATION_VAULT', 3.8);
 
@@ -1379,6 +1418,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     addCyl(truckGroup, 0.055, 0.055, 0.24, 1.92, 1.11, -1.55, mats.gold, 8);
     addCyl(truckGroup, 0.055, 0.055, 0.24, 2.12, 1.11, -1.55, mats.white, 8);
     addBox(truckGroup, 0.26, 0.22, 0.2, 2.42, 1.1, -1.55, mats.steel, false, true);
+    batchArchitecture(truckGroup, disposables);
+    registerCulled(truckGroup, truckX, truckZ, 240);
 
     // Exact kitchen + cab bounds: visual spans x in [-3.15, +3.525] (center +0.19, width 6.68) x depth 2.42 x height 3.3
     addCollider(truckX + 0.19, truckZ, 6.68, 2.42, 'SILO_FOOD_TRUCK', 3.3);
@@ -1436,6 +1477,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const dashed = buildDashedRingMesh(hz.radius, 0x30d158, segs, disposables, 0.45);
     dashed.group.position.set(hz.x, safeGroundY(terrain, hz.x, hz.z) + 0.11, hz.z);
     root.add(dashed.group);
+    registerCulled(dashed.group, hz.x, hz.z, 320);
   }
 
   // =========================================================================
@@ -1494,7 +1536,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     beamMesh.position.set(0.6, 0, 0);
     headPivot.add(beamMesh);
 
-    cameraVisuals.push({ cam, headPivot, sectorPivot, led });
+    cameraVisuals.push({ cam, camRoot, headPivot, sectorPivot, led });
   }
 
   // =========================================================================
@@ -1533,6 +1575,16 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const px = hasPlayer ? /** @type {number} */ (playerPos?.x) : 0;
     const pz = hasPlayer ? /** @type {number} */ (playerPos?.z) : 0;
     const updateAll = !hasPlayer || !initialized;
+
+    if (hasPlayer) {
+      for (let i = 0; i < culledGroups.length; i++) {
+        const cg = culledGroups[i];
+        const r = cg.group.visible ? cg.radius + 10 : cg.radius;
+        const dx = px - cg.x;
+        const dz = pz - cg.z;
+        cg.group.visible = dx * dx + dz * dz <= r * r;
+      }
+    }
 
     // 1. Update lighting-driven window & neon glow
     if (lightingState && typeof lightingState === 'object') {
@@ -1589,20 +1641,25 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
 
     // Trains wait on the platform when the player approaches.
     if (!riding) {
-      const stop=STOPS[inSac?1:0];
-      const offset=inSac || nearDepot ? 0 : ((t%35)/35-.5)*310;
-      trainGroup.position.set(stop.x+offset,0,stop.track);
-      trainGroup.rotation.y=inSac?Math.PI:0;
-      trainGroup.visible=Math.abs(offset)<148;
+      const stop = STOPS[inSac ? 1 : 0];
+      const offset = inSac || nearDepot ? 0 : ((t % 35) / 35 - 0.5) * 310;
+      const nearRailStop = !hasPlayer || inSac || ((px - STOPS[0].x) * (px - STOPS[0].x) + (pz - STOPS[0].z) * (pz - STOPS[0].z) <= 420 * 420);
+      trainGroup.position.set(stop.x + offset, 0, stop.track);
+      trainGroup.rotation.y = inSac ? Math.PI : 0;
+      trainGroup.visible = nearRailStop && Math.abs(offset) < 148;
     }
 
     // 6. Pulse spot marker rings
     for (let i = 0; i < pulseRings.length; i++) {
       const pr = pulseRings[i];
-      if (!updateAll) {
+      if (hasPlayer) {
         const dx = px - pr.mesh.position.x;
         const dz = pz - pr.mesh.position.z;
-        if (dx * dx + dz * dz > LANDMARK_ANIM_DIST_SQ) continue;
+        const vis = dx * dx + dz * dz <= LANDMARK_ANIM_DIST_SQ;
+        pr.mesh.visible = vis;
+        if (!vis && !updateAll) continue;
+      } else {
+        pr.mesh.visible = true;
       }
       const s = 0.94 + Math.sin(t * 3.2 + pr.phase) * 0.08;
       pr.mesh.scale.set(s, 1, s);
@@ -1613,10 +1670,14 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     const ledVisible = Math.floor(t * 2.5) % 2 === 0;
     for (let i = 0; i < cameraVisuals.length; i++) {
       const cv = cameraVisuals[i];
-      if (!updateAll) {
+      if (hasPlayer) {
         const dx = px - cv.cam.x;
         const dz = pz - cv.cam.z;
-        if (dx * dx + dz * dz > LANDMARK_ANIM_DIST_SQ) continue;
+        const vis = dx * dx + dz * dz <= LANDMARK_ANIM_DIST_SQ;
+        cv.camRoot.visible = vis;
+        if (!vis && !updateAll) continue;
+      } else {
+        cv.camRoot.visible = true;
       }
       const ang = cameraAngle(cv.cam, t);
       // Sector geometry is centered on +X with +Z = +PI/2; Three.js rotation.y = -ang aligns exactly.

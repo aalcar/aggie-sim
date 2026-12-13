@@ -143,6 +143,12 @@ export const RESERVED_ZONES = Object.freeze([
 
 /** @type {Promise<any> | null} */
 let campusPromise = null;
+/** @type {Promise<any> | null} */
+let baseChunksPromise = null;
+/** @type {Promise<any> | null} */
+let surveyPromise = null;
+/** @type {WeakMap<object, WeakMap<object, any>>} */
+const mergedChunksCache = new WeakMap();
 
 export function loadCampus() {
   if (!campusPromise) {
@@ -157,6 +163,36 @@ export function loadCampus() {
       });
   }
   return campusPromise;
+}
+
+export function loadBaseChunks() {
+  if (!baseChunksPromise) {
+    baseChunksPromise = fetch(new URL('../../data/davis_chunks.json', import.meta.url))
+      .then((response) => {
+        if (!response.ok) throw Error('Davis base chunks HTTP ' + response.status);
+        return response.json();
+      })
+      .catch((err) => {
+        baseChunksPromise = null;
+        throw err;
+      });
+  }
+  return baseChunksPromise;
+}
+
+export function loadSurvey() {
+  if (!surveyPromise) {
+    surveyPromise = fetch(new URL('../../data/davis.json', import.meta.url))
+      .then((response) => {
+        if (!response.ok) throw Error('Davis survey HTTP ' + response.status);
+        return response.json();
+      })
+      .catch((err) => {
+        surveyPromise = null;
+        throw err;
+      });
+  }
+  return surveyPromise;
 }
 
 export function bounds({ footprint }) {
@@ -439,6 +475,12 @@ export function campusChunks(records, base = null) {
     return { chunks, chunkSize: size, campusOnly: true };
   }
 
+  if (base && typeof records === 'object' && records !== null && typeof base === 'object') {
+    const existingByBase = mergedChunksCache.get(records);
+    const cachedMerged = existingByBase?.get(base);
+    if (cachedMerged) return cachedMerged;
+  }
+
   const grid = createSpatialGrid(64);
   /** @type {Record<string, any>} */
   const chunks = {};
@@ -559,5 +601,14 @@ export function campusChunks(records, base = null) {
     }
   }
 
-  return { ...base, chunks, chunkSize: size, campusOnly: false };
+  const merged = { ...base, chunks, chunkSize: size, campusOnly: false };
+  if (typeof records === 'object' && records !== null && typeof base === 'object') {
+    let byBase = mergedChunksCache.get(records);
+    if (!byBase) {
+      byBase = new WeakMap();
+      mergedChunksCache.set(records, byBase);
+    }
+    byBase.set(base, merged);
+  }
+  return merged;
 }

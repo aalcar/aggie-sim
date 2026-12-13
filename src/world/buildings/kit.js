@@ -339,6 +339,8 @@ export function createSharedBuildingResources(lighting = null) {
 
   /** @type {Map<string, any>} */
   const geoCache = new Map();
+  /** @type {Map<string, any>} */
+  const signMatCache = new Map();
 
   /** @param {string} key @param {() => any} factory */
   const cachedGeo = (key, factory) => {
@@ -501,6 +503,104 @@ export function createSharedBuildingResources(lighting = null) {
   /**
    * @param {string} text
    * @param {string} subtext
+   * @param {number} cw
+   * @param {number} ch
+   * @param {import('./types.js').SignOpts} opts
+   */
+  function getOrCreateSignMaterial(text, subtext, cw, ch, opts) {
+    const bg = opts.bg || '#0b2341';
+    const fg = opts.fg || '#ffbf00';
+    const subColor = opts.subColor || '#f2ead9';
+    const border = opts.border || '#d4a017';
+    const isEmissive = opts.emissive !== false;
+    const textStr = String(text || '');
+    const subStr = String(subtext || '');
+    const cacheKey = `${cw}x${ch}|${bg}|${fg}|${subColor}|${border}|${isEmissive ? 1 : 0}|${textStr}|${subStr}`;
+    const existing = signMatCache.get(cacheKey);
+    if (existing) return existing;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    const sheen = ctx.createLinearGradient(0, 0, 0, ch);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, cw, ch);
+
+    const pad = Math.max(4, Math.round(ch * 0.055));
+    const lineW = Math.max(3, Math.round(ch * 0.045));
+    ctx.strokeStyle = border;
+    ctx.lineWidth = lineW;
+    ctx.strokeRect(pad, pad, cw - pad * 2, ch - pad * 2);
+
+    const innerPad = pad + lineW + Math.max(2, Math.round(ch * 0.02));
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(innerPad, innerPad, cw - innerPad * 2, ch - innerPad * 2);
+    ctx.restore();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 4;
+
+    const hasSub = Boolean(subtext && subStr.trim().length > 0);
+    const mainSize = Math.max(20, Math.round(ch * (hasSub ? 0.38 : 0.48)));
+    ctx.font = `800 ${mainSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+    ctx.fillStyle = fg;
+    ctx.fillText(textStr, cw * 0.5, hasSub ? ch * 0.37 : ch * 0.5, cw - pad * 5);
+
+    if (hasSub) {
+      const subSize = Math.max(12, Math.round(ch * 0.21));
+      ctx.font = `600 ${subSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.fillStyle = subColor;
+      ctx.fillText(subStr, cw * 0.5, ch * 0.72, cw - pad * 5);
+    }
+    ctx.shadowBlur = 0;
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 2;
+    tex.needsUpdate = true;
+    textures.push(tex);
+
+    const faceMat = trackMat(
+      isEmissive
+        ? new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: 0xffffff,
+            emissiveIntensity: 0.72,
+            roughness: 0.36,
+            metalness: 0.06,
+          })
+        : new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.62,
+            metalness: 0.06,
+          }),
+    );
+    if (isEmissive && lighting && typeof lighting.registerWindowMaterial === 'function') {
+      lighting.registerWindowMaterial(faceMat, { kind: 'neon', scale: 0.75 });
+    }
+    signMatCache.set(cacheKey, faceMat);
+    return faceMat;
+  }
+
+  /**
+   * Build the sign backing immediately and defer CanvasTexture rasterization until the building enters range.
+   * @param {string} text
+   * @param {string} subtext
    * @param {number} width
    * @param {number} height
    * @param {import('./types.js').SignOpts} [opts]
@@ -515,116 +615,45 @@ export function createSharedBuildingResources(lighting = null) {
     backing.matrixAutoUpdate = false;
     signGroup.add(backing);
 
-    if (typeof document !== 'undefined') {
+    if (opts.ry) signGroup.rotation.y = opts.ry;
+
+    let rasterized = false;
+    function rasterize() {
+      if (rasterized || typeof document === 'undefined') return;
+      rasterized = true;
       const aspect = Math.max(1.2, Math.min(8, width / Math.max(0.15, height)));
       const cw = width < 2.6 ? 256 : 512;
       const ch = Math.max(64, Math.round(cw / aspect));
-      const canvas = document.createElement('canvas');
-      canvas.width = cw;
-      canvas.height = ch;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        const bg = opts.bg || '#0b2341';
-        const fg = opts.fg || '#ffbf00';
-        const subColor = opts.subColor || '#f2ead9';
-        const border = opts.border || '#d4a017';
+      const faceMat = getOrCreateSignMaterial(text, subtext, cw, ch, opts);
+      if (!faceMat) return;
 
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, cw, ch);
+      const faceGeo = cachedGeo(`signface:${width.toFixed(2)}:${height.toFixed(2)}`, () =>
+        new THREE.PlaneGeometry(width * 0.96, height * 0.92),
+      );
+      const frontFace = new THREE.Mesh(faceGeo, faceMat);
+      frontFace.position.z = 0.034;
+      frontFace.castShadow = false;
+      frontFace.receiveShadow = false;
+      frontFace.updateMatrix();
+      frontFace.matrixAutoUpdate = false;
+      signGroup.add(frontFace);
 
-        const sheen = ctx.createLinearGradient(0, 0, 0, ch);
-        sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
-        sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
-        sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
-        ctx.fillStyle = sheen;
-        ctx.fillRect(0, 0, cw, ch);
-
-        const pad = Math.max(4, Math.round(ch * 0.055));
-        const lineW = Math.max(3, Math.round(ch * 0.045));
-        ctx.strokeStyle = border;
-        ctx.lineWidth = lineW;
-        ctx.strokeRect(pad, pad, cw - pad * 2, ch - pad * 2);
-
-        const innerPad = pad + lineW + Math.max(2, Math.round(ch * 0.02));
-        ctx.save();
-        ctx.globalAlpha = 0.55;
-        ctx.strokeStyle = border;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(innerPad, innerPad, cw - innerPad * 2, ch - innerPad * 2);
-        ctx.restore();
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 4;
-
-        const hasSub = Boolean(subtext && String(subtext).trim().length > 0);
-        const mainSize = Math.max(20, Math.round(ch * (hasSub ? 0.38 : 0.48)));
-        ctx.font = `800 ${mainSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-        ctx.fillStyle = fg;
-        ctx.fillText(String(text || ''), cw * 0.5, hasSub ? ch * 0.37 : ch * 0.5, cw - pad * 5);
-
-        if (hasSub) {
-          const subSize = Math.max(12, Math.round(ch * 0.21));
-          ctx.font = `600 ${subSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-          ctx.fillStyle = subColor;
-          ctx.fillText(String(subtext), cw * 0.5, ch * 0.72, cw - pad * 5);
-        }
-        ctx.shadowBlur = 0;
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 2;
-        tex.needsUpdate = true;
-        textures.push(tex);
-
-        const isEmissive = opts.emissive !== false;
-        const faceMat = trackMat(
-          isEmissive
-            ? new THREE.MeshStandardMaterial({
-                map: tex,
-                emissiveMap: tex,
-                emissive: 0xffffff,
-                emissiveIntensity: 0.72,
-                roughness: 0.36,
-                metalness: 0.06,
-              })
-            : new THREE.MeshStandardMaterial({
-                map: tex,
-                roughness: 0.62,
-                metalness: 0.06,
-              }),
-        );
-        if (isEmissive && lighting && typeof lighting.registerWindowMaterial === 'function') {
-          lighting.registerWindowMaterial(faceMat, { kind: 'neon', scale: 0.75 });
-        }
-
-        const faceGeo = cachedGeo(`signface:${width.toFixed(2)}:${height.toFixed(2)}`, () =>
-          new THREE.PlaneGeometry(width * 0.96, height * 0.92),
-        );
-        const frontFace = new THREE.Mesh(faceGeo, faceMat);
-        frontFace.position.z = 0.034;
-        frontFace.castShadow = false;
-        frontFace.receiveShadow = false;
-        frontFace.updateMatrix();
-        frontFace.matrixAutoUpdate = false;
-        signGroup.add(frontFace);
-
-        if (opts.doubleSide) {
-          const backFace = new THREE.Mesh(faceGeo, faceMat);
-          backFace.position.z = -0.034;
-          backFace.rotation.y = Math.PI;
-          backFace.castShadow = false;
-          backFace.receiveShadow = false;
-          backFace.updateMatrix();
-          backFace.matrixAutoUpdate = false;
-          signGroup.add(backFace);
-        }
+      if (opts.doubleSide) {
+        const backFace = new THREE.Mesh(faceGeo, faceMat);
+        backFace.position.z = -0.034;
+        backFace.rotation.y = Math.PI;
+        backFace.castShadow = false;
+        backFace.receiveShadow = false;
+        backFace.updateMatrix();
+        backFace.matrixAutoUpdate = false;
+        signGroup.add(backFace);
       }
+
+      signGroup.updateMatrix();
+      signGroup.updateMatrixWorld(true);
     }
 
-    if (opts.ry) signGroup.rotation.y = opts.ry;
-    return signGroup;
+    return { signGroup, rasterize };
   }
 
   function dispose() {
@@ -641,6 +670,7 @@ export function createSharedBuildingResources(lighting = null) {
       geo?.dispose?.();
     }
     geoCache.clear();
+    signMatCache.clear();
   }
 
   return {
@@ -802,6 +832,10 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   const lightDescs = [];
   /** @type {Array<(s: import('./types.js').AnimState) => void>} */
   const animFns = [];
+  /** @type {Array<() => void>} */
+  const pendingShellSigns = [];
+  /** @type {Array<() => void>} */
+  const pendingDetailSigns = [];
 
   /**
    * @param {any} mesh
@@ -930,10 +964,11 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     },
 
     sign(text, subtext, width, height, lx, ly, lz, opts = {}) {
-      const signGroup = resources.buildSignGroup(text, subtext, width, height, opts);
+      const { signGroup, rasterize } = resources.buildSignGroup(text, subtext, width, height, opts);
       signGroup.position.set(lx, ly, lz);
       const isSmallSign = width < 3.2;
       (isSmallSign ? detailGroup : shellGroup).add(signGroup);
+      (isSmallSign ? pendingDetailSigns : pendingShellSigns).push(rasterize);
       return {
         setPos(nx, ny, nz) {
           signGroup.position.set(nx, ny, nz);
@@ -1020,6 +1055,23 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   detailGroup.matrixAutoUpdate = false;
   group.updateMatrix();
   group.matrixAutoUpdate = false;
+  group.updateMatrixWorld(true);
+
+  function ensureShellSigns() {
+    if (pendingShellSigns.length === 0) return;
+    for (let i = 0; i < pendingShellSigns.length; i++) {
+      pendingShellSigns[i]();
+    }
+    pendingShellSigns.length = 0;
+  }
+
+  function ensureDetailSigns() {
+    if (pendingDetailSigns.length === 0) return;
+    for (let i = 0; i < pendingDetailSigns.length; i++) {
+      pendingDetailSigns[i]();
+    }
+    pendingDetailSigns.length = 0;
+  }
 
   return {
     meta,
@@ -1030,6 +1082,8 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     interactiveZones,
     lightDescs,
     animFns,
+    ensureShellSigns,
+    ensureDetailSigns,
     activeBoost: 0,
   };
 }

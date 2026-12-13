@@ -6,6 +6,30 @@ import * as THREE from 'three';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
 const P = STYLE_GUIDE.palette;
+const PARTICLE_POOL_SIZE = 48;
+const PARTICLE_INIT_COLOR = new THREE.Color(0x00e5ff);
+const particleMatrixScratch = new THREE.Matrix4();
+
+function writeParticleMatrix(mesh, idx, x, y, z, scale) {
+  const e = particleMatrixScratch.elements;
+  e[0] = scale;
+  e[1] = 0;
+  e[2] = 0;
+  e[3] = 0;
+  e[4] = 0;
+  e[5] = scale;
+  e[6] = 0;
+  e[7] = 0;
+  e[8] = 0;
+  e[9] = 0;
+  e[10] = scale;
+  e[11] = 0;
+  e[12] = x;
+  e[13] = y;
+  e[14] = z;
+  e[15] = 1;
+  mesh.setMatrixAt(idx, particleMatrixScratch);
+}
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -652,32 +676,43 @@ export function buildPlayerVisuals() {
   regCord.rotation.z = 0.45;
   registerGroup.add(regBase, regTop, regScreen, regDrawer, regBills, regCord);
 
-  // ---- Particle Trail Pool ----
+  // ---- Instanced Particle Trail Pool (1 draw call for all 48 particles) ----
   const trailGroup = new THREE.Group();
   trailGroup.name = 'AggiePlayerTrail';
   const particleGeo = trackGeo(new THREE.IcosahedronGeometry(0.18, 0));
+  const particleMat = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  }));
+  const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, PARTICLE_POOL_SIZE);
+  particleMesh.name = 'AggiePlayerTrailInstanced';
+  particleMesh.frustumCulled = false;
+  particleMesh.visible = false;
+  disposables.push(particleMesh);
+  trailGroup.add(particleMesh);
+
+  /** @type {Array<{ x: number, y: number, z: number, vx: number, vy: number, vz: number, color: any, life: number, maxLife: number, baseScale: number }>} */
   const particles = [];
-  for (let i = 0; i < 48; i++) {
-    const mat = trackMat(new THREE.MeshBasicMaterial({
-      color: 0x00e5ff,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    }));
-    const mesh = new THREE.Mesh(particleGeo, mat);
-    mesh.visible = false;
-    trailGroup.add(mesh);
+  for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+    writeParticleMatrix(particleMesh, i, 0, -9999, 0, 0);
+    particleMesh.setColorAt(i, PARTICLE_INIT_COLOR);
     particles.push({
-      mesh,
-      mat,
-      life: 0,
-      maxLife: 0.4,
+      x: 0,
+      y: -9999,
+      z: 0,
       vx: 0,
       vy: 0,
       vz: 0,
+      color: PARTICLE_INIT_COLOR.clone(),
+      life: 0,
+      maxLife: 0.4,
       baseScale: 1,
     });
   }
+  particleMesh.instanceMatrix.needsUpdate = true;
+  if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
 
   return {
     root,
@@ -714,6 +749,7 @@ export function buildPlayerVisuals() {
     taillightGlow,
     registerGroup,
     trailGroup,
+    particleMesh,
     particles,
     matHoodie,
     matGold,
@@ -794,20 +830,25 @@ export function createParticleEmitter(visuals) {
   let liveParticleCount = 0;
 
   function spawnParticle(px, py, pz, pvx, pvy, pvz, colorHex, scale, maxLife) {
-    const p = visuals.particles[particleCursor];
-    particleCursor = (particleCursor + 1) % visuals.particles.length;
+    const idx = particleCursor;
+    const p = visuals.particles[idx];
+    particleCursor = (idx + 1) % visuals.particles.length;
     if (p.life <= 0) liveParticleCount += 1;
-    p.mesh.position.set(px, py, pz);
-    p.mesh.scale.setScalar(scale);
-    p.mesh.visible = true;
-    p.mat.color.setHex(colorHex);
-    p.mat.opacity = 0.85;
+    p.x = px;
+    p.y = py;
+    p.z = pz;
     p.vx = pvx;
     p.vy = pvy;
     p.vz = pvz;
     p.baseScale = scale;
     p.life = maxLife;
     p.maxLife = maxLife;
+    p.color.setHex(colorHex);
+    writeParticleMatrix(visuals.particleMesh, idx, px, py, pz, scale);
+    visuals.particleMesh.setColorAt(idx, p.color);
+    visuals.particleMesh.instanceMatrix.needsUpdate = true;
+    if (visuals.particleMesh.instanceColor) visuals.particleMesh.instanceColor.needsUpdate = true;
+    visuals.particleMesh.visible = true;
   }
 
   function spawnBurst(bx, by, bz, count, colors, speedRange, upRange, scaleRange, lifeRange, asRing = false) {
@@ -825,23 +866,27 @@ export function createParticleEmitter(visuals) {
   }
 
   function stepParticles(dt) {
-    if (liveParticleCount <= 0) return;
+    if (liveParticleCount <= 0) {
+      if (visuals.particleMesh.visible) visuals.particleMesh.visible = false;
+      return;
+    }
     for (let i = 0; i < visuals.particles.length; i++) {
       const p = visuals.particles[i];
       if (p.life <= 0) continue;
       p.life -= dt;
       if (p.life <= 0) {
-        p.mesh.visible = false;
+        writeParticleMatrix(visuals.particleMesh, i, 0, -9999, 0, 0);
         liveParticleCount = Math.max(0, liveParticleCount - 1);
         continue;
       }
       const ratio = p.life / p.maxLife;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      p.mesh.scale.setScalar(p.baseScale * (0.4 + ratio * 0.85));
-      p.mat.opacity = ratio * 0.85;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      writeParticleMatrix(visuals.particleMesh, i, p.x, p.y, p.z, p.baseScale * ratio * (0.35 + ratio * 0.9));
     }
+    visuals.particleMesh.instanceMatrix.needsUpdate = true;
+    visuals.particleMesh.visible = liveParticleCount > 0;
   }
 
   return { spawnParticle, spawnBurst, stepParticles };

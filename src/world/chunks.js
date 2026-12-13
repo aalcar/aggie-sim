@@ -5,7 +5,7 @@ import {circleApproaches,junctions,markStreet,pavement,ribbonEdges} from './bike
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
-import { loadCampus, campusChunks, RESERVED_ZONES } from './campus.js';
+import { loadCampus, loadBaseChunks, campusChunks, RESERVED_ZONES } from './campus.js';
 import {
   WORLD_ORIGIN,
   CAMPUS_LANDMARKS,
@@ -17,6 +17,7 @@ import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 const P = STYLE_GUIDE.palette;
 const BUDGET = STYLE_GUIDE.performanceBudgets;
 const CHUNK_SIZE = WORLD_ORIGIN.chunkSizeMeters; // 250m
+const ROAD_TILE_SIZE = 500;
 const RAMP_CLEAR_ZONES = RESERVED_ZONES.filter((z) => z.kind === 'ramp');
 const COLLIDER_CELL = 32;
 
@@ -192,6 +193,85 @@ function buildBufferGeometry(b, withColor = true) {
   }
   geo.setIndex(b.idx);
   return geo;
+}
+
+function clearRoadGroup(group) {
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      obj.geometry.dispose();
+    }
+  });
+  while (group.children.length > 0) {
+    group.children.pop();
+  }
+}
+
+function copyTileVertex(src, tile, srcIdx) {
+  const existing = tile.remap.get(srcIdx);
+  if (existing !== undefined) return existing;
+  const nextIdx = tile.builder.pos.length / 3;
+  tile.remap.set(srcIdx, nextIdx);
+  const p = srcIdx * 3;
+  tile.builder.pos.push(src.pos[p], src.pos[p + 1], src.pos[p + 2]);
+  tile.builder.norm.push(src.norm[p], src.norm[p + 1], src.norm[p + 2]);
+  if (src.col.length > p + 2) {
+    tile.builder.col.push(src.col[p], src.col[p + 1], src.col[p + 2]);
+  }
+  if (src.uv && tile.builder.uv) {
+    const u = srcIdx * 2;
+    tile.builder.uv.push(src.uv[u], src.uv[u + 1]);
+  }
+  return nextIdx;
+}
+
+/** Partition a global road/bikeway/rail buffer into spatial tiles so Three.js frustum-culls off-screen geometry. */
+function buildTiledRoadGroup(name, srcBuilder, material, tileSize = ROAD_TILE_SIZE) {
+  if (!srcBuilder || srcBuilder.pos.length === 0 || srcBuilder.idx.length === 0) return null;
+  const group = new THREE.Group();
+  group.name = name;
+  const pos = srcBuilder.pos;
+  const idx = srcBuilder.idx;
+  const withUv = Boolean(srcBuilder.uv);
+  /** @type {Map<string, { tx: number, tz: number, builder: any, remap: Map<number, number> }>} */
+  const tiles = new Map();
+
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t];
+    const i1 = idx[t + 1];
+    const i2 = idx[t + 2];
+    const cx = (pos[i0 * 3] + pos[i1 * 3] + pos[i2 * 3]) / 3;
+    const cz = (pos[i0 * 3 + 2] + pos[i1 * 3 + 2] + pos[i2 * 3 + 2]) / 3;
+    const tx = Math.floor(cx / tileSize);
+    const tz = Math.floor(cz / tileSize);
+    const key = `${tx},${tz}`;
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = { tx, tz, builder: createBuilder(withUv), remap: new Map() };
+      tiles.set(key, tile);
+    }
+    tile.builder.idx.push(
+      copyTileVertex(srcBuilder, tile, i0),
+      copyTileVertex(srcBuilder, tile, i1),
+      copyTileVertex(srcBuilder, tile, i2),
+    );
+  }
+
+  for (const tile of tiles.values()) {
+    const geo = buildBufferGeometry(tile.builder);
+    if (!geo) continue;
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.name = `${name}_${tile.tx}_${tile.tz}`;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    group.add(mesh);
+  }
+
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
+  return group;
 }
 
 /** Append a colored box (optional UV value for emissive masking) */
@@ -1279,6 +1359,8 @@ export function createChunkManager(scene, terrain, lighting) {
   let silhouetteCount = 0;
   let totalBuildings = 0;
   let totalTrees = 0;
+  /** @type {any} */
+  let mergedWorldData = null;
 
   const getGround = (x, z) => (terrain && typeof terrain.getGroundHeight === 'function' ? terrain.getGroundHeight(x, z) : 0);
 
@@ -1298,10 +1380,7 @@ export function createChunkManager(scene, terrain, lighting) {
   /** Build merged corridor roads, green bike lanes, Silo roundabouts, and Amtrak rails */
   function buildRoadNetwork(roads, roundabouts) {
     // Clear previous roads if reload occurs
-    while (roadsGroup.children.length > 0) {
-      const ch = roadsGroup.children.pop();
-      ch.geometry?.dispose?.();
-    }
+    clearRoadGroup(roadsGroup);
 
     const asphaltBuilder = createBuilder();
     /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
@@ -1616,14 +1695,8 @@ export function createChunkManager(scene, terrain, lighting) {
     ];
 
     for (const item of meshes) {
-      const geo = buildBufferGeometry(item.builder);
-      if (!geo) continue;
-      const m = new THREE.Mesh(geo, roadSurfaceMat);
-      m.name = item.name;
-      m.receiveShadow = true;
-      m.matrixAutoUpdate = false;
-      m.updateMatrix();
-      roadsGroup.add(m);
+      const tiledGroup = buildTiledRoadGroup(item.name, item.builder, roadSurfaceMat);
+      if (tiledGroup) roadsGroup.add(tiledGroup);
     }
 
     roadSegments = normalizedRoads;
@@ -1959,9 +2032,15 @@ export function createChunkManager(scene, terrain, lighting) {
         return [];
       });
     try {
-      const res = campusRecords ? null : await fetch(/** @type {string} */ (url));
-      if (res?.ok) {
-        data = await res.json();
+      if (!campusRecords) {
+        if (!url || String(url).endsWith('data/davis_chunks.json')) {
+          data = await loadBaseChunks();
+        } else {
+          const res = await fetch(/** @type {string} */ (url));
+          if (res?.ok) {
+            data = await res.json();
+          }
+        }
       }
     } catch {
       // Fall back below if offline or file not yet generated
@@ -1985,6 +2064,7 @@ export function createChunkManager(scene, terrain, lighting) {
       if (campusLoadFailed) usingFallbackData = true;
       data = campusChunks(campusData, data);
     }
+    mergedWorldData = data;
     isCampusOnlyMode = Boolean(data.campusOnly);
     clearChunks();
     chunkSize = Number(data.chunkSizeMeters ?? data.chunkSize ?? CHUNK_SIZE) || CHUNK_SIZE;
@@ -2206,10 +2286,7 @@ export function createChunkManager(scene, terrain, lighting) {
 
   function dispose() {
     clearChunks();
-    while (roadsGroup.children.length > 0) {
-      const ch = roadsGroup.children.pop();
-      ch?.geometry?.dispose?.();
-    }
+    clearRoadGroup(roadsGroup);
     poleBulbEmissiveMap.dispose();
     spill.dispose();
     lampHaloTex?.dispose?.();
@@ -2222,6 +2299,7 @@ export function createChunkManager(scene, terrain, lighting) {
     setQualityTier,
     getCollidersNear,
     getRoadSegments,
+    getMergedData: () => mergedWorldData,
     getStats,
     dispose,
   };
