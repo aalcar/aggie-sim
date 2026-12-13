@@ -70,6 +70,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   minimap = createMinimap({
     bus: DavisBus,
     getRoadSegments: () => world.chunks.getRoadSegments(),
+    landmarks: world.landmarks.colliders,
     getClockT: resolveClockT,
   });
 
