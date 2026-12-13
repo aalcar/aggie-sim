@@ -43,9 +43,15 @@ export const ADMIN_LOCATIONS = (() => {
     wunderpub: { name: 'WunderPub (228 G St.)', x: pub.x, z: pub.z },
     mushkas: { name: "Mushka's Roasters (610 2nd St.)", x: mush.x, z: mush.z },
     taps: { name: 'TAPS Citation Vault', x: -763, z: 121 },
-    egghead: { name: 'Shields Quad Eggheads', x: 26.5, z: 162.5 },
-    eggheads: { name: 'Shields Quad Eggheads', x: 26.5, z: 162.5 },
-    mrakegghead: { name: 'Mrak Mall Eggheads', x: 13.55, z: 470.5 },
+    egghead: { name: 'Bookhead Egghead (Shields Quad)', x: 26.5, z: 162.5 },
+    eggheads: { name: 'Bookhead Egghead (Shields Quad)', x: 26.5, z: 162.5 },
+    bookhead: { name: 'Bookhead Egghead (1991)', x: 26.5, z: 162.5 },
+    stargazer: { name: 'Stargazer Egghead (North Hall)', x: 64.0, z: 4.0 },
+    yinyang: { name: 'Yin & Yang Eggheads (Fine Arts)', x: 118.0, z: 336.0 },
+    mrakegghead: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: 13.55, z: 470.5 },
+    eyeonmrak: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: 13.55, z: 470.5 },
+    seenoevil: { name: 'See No Evil / Hear No Evil (King Hall)', x: 6.0, z: 590.5 },
+    finalboss: { name: 'Main Quad Omega Raid Arena', x: 12.6, z: 87.3 },
     sac: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
     sacramento: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
   };
@@ -149,7 +155,12 @@ export function runPlayerAdminCommand(d, ctx) {
     }
   } else if (cmd === 'egghead' || cmd === 'boss') {
     const pos = ctx.getPos();
-    bus.emit('egghead:awaken', { x: pos.x, z: pos.z, forced: true });
+    bus.emit('egghead:awaken', {
+      x: pos.x,
+      z: pos.z,
+      forced: true,
+      bossKey: (args[0] || '').toLowerCase(),
+    });
   } else if (cmd === 'pos' || cmd === 'coords' || cmd === 'where') {
     const pos = ctx.getPos();
     bus.emit('toast', {

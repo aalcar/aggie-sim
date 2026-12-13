@@ -72,17 +72,18 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `input:trick` | UI | `{ trick?: 'barspin'\|'tailwhip'\|'superman'\|'tabletop'\|'manual' }` — trigger freestyle trick |
 | `stunt:combo` | player | `{ active, points?, multiplier?, totalScore?, timerRatio?, chainText?, grade? }` — live trick combo meter |
 | `stunt:bank` | player | `{ totalPoints, basePoints?, multiplier?, cashReward?, xpReward?, bestTrick?, bailed? }` — combo banked or bailed |
-| `egghead:awaken` | world / admin | `{ x, z, zoneId?, buildingId?, forced? }` — summons secret 2:00 AM Arneson Egghead Colossus boss |
-| `egghead:bossState` | world (entities) | `{ active, hp?, maxHp?, name?, phase?, dizzy?, defeated? }` — updates Egghead boss fight HUD & altars |
-| `egghead:hit` | world (entities) | `{ hp, maxHp, damage, reason }` — boss took trick/orb/bell/spray damage |
-| `egghead:defeated` | world (entities) | `{ x, z, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
+| `egghead:awaken` | world / admin | `{ x, z, zoneId?, buildingId?, bossId?, bossKey?, forced? }` — summons unique 2:00 AM Arneson Egghead boss |
+| `egghead:bossState` | world (entities) | `{ active, bossId?, isFinal?, seals?, sealsCount?, hp?, maxHp?, name?, hint?, phase?, dizzy?, defeated? }` — updates Egghead boss fight HUD & altars |
+| `egghead:sealProgress` | world (entities) | `{ seals, count, total }` — bitmask (`0..31`) of defeated unique Eggheads toward the server Final Omega Raid |
+| `egghead:hit` | world (entities) | `{ bossId?, hp, maxHp, damage, reason }` — boss took trick/orb/bell/spray damage |
+| `egghead:defeated` | world (entities) | `{ x, z, bossId?, bossName?, isFinal?, sealsCount?, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
 | `perf:quality` | UI (HUD) | `{ tier: 'low'\|'medium'\|'high', notify?: boolean }` — switch live graphics/performance preset |
 | `perf:qualityState` | world (engine) | `{ tier: 'low'\|'medium'\|'high', label }` — confirms active graphics preset |
 | `pursuit:spotlight` | world (entities) | `{ source: 'CHOPPER'\|'PD_CRUISER', x, z }` — player illuminated by 4★–5★ searchlight outside hide zones |
 | `pursuit:roadblockClear` | world (entities) | `{ id, x, z }` — player bunny-hopped cleanly over a 4★–5★ TAPS bike roadblock |
 | `stunt:remoteHighScore` | net | `{ peerId, by, totalPoints, multiplier, bestTrick, isLobbyRecord, lobbyBestScore }` — lobby trick combo callout |
-| `egghead:coopSync` | world (entities) | `{ kind, x, z, hp, maxHp, dmg?, reason?, dizzy? }` — net relays 2:00 AM Egghead raid to peers |
-| `egghead:remoteSync` | net | `{ peerId, by, kind, x, z, hp, maxHp, dmg, reason, dizzy }` — remote Egghead summon/damage/defeat |
+| `egghead:coopSync` | world (entities) | `{ kind, bossId?, seals?, x, z, hp, maxHp, dmg?, reason?, dizzy? }` — net relays 2:00 AM Egghead & server Final Boss raid to peers |
+| `egghead:remoteSync` | net | `{ peerId, by, kind, bossId?, seals?, x, z, hp, maxHp, dmg, reason, dizzy }` — remote Egghead summon/damage/defeat & seal state |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

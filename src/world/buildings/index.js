@@ -130,8 +130,15 @@ export const ALL_BUILDINGS = Object.freeze([
   b60,
 ]);
 
-const isEggheadZone = (z) =>
-  Boolean(z && (z.id === 'EGGHEAD_FINALS_LUCK' || z.id === 'EGGHEAD_EYE_ON_MRAK'));
+const EGGHEAD_ZONE_IDS = new Set([
+  'EGGHEAD_FINALS_LUCK',
+  'EGGHEAD_STARGAZER',
+  'EGGHEAD_YIN_YANG',
+  'EGGHEAD_EYE_ON_MRAK',
+  'EGGHEAD_SEE_NO_EVIL',
+]);
+
+const isEggheadZone = (z) => Boolean(z && EGGHEAD_ZONE_IDS.has(z.id));
 
 const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 
@@ -362,7 +369,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       let toastText = zone.toast;
       if (egghead && !eggheadRumorShown) {
         eggheadRumorShown = true;
-        toastText = `${toastText} Rumor has it: never wake the Eggheads at 2:00 AM...`;
+        toastText = `${toastText} Rumor has it: awaken all 5 Eggheads at 2:00 AM to unlock the Main Quad Final Exam...`;
       }
       bus.emit('toast', {
         text: toastText,

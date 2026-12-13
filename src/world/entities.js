@@ -10,6 +10,16 @@ import * as THREE from 'three';
 import { CAMPUS_LANDMARKS, DavisBus, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { HIDE_ZONES, PURSUIT_ROADBLOCK_SITES } from '../crime/spots.js';
+import {
+  ALL_SEALS_MASK,
+  EGGHEAD_BY_ID,
+  EGGHEAD_BY_ZONE,
+  countDefeatedSeals,
+  createUniqueEggheadBossRig,
+  resolveEggheadToken,
+  resolveNearestEggheadId,
+  sanitizeEggheadBossId,
+} from './eggheads.js';
 
 const P = STYLE_GUIDE.palette;
 const MAX_PEERS = 30;
@@ -126,6 +136,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   const disposables = { geometries: [], materials: [], textures: [] };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
+  const trackTex = (t) => { disposables.textures.push(t); return t; };
 
   // Shared geometries
   const unitBox = trackGeo(new THREE.BoxGeometry(1, 1, 1));
@@ -1015,282 +1026,9 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   // =========================================================================
-  // SECRET 2:00 AM BOSS: ARNESON'S MIDNIGHT EGGHEAD COLOSSUS
+  // SECRET 2:00 AM BOSSES: 5 UNIQUE ARNESON EGGHEADS + SERVER FINAL OMEGA RAID
   // =========================================================================
-  const eggheadBossVisual = (() => {
-    const ceramicMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xf4efe4,
-      roughness: 0.22,
-      metalness: 0.08,
-    }));
-    const terracottaMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xb55336,
-      roughness: 0.55,
-      metalness: 0.12,
-    }));
-    const bronzeMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0x6b4c2a,
-      roughness: 0.35,
-      metalness: 0.78,
-    }));
-    const kintsugiMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xffcf40,
-      emissive: new THREE.Color(0xd99b18),
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-      metalness: 0.85,
-    }));
-    const crimsonEyeMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xff2a1a,
-      emissive: new THREE.Color(0xff1e00),
-      emissiveIntensity: 2.8,
-      roughness: 0.18,
-    }));
-    const goldPupilMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xffdf6b,
-      emissive: new THREE.Color(0xffb800),
-      emissiveIntensity: 3.0,
-      roughness: 0.15,
-    }));
-    const lensMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0x10203a,
-      emissive: new THREE.Color(0x281020),
-      emissiveIntensity: 0.7,
-      roughness: 0.1,
-      metalness: 0.5,
-    }));
-    const haloMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xffdf66,
-      emissive: new THREE.Color(0xffb700),
-      emissiveIntensity: 2.2,
-      roughness: 0.2,
-    }));
-    const tomeCoverMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0x9c2020,
-      roughness: 0.45,
-      metalness: 0.15,
-    }));
-
-    const group = new THREE.Group();
-    group.name = 'ArnesonMidnightEgghead';
-    group.visible = false;
-
-    // Terracotta & bronze collar pedestal base (~0..2.3m)
-    const plinthGeo = trackGeo(new THREE.CylinderGeometry(2.6, 3.0, 0.75, 24));
-    const plinth = new THREE.Mesh(plinthGeo, bronzeMat);
-    plinth.position.set(0, 0.375, 0);
-    plinth.castShadow = true;
-    group.add(plinth);
-
-    const collarBaseGeo = trackGeo(new THREE.CylinderGeometry(1.9, 2.5, 1.5, 24));
-    const collarBase = new THREE.Mesh(collarBaseGeo, terracottaMat);
-    collarBase.position.set(0, 1.45, 0);
-    collarBase.castShadow = true;
-    group.add(collarBase);
-
-    const collarRingGeo = trackGeo(new THREE.TorusGeometry(2.05, 0.22, 10, 28));
-    collarRingGeo.rotateX(Math.PI / 2);
-    const collarRing = new THREE.Mesh(collarRingGeo, bronzeMat);
-    collarRing.position.set(0, 2.18, 0);
-    group.add(collarRing);
-
-    // Glazed ivory ceramic ovoid head (~2m..10.7m, total ~11m with halos)
-    const eggGeo = trackGeo(new THREE.SphereGeometry(1, 24, 20));
-    const eggHead = new THREE.Mesh(eggGeo, ceramicMat);
-    eggHead.scale.set(3.2, 4.4, 3.2);
-    eggHead.position.set(0, 6.25, 0);
-    eggHead.castShadow = true;
-    group.add(eggHead);
-
-    // Golden kintsugi crack torus bands wrapping the ceramic ovoid
-    const kintsugiGeo = trackGeo(new THREE.TorusGeometry(3.24, 0.085, 8, 36));
-    const crackConfigs = [
-      { y: 6.4, rx: 0.35, ry: 0.22, rz: 0.42, sx: 1.0, sy: 1.15 },
-      { y: 5.5, rx: -0.42, ry: -0.30, rz: -0.34, sx: 0.98, sy: 1.1 },
-      { y: 7.4, rx: 0.18, ry: -0.5, rz: 0.26, sx: 0.92, sy: 1.04 },
-    ];
-    for (const cfg of crackConfigs) {
-      const crack = new THREE.Mesh(kintsugiGeo, kintsugiMat);
-      crack.position.set(0, cfg.y, 0);
-      crack.rotation.set(cfg.rx, cfg.ry, cfg.rz);
-      crack.scale.set(cfg.sx, cfg.sy, 1);
-      group.add(crack);
-    }
-
-    // Cyclopean Eye on Mrak (crimson-gold glowing iris/pupil at forehead +Z)
-    const eyeSocketGeo = trackGeo(new THREE.TorusGeometry(0.95, 0.14, 10, 24));
-    const eyeSocket = new THREE.Mesh(eyeSocketGeo, bronzeMat);
-    eyeSocket.position.set(0, 7.6, 2.96);
-    group.add(eyeSocket);
-
-    const irisGeo = trackGeo(new THREE.SphereGeometry(0.86, 16, 14));
-    const irisMesh = new THREE.Mesh(irisGeo, crimsonEyeMat);
-    irisMesh.scale.set(1, 1, 0.35);
-    irisMesh.position.set(0, 7.6, 2.94);
-    group.add(irisMesh);
-
-    const pupilGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 16));
-    pupilGeo.rotateX(Math.PI / 2);
-    const pupilMesh = new THREE.Mesh(pupilGeo, goldPupilMat);
-    pupilMesh.position.set(0, 7.6, 3.16);
-    group.add(pupilMesh);
-
-    addBox(group, 2.4, 0.26, 0.45, 0, 8.75, 2.85, bronzeMat); // stern brow
-
-    // Bookhead giant gold round spectacles (+Z face)
-    const specRingGeo = trackGeo(new THREE.TorusGeometry(0.76, 0.095, 10, 24));
-    const specLensGeo = trackGeo(new THREE.CylinderGeometry(0.71, 0.71, 0.08, 20));
-    specLensGeo.rotateX(Math.PI / 2);
-    for (const side of [-1, 1]) {
-      const frame = new THREE.Mesh(specRingGeo, kintsugiMat);
-      frame.position.set(side * 1.05, 5.75, 3.12);
-      group.add(frame);
-
-      const lens = new THREE.Mesh(specLensGeo, lensMat);
-      lens.position.set(side * 1.05, 5.75, 3.09);
-      group.add(lens);
-
-      addBox(group, 0.14, 0.14, 2.2, side * 1.9, 5.75, 2.0, kintsugiMat); // temple arms
-      // Sculpted ceramic ears
-      const ear = new THREE.Mesh(eggGeo, terracottaMat);
-      ear.scale.set(0.45, 0.9, 0.45);
-      ear.position.set(side * 3.18, 5.8, 0);
-      group.add(ear);
-    }
-    addBox(group, 0.64, 0.14, 0.14, 0, 5.8, 3.16, kintsugiMat); // spectacle bridge
-    addBox(group, 0.55, 1.05, 0.65, 0, 5.15, 3.18, terracottaMat); // Arneson nose
-    addBox(group, 1.85, 0.36, 0.45, 0, 3.85, 2.82, terracottaMat); // mouth grin
-
-    // 2 tilted spinning Stargazer neon-gold halos above the crown (~11m tall)
-    const outerHaloGeo = trackGeo(new THREE.TorusGeometry(2.75, 0.11, 10, 36));
-    const haloOuter = new THREE.Mesh(outerHaloGeo, haloMat);
-    haloOuter.position.set(0, 10.95, 0);
-    haloOuter.rotation.x = Math.PI / 2 - 0.28;
-    group.add(haloOuter);
-
-    const innerHaloGeo = trackGeo(new THREE.TorusGeometry(2.1, 0.085, 10, 32));
-    const haloInner = new THREE.Mesh(innerHaloGeo, kintsugiMat);
-    haloInner.position.set(0, 10.95, 0);
-    haloInner.rotation.x = Math.PI / 2 + 0.26;
-    group.add(haloInner);
-
-    // 3 orbiting levitating ceramic hardcover tomes
-    const tomes = [];
-    for (let i = 0; i < 3; i++) {
-      const tome = new THREE.Group();
-      addBox(tome, 1.15, 0.18, 1.55, 0, 0.18, 0, tomeCoverMat);
-      addBox(tome, 1.15, 0.18, 1.55, 0, -0.18, 0, tomeCoverMat);
-      addBox(tome, 0.22, 0.48, 1.56, -0.52, 0, 0, kintsugiMat);
-      addBox(tome, 1.02, 0.24, 1.44, 0.04, 0, 0, ceramicMat);
-      group.add(tome);
-      tomes.push({ mesh: tome, offset: (i * Math.PI * 2) / 3 });
-    }
-
-    const glow = new THREE.PointLight(0xffaa22, 0, 55, 1.5);
-    glow.position.set(0, 8.0, 4.0);
-    glow.visible = false;
-    group.add(glow);
-
-    root.add(group);
-
-    // Telegraph & Attack visuals (world space on root)
-    const shockwaveGeo = trackGeo(new THREE.TorusGeometry(1, 0.11, 8, 40));
-    const shockwaveMat = trackMat(new THREE.MeshBasicMaterial({
-      color: 0xffd040,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }));
-    const shockwaveRing = new THREE.Mesh(shockwaveGeo, shockwaveMat);
-    shockwaveRing.rotation.x = Math.PI / 2;
-    shockwaveRing.visible = false;
-    root.add(shockwaveRing);
-
-    const reticleGroup = new THREE.Group();
-    reticleGroup.visible = false;
-    const reticleDiscGeo = trackGeo(new THREE.CircleGeometry(1, 32));
-    reticleDiscGeo.rotateX(-Math.PI / 2);
-    const reticleDiscMat = trackMat(new THREE.MeshBasicMaterial({
-      color: 0xff2d20,
-      transparent: true,
-      opacity: 0.26,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }));
-    const reticleDisc = new THREE.Mesh(reticleDiscGeo, reticleDiscMat);
-    reticleGroup.add(reticleDisc);
-
-    const reticleRimGeo = trackGeo(new THREE.TorusGeometry(1, 0.05, 8, 36));
-    reticleRimGeo.rotateX(Math.PI / 2);
-    const reticleRimMat = trackMat(new THREE.MeshBasicMaterial({
-      color: 0xffcf40,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }));
-    const reticleRim = new THREE.Mesh(reticleRimGeo, reticleRimMat);
-    reticleRim.position.y = 0.04;
-    reticleGroup.add(reticleRim);
-    root.add(reticleGroup);
-
-    // 4 Reusable Golden Scantron Relic Orbs
-    const orbCrystalGeo = trackGeo(new THREE.IcosahedronGeometry(0.68, 0));
-    const orbCrystalMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0xffe066,
-      emissive: new THREE.Color(0xffb300),
-      emissiveIntensity: 2.2,
-      roughness: 0.15,
-      metalness: 0.65,
-    }));
-    const orbAuraGeo = trackGeo(new THREE.TorusGeometry(1.15, 0.08, 8, 28));
-    orbAuraGeo.rotateX(Math.PI / 2);
-    const orbAuraMat = trackMat(new THREE.MeshBasicMaterial({
-      color: 0x32d7ff,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }));
-    const orbs = [];
-    for (let i = 0; i < 4; i++) {
-      const orbGroup = new THREE.Group();
-      orbGroup.visible = false;
-      const crystal = new THREE.Mesh(orbCrystalGeo, orbCrystalMat);
-      crystal.position.y = 1.15;
-      orbGroup.add(crystal);
-      const aura = new THREE.Mesh(orbAuraGeo, orbAuraMat);
-      aura.position.y = 0.12;
-      orbGroup.add(aura);
-      root.add(orbGroup);
-      orbs.push({
-        group: orbGroup,
-        crystal,
-        aura,
-        active: false,
-        x: 0,
-        z: 0,
-        bobPhase: i * 1.57,
-      });
-    }
-
-    return {
-      group,
-      haloOuter,
-      haloInner,
-      tomes,
-      glow,
-      crimsonEyeMat,
-      goldPupilMat,
-      shockwaveRing,
-      shockwaveMat,
-      reticleGroup,
-      reticleDiscMat,
-      reticleRimMat,
-      orbs,
-    };
-  })();
+  const eggheadBossVisual = createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex);
 
   // =========================================================================
   // BUS SUBSCRIPTIONS & SHARED PLAYER TRACKER
@@ -1515,8 +1253,25 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
 
   const unsubs = [];
 
+  let defeatedSealsMask = 0;
+  let pendingFinalTimer = 0;
+
+  function setSealsMask(nextMask, emitEvent = true) {
+    const clean = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(Number(nextMask) || 0)));
+    defeatedSealsMask = clean;
+    if (emitEvent) {
+      bus.emit('egghead:sealProgress', {
+        seals: defeatedSealsMask,
+        count: countDefeatedSeals(defeatedSealsMask),
+        total: 5,
+      });
+    }
+  }
+
   const eggheadBoss = {
     active: false,
+    /** @type {import('./eggheads.js').EggheadBossId} */
+    bossId: 'BOOKHEAD',
     phase: 'idle', // 'idle' | 'rise' | 'hover' | 'slam' | 'gaze' | 'dash' | 'dizzy' | 'defeat'
     t: 0,
     hp: 100,
@@ -1525,6 +1280,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     z: 0,
     arenaX: 0,
     arenaZ: 0,
+    arenaRadius: 24,
     yaw: 0,
     bellCooldown: 0,
     sprayCooldown: 0,
@@ -1536,15 +1292,21 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     slamRadius: 1.8,
     slamHitPlayer: false,
     slamDodgedPlayer: false,
+    slamWave2Active: false,
+    slamRadius2: 1.8,
+    slam2HitPlayer: false,
+    slam2DodgedPlayer: false,
     gazeX: 0,
     gazeZ: 0,
     gazePopped: false,
+    gazeBurstLeft: 0,
     dashTargetX: 0,
     dashTargetZ: 0,
     dashDirX: 0,
     dashDirZ: 1,
     dashLocked: false,
     dashHitPlayer: false,
+    dashChainLeft: 0,
     localContributed: false,
     rewardedDefeat: false,
   };
@@ -1556,7 +1318,9 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     }
   }
 
-  function spawnBossOrbs(addCount, maxActive = 4, minRadius = 10, maxRadius = 16) {
+  function spawnBossOrbs(addCount, maxActive = 4, minRadius = 9, maxRadius = 15) {
+    const safeMin = Math.min(minRadius, Math.max(5, eggheadBoss.arenaRadius * 0.48));
+    const safeMax = Math.min(maxRadius, Math.max(safeMin + 3, eggheadBoss.arenaRadius * 0.85));
     let activeCount = 0;
     for (const orb of eggheadBossVisual.orbs) {
       if (orb.active) activeCount++;
@@ -1566,11 +1330,11 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       if (spawned >= addCount || activeCount >= maxActive) break;
       if (orb.active) continue;
 
-      let chosenX = eggheadBoss.arenaX + minRadius;
+      let chosenX = eggheadBoss.arenaX + safeMin;
       let chosenZ = eggheadBoss.arenaZ;
       for (let attempt = 0; attempt < 12; attempt++) {
         const ang = Math.random() * Math.PI * 2;
-        const r = minRadius + Math.random() * (maxRadius - minRadius);
+        const r = safeMin + Math.random() * (safeMax - safeMin);
         const cx = eggheadBoss.arenaX + Math.cos(ang) * r;
         const cz = eggheadBoss.arenaZ + Math.sin(ang) * r;
         let ok = true;
@@ -1600,11 +1364,17 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   function emitBossState(extra = {}) {
+    const def = EGGHEAD_BY_ID[eggheadBoss.bossId] || EGGHEAD_BY_ID.BOOKHEAD;
     bus.emit('egghead:bossState', {
       active: eggheadBoss.active,
+      bossId: eggheadBoss.bossId,
+      isFinal: Boolean(def.isFinal),
+      seals: defeatedSealsMask,
+      sealsCount: countDefeatedSeals(defeatedSealsMask),
       hp: Math.max(0, Math.round(eggheadBoss.hp)),
       maxHp: eggheadBoss.maxHp,
-      name: "ARNESON'S MIDNIGHT EGGHEAD",
+      name: def.bossTitle,
+      hint: def.hintText,
       phase: eggheadBoss.phase,
       dizzy: eggheadBoss.phase === 'dizzy',
       x: eggheadBoss.x,
@@ -1613,7 +1383,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     });
   }
 
-  function finishBossEncounter(defeated) {
+  function finishBossEncounter(defeated, { silent = false } = {}) {
     eggheadBoss.active = false;
     eggheadBoss.phase = 'idle';
     eggheadBossVisual.group.visible = false;
@@ -1622,14 +1392,20 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     eggheadBossVisual.glow.intensity = 0;
     eggheadBossVisual.glow.visible = false;
     eggheadBossVisual.shockwaveRing.visible = false;
+    eggheadBossVisual.shockwaveRing2.visible = false;
     eggheadBossVisual.reticleGroup.visible = false;
     clearBossOrbs();
-    bus.emit('egghead:bossState', {
-      active: false,
-      hp: 0,
-      maxHp: eggheadBoss.maxHp,
-      ...(defeated ? { defeated: true } : { abandoned: true }),
-    });
+    if (!silent) {
+      bus.emit('egghead:bossState', {
+        active: false,
+        bossId: eggheadBoss.bossId,
+        seals: defeatedSealsMask,
+        sealsCount: countDefeatedSeals(defeatedSealsMask),
+        hp: 0,
+        maxHp: eggheadBoss.maxHp,
+        ...(defeated ? { defeated: true } : { abandoned: true }),
+      });
+    }
   }
 
   function damageBoss(amount, reason = '', opts = {}) {
@@ -1645,6 +1421,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       : Math.max(0, eggheadBoss.hp - dmg);
     eggheadBoss.hitFlash = 0.25;
     bus.emit('egghead:hit', {
+      bossId: eggheadBoss.bossId,
       hp: eggheadBoss.hp,
       maxHp: eggheadBoss.maxHp,
       damage: dmg,
@@ -1655,6 +1432,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       eggheadBoss.phase = 'defeat';
       eggheadBoss.t = 0;
       eggheadBossVisual.shockwaveRing.visible = false;
+      eggheadBossVisual.shockwaveRing2.visible = false;
       eggheadBossVisual.reticleGroup.visible = false;
       clearBossOrbs();
       emitBossState({ lastHitReason: reason, lastDamage: dmg, lastHitBy: opts.by || null });
@@ -1664,6 +1442,8 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     if (!opts.fromRemote) {
       bus.emit('egghead:coopSync', {
         kind: eggheadBoss.hp <= 0 ? 'defeat' : 'hit',
+        bossId: eggheadBoss.bossId,
+        seals: defeatedSealsMask,
         x: eggheadBoss.arenaX,
         z: eggheadBoss.arenaZ,
         hp: eggheadBoss.hp,
@@ -1677,76 +1457,129 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   function summonEggheadBoss(ax, az, opts = {}) {
-    if (eggheadBoss.active) return;
-    const isShieldsQuad = Math.hypot(ax - 26.5, az - 166.5) < 35;
-    const arenaX = opts.fromRemote ? ax : (isShieldsQuad ? 14.0 : ax);
-    const arenaZ = opts.fromRemote ? az : (isShieldsQuad ? 150.0 : az);
-    const coopMaxHp = Number.isFinite(opts.maxHp) && opts.maxHp >= 100
-      ? Math.round(opts.maxHp)
-      : (100 + Math.min(4, activePeers.size) * 45);
+    const resolvedId =
+      sanitizeEggheadBossId(opts.bossId) ||
+      (opts.zoneId ? EGGHEAD_BY_ZONE[opts.zoneId]?.id : null) ||
+      resolveNearestEggheadId(ax, az);
+
+    if (eggheadBoss.active) {
+      if (opts.forced) {
+        finishBossEncounter(false, { silent: true });
+      } else {
+        return;
+      }
+    }
+
+    const def = EGGHEAD_BY_ID[resolvedId] || EGGHEAD_BY_ID.BOOKHEAD;
+    const arenaX = opts.fromRemote && Number.isFinite(ax) ? ax : def.arenaX;
+    const arenaZ = opts.fromRemote && Number.isFinite(az) ? az : def.arenaZ;
+    const peerBonus = def.isFinal
+      ? Math.min(8, activePeers.size) * 85
+      : Math.min(4, activePeers.size) * 45;
+    const coopMaxHp =
+      Number.isFinite(opts.maxHp) && opts.maxHp >= 100
+        ? Math.round(opts.maxHp)
+        : def.baseHp + peerBonus;
     const startHp = Number.isFinite(opts.hp)
       ? Math.max(1, Math.min(coopMaxHp, Math.round(opts.hp)))
       : coopMaxHp;
 
     eggheadBoss.active = true;
+    eggheadBoss.bossId = def.id;
     eggheadBoss.phase = 'rise';
     eggheadBoss.t = 0;
     eggheadBoss.hp = startHp;
     eggheadBoss.maxHp = coopMaxHp;
     eggheadBoss.arenaX = arenaX;
     eggheadBoss.arenaZ = arenaZ;
+    eggheadBoss.arenaRadius = def.arenaRadius;
     eggheadBoss.x = arenaX;
     eggheadBoss.z = arenaZ;
-    eggheadBoss.yaw = lastPlayer.valid ? Math.atan2(lastPlayer.x - arenaX, lastPlayer.z - arenaZ) : 0;
+    eggheadBoss.yaw = lastPlayer.valid ? Math.atan2(lastPlayer.x - arenaX, lastPlayer.z - arenaZ) : def.yaw;
     eggheadBoss.bellCooldown = 0;
     eggheadBoss.sprayCooldown = 0;
     eggheadBoss.farTimer = 0;
     eggheadBoss.attackIndex = 0;
     eggheadBoss.hitFlash = 0;
+    eggheadBoss.gazeBurstLeft = 0;
+    eggheadBoss.dashChainLeft = 0;
     eggheadBoss.localContributed = !opts.fromRemote;
     eggheadBoss.rewardedDefeat = false;
 
+    eggheadBossVisual.setVariant(def.id);
     clearBossOrbs();
     eggheadBossVisual.shockwaveRing.visible = false;
+    eggheadBossVisual.shockwaveRing2.visible = false;
     eggheadBossVisual.reticleGroup.visible = false;
     eggheadBossVisual.group.scale.set(1, 1, 1);
     eggheadBossVisual.group.rotation.set(0, eggheadBoss.yaw, 0);
     eggheadBossVisual.glow.visible = true;
     eggheadBossVisual.group.visible = true;
 
+    if (def.isFinal) {
+      bus.emit('gps:pin', {
+        id: 'final_egghead_raid',
+        label: '⚡ FINAL SERVER EGGHEAD (MAIN QUAD)',
+        x: def.arenaX,
+        z: def.arenaZ,
+      });
+    }
+
     emitBossState();
     if (!opts.fromRemote) {
       bus.emit('egghead:coopSync', {
-        kind: 'awaken',
+        kind: def.isFinal ? 'finalAwaken' : 'awaken',
+        bossId: def.id,
+        seals: defeatedSealsMask,
         x: arenaX,
         z: arenaZ,
         hp: startHp,
         maxHp: coopMaxHp,
       });
-      bus.emit('toast', {
-        text: activePeers.size > 0
-          ? '👁️ 2:00 AM CO-OP BOSS AWAKENED! Team up with friends, Land Tricks & Grab Golden Orbs!'
-          : '👁️ 2:00 AM SECRET BOSS AWAKENED! Land Tricks, Grab Golden Orbs, Ring Bell (H) or Spray (Q)!',
-        tone: 'bad',
-      });
+      if (def.isFinal) {
+        bus.emit('toast', {
+          text: '⚡ ALL 5 EGGHEADS DEFEATED! OMEGA EGGHEAD HAS RISEN AT THE MAIN QUAD — ENTIRE SERVER, ATTACK!',
+          tone: 'bad',
+        });
+      } else {
+        bus.emit('toast', {
+          text:
+            def.id === 'SEE_NO_EVIL'
+              ? `🙈🙉 ${def.bossTitle}! NO EARS (Bell Immune!) — Land Tricks (1.25× DMG), Orbs & Spray (Q)!`
+              : `👁️ ${def.bossTitle} AWAKENED! Land Tricks, Grab Golden Orbs, Ring Bell (H) or Spray (Q)!`,
+          tone: 'bad',
+        });
+      }
     }
   }
 
   function updateEggheadBoss(dt) {
+    if (!eggheadBoss.active && pendingFinalTimer > 0) {
+      pendingFinalTimer = Math.max(0, pendingFinalTimer - dt);
+      if (pendingFinalTimer <= 0) {
+        const finalDef = EGGHEAD_BY_ID.FINAL_OMEGA;
+        summonEggheadBoss(finalDef.arenaX, finalDef.arenaZ, { bossId: 'FINAL_OMEGA' });
+      }
+      return;
+    }
+
     const b = eggheadBoss;
     if (!b.active) return;
+
+    const def = EGGHEAD_BY_ID[b.bossId] || EGGHEAD_BY_ID.BOOKHEAD;
+    const isFinal = Boolean(def.isFinal);
 
     b.t += dt;
     b.bellCooldown = Math.max(0, b.bellCooldown - dt);
     b.sprayCooldown = Math.max(0, b.sprayCooldown - dt);
     b.hitFlash = Math.max(0, b.hitFlash - dt);
 
-    if (lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 55) {
+    if (lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 65) {
       b.localContributed = true;
     }
 
-    // Despawn cleanly if all local & remote players leave the arena for 15s
-    if (b.phase !== 'defeat') {
+    // Despawn guardian bosses if all local & remote players leave for 15s (Server Final Boss stays active until defeated!)
+    if (b.phase !== 'defeat' && !isFinal) {
       const localNear = lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 95;
       let peerNear = false;
       for (const peer of activePeers.values()) {
@@ -1759,7 +1592,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         b.farTimer += dt;
         if (b.farTimer >= 15) {
           finishBossEncounter(false);
-          bus.emit('toast', { text: 'The Ancient Egghead slumbers back beneath the quad...', tone: 'info' });
+          bus.emit('toast', { text: `${def.shortName} slumbers back beneath Davis...`, tone: 'info' });
           return;
         }
       } else {
@@ -1782,14 +1615,15 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         b.phase !== 'rise' &&
         b.phase !== 'defeat' &&
         lastPlayer.valid &&
-        Math.hypot(lastPlayer.x - orb.x, lastPlayer.z - orb.z) < 2.8
+        Math.hypot(lastPlayer.x - orb.x, lastPlayer.z - orb.z) < 2.9
       ) {
         orb.active = false;
         orb.group.visible = false;
-        damageBoss(20, 'orb');
+        const orbDmg = isFinal ? 24 : 20;
+        damageBoss(orbDmg, 'orb');
         bus.emit('stunt:trick', {
           title: '📘 4.0 SCANTRON ORB STRIKE!',
-          subtitle: '-20 Boss HP!',
+          subtitle: `-${orbDmg} Boss HP!`,
           points: 250,
           tone: 'gold',
           fromBoss: true,
@@ -1806,7 +1640,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
 
     if (b.phase === 'rise') {
       const p = Math.min(1, b.t / 1.9);
-      sink = (1 - p) * 12;
+      sink = (1 - p) * (isFinal ? 16 : 11);
       if (lastPlayer.valid) {
         b.yaw = lerpAngle(b.yaw, Math.atan2(lastPlayer.x - b.x, lastPlayer.z - b.z), Math.min(1, dt * 4));
       }
@@ -1816,16 +1650,27 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         emitBossState();
       }
     } else if (b.phase === 'hover') {
-      extraY = 0.55 + Math.sin(animT * 2.8) * 0.35;
-      b.x = THREE.MathUtils.lerp(b.x, b.arenaX, Math.min(1, dt * 2.2));
-      b.z = THREE.MathUtils.lerp(b.z, b.arenaZ, Math.min(1, dt * 2.2));
+      extraY = 0.45 + Math.sin(animT * 2.8) * 0.32;
+      b.x = THREE.MathUtils.lerp(b.x, b.arenaX, Math.min(1, dt * 2.4));
+      b.z = THREE.MathUtils.lerp(b.z, b.arenaZ, Math.min(1, dt * 2.4));
       if (lastPlayer.valid) {
         b.yaw = lerpAngle(b.yaw, Math.atan2(lastPlayer.x - b.x, lastPlayer.z - b.z), Math.min(1, dt * 5));
       }
-      if (b.t >= 2.0) {
-        const pool = ['slam'];
-        if (b.hp <= 75) pool.push('gaze');
-        if (b.hp <= 45) pool.push('dash');
+      if (b.t >= (isFinal ? 1.55 : 1.95)) {
+        const hpRatio = b.hp / Math.max(1, b.maxHp);
+        /** @type {Array<'slam'|'gaze'|'dash'>} */
+        let pool;
+        if (isFinal) {
+          pool = ['slam', 'gaze', 'dash'];
+        } else if (b.bossId === 'STARGAZER') {
+          pool = hpRatio <= 0.48 ? ['gaze', 'slam', 'dash'] : ['gaze', 'slam', 'gaze'];
+        } else if (b.bossId === 'YIN_YANG') {
+          pool = hpRatio <= 0.58 ? ['dash', 'gaze', 'slam'] : ['dash', 'slam', 'dash'];
+        } else {
+          pool = ['slam'];
+          if (hpRatio <= 0.8) pool.push('gaze');
+          if (hpRatio <= 0.52) pool.push('dash');
+        }
         const nextAttack = pool[b.attackIndex % pool.length];
         b.attackIndex = (b.attackIndex + 1) % pool.length;
 
@@ -1836,54 +1681,80 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           b.slamRadius = 1.8;
           b.slamHitPlayer = false;
           b.slamDodgedPlayer = false;
+          b.slamWave2Active = false;
+          b.slamRadius2 = 1.8;
+          b.slam2HitPlayer = false;
+          b.slam2DodgedPlayer = false;
         } else if (nextAttack === 'gaze') {
           b.gazeX = lastPlayer.valid ? lastPlayer.x : b.x;
           b.gazeZ = lastPlayer.valid ? lastPlayer.z : b.z;
           b.gazePopped = false;
+          b.gazeBurstLeft = (b.bossId === 'STARGAZER' || isFinal) ? 3 : 1;
         } else if (nextAttack === 'dash') {
           b.dashTargetX = lastPlayer.valid ? lastPlayer.x : b.x;
-          b.dashTargetZ = lastPlayer.valid ? lastPlayer.z : b.z + 12;
+          b.dashTargetZ = lastPlayer.valid ? lastPlayer.z : b.z + 10;
           b.dashLocked = false;
           b.dashHitPlayer = false;
+          b.dashChainLeft = (b.bossId === 'YIN_YANG' || isFinal) ? 2 : 1;
         }
         emitBossState();
       }
     } else if (b.phase === 'slam') {
-      if (b.t < 1.2) {
-        extraY = Math.sin((b.t / 1.2) * Math.PI * 0.5) * 3.4;
+      const hasDoubleWave = b.bossId === 'BOOKHEAD' || isFinal;
+      const waveSpeed = b.bossId === 'EYE_ON_MRAK' || isFinal ? 20.5 : 16.5;
+      const waveDur = hasDoubleWave ? 2.1 : 1.6;
+      if (b.t < 1.15) {
+        extraY = Math.sin((b.t / 1.15) * Math.PI * 0.5) * (b.bossId === 'EYE_ON_MRAK' ? 4.4 : 3.2);
         const rgY = safeGroundY(terrain, b.x, b.z);
         eggheadBossVisual.reticleGroup.visible = true;
         eggheadBossVisual.reticleGroup.position.set(b.x, rgY + 0.1, b.z);
         eggheadBossVisual.reticleGroup.scale.set(3.8, 1, 3.8);
         eggheadBossVisual.reticleDiscMat.opacity = 0.18 + Math.sin(b.t * 14) * 0.08;
         eggheadBossVisual.shockwaveRing.visible = false;
+        eggheadBossVisual.shockwaveRing2.visible = false;
       } else {
         if (!b.slamWaveActive) {
           b.slamWaveActive = true;
           b.slamRadius = 1.8;
           eggheadBossVisual.reticleGroup.visible = false;
           eggheadBossVisual.shockwaveRing.visible = true;
-          spawnBossOrbs(3, 3, 10, 16);
+          spawnBossOrbs(isFinal ? 4 : 3, 4, 9, 15);
         }
-        const waveT = b.t - 1.2;
-        b.slamRadius = 1.8 + waveT * 16.5;
+        const waveT = b.t - 1.15;
+        b.slamRadius = 1.8 + waveT * waveSpeed;
         const ringG = safeGroundY(terrain, b.x, b.z);
         eggheadBossVisual.shockwaveRing.position.set(b.x, ringG + 0.24, b.z);
         eggheadBossVisual.shockwaveRing.scale.set(b.slamRadius, b.slamRadius, 1.3);
-        eggheadBossVisual.shockwaveMat.opacity = Math.max(0.2, 0.92 - (waveT / 1.6) * 0.55);
+        eggheadBossVisual.shockwaveMat.opacity = Math.max(0.18, 0.92 - (waveT / waveDur) * 0.55);
+
+        if (b.bossId === 'EYE_ON_MRAK') {
+          extraY = Math.abs(Math.sin(waveT * 8.5)) * 1.9;
+        }
+
+        if (hasDoubleWave && waveT >= 0.52) {
+          if (!b.slamWave2Active) {
+            b.slamWave2Active = true;
+            eggheadBossVisual.shockwaveRing2.visible = true;
+          }
+          const waveT2 = waveT - 0.52;
+          b.slamRadius2 = 1.8 + waveT2 * waveSpeed;
+          eggheadBossVisual.shockwaveRing2.position.set(b.x, ringG + 0.28, b.z);
+          eggheadBossVisual.shockwaveRing2.scale.set(b.slamRadius2, b.slamRadius2, 1.3);
+          eggheadBossVisual.shockwaveMat2.opacity = Math.max(0.18, 0.92 - (waveT2 / (waveDur - 0.45)) * 0.55);
+        }
 
         if (lastPlayer.valid) {
           const dx = lastPlayer.x - b.x;
           const dz = lastPlayer.z - b.z;
           const playerDist = Math.hypot(dx, dz);
+          const footClear = lastPlayer.y - safeGroundY(terrain, lastPlayer.x, lastPlayer.z);
           if (Math.abs(playerDist - b.slamRadius) < 1.25) {
-            const footClear = lastPlayer.y - safeGroundY(terrain, lastPlayer.x, lastPlayer.z);
             if (footClear >= 0.72) {
               if (!b.slamDodgedPlayer && !b.slamHitPlayer) {
                 b.slamDodgedPlayer = true;
                 bus.emit('stunt:trick', {
                   title: '👁️ SHOCKWAVE BUNNY-HOP!',
-                  subtitle: 'Leapt over Egghead Exam Ring!',
+                  subtitle: `Leapt over ${def.shortName}'s Wave!`,
                   points: 300,
                   tone: 'cyan',
                   fromBoss: true,
@@ -1898,43 +1769,71 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
                 force: 18,
                 lift: 7.5,
                 duration: 0.75,
-                message: 'Pop Quiz Shockwave! Bunny-hop (Space) over the golden ring! 📚💥',
+                message: `${def.shortName} Shockwave! Bunny-hop (Space) over expanding rings! 💥`,
+              });
+            }
+          }
+          if (b.slamWave2Active && Math.abs(playerDist - b.slamRadius2) < 1.25) {
+            if (footClear >= 0.72) {
+              if (!b.slam2DodgedPlayer && !b.slam2HitPlayer) {
+                b.slam2DodgedPlayer = true;
+                bus.emit('stunt:trick', {
+                  title: '📘 DOUBLE WAVE CLEAR!',
+                  subtitle: 'Clears Bookhead Aftershock!',
+                  points: 350,
+                  tone: 'gold',
+                  fromBoss: true,
+                });
+              }
+            } else if (!b.slam2HitPlayer && !b.slam2DodgedPlayer) {
+              b.slam2HitPlayer = true;
+              const len = playerDist || 1;
+              bus.emit('player:knockback', {
+                dirX: dx / len,
+                dirZ: dz / len,
+                force: 18,
+                lift: 7.5,
+                duration: 0.75,
+                message: 'Second Textbook Shockwave clipped you! Double bunny-hop (Space)! 📚💥',
               });
             }
           }
         }
 
-        if (waveT >= 1.6) {
+        if (waveT >= waveDur) {
           eggheadBossVisual.shockwaveRing.visible = false;
+          eggheadBossVisual.shockwaveRing2.visible = false;
           b.phase = 'dizzy';
           b.t = 0;
-          b.dizzyDur = 3.2;
+          b.dizzyDur = isFinal ? 3.5 : 3.2;
           emitBossState();
         }
       }
     } else if (b.phase === 'gaze') {
-      if (b.t < 2.4 && lastPlayer.valid) {
-        const trackAlpha = Math.min(1, dt * 3.8);
-        b.gazeX = THREE.MathUtils.lerp(b.gazeX, lastPlayer.x, trackAlpha);
-        b.gazeZ = THREE.MathUtils.lerp(b.gazeZ, lastPlayer.z, trackAlpha);
+      const isBurst = b.bossId === 'STARGAZER' || isFinal;
+      const lockTime = isBurst ? 0.95 : (b.bossId === 'EYE_ON_MRAK' ? 1.55 : 2.25);
+      const fireTime = isBurst ? 1.25 : (b.bossId === 'EYE_ON_MRAK' ? 1.95 : 2.75);
+      if (b.t < lockTime && lastPlayer.valid) {
+        const trackAlpha = Math.min(1, dt * (isBurst ? 5.5 : 3.8));
+        b.gazeX = THREE.MathUtils.lerp(b.gazeX, lastPlayer.x + playerVelX * 0.25, trackAlpha);
+        b.gazeZ = THREE.MathUtils.lerp(b.gazeZ, lastPlayer.z + playerVelZ * 0.25, trackAlpha);
       }
-      b.yaw = lerpAngle(b.yaw, Math.atan2(b.gazeX - b.x, b.gazeZ - b.z), Math.min(1, dt * 7));
+      b.yaw = lerpAngle(b.yaw, Math.atan2(b.gazeX - b.x, b.gazeZ - b.z), Math.min(1, dt * 8));
       const rgY = safeGroundY(terrain, b.gazeX, b.gazeZ);
       eggheadBossVisual.reticleGroup.visible = true;
       eggheadBossVisual.reticleGroup.position.set(b.gazeX, rgY + 0.1, b.gazeZ);
-      eggheadBossVisual.reticleGroup.scale.set(4.4, 1, 4.4);
-      const locked = b.t >= 2.4;
+      eggheadBossVisual.reticleGroup.scale.set(4.3, 1, 4.3);
+      const locked = b.t >= lockTime;
       eggheadBossVisual.reticleDiscMat.opacity = locked ? 0.45 + Math.sin(b.t * 28) * 0.14 : 0.24;
       eggheadBossVisual.reticleRimMat.opacity = locked ? 1.0 : 0.75;
 
-      if (b.t >= 2.9 && !b.gazePopped) {
+      if (b.t >= fireTime && !b.gazePopped) {
         b.gazePopped = true;
-        eggheadBossVisual.reticleGroup.visible = false;
         if (lastPlayer.valid) {
           const dx = lastPlayer.x - b.gazeX;
           const dz = lastPlayer.z - b.gazeZ;
           const dist = Math.hypot(dx, dz);
-          if (dist <= 4.4) {
+          if (dist <= 4.3) {
             const len = dist || 1;
             bus.emit('player:knockback', {
               dirX: dx / len,
@@ -1942,18 +1841,30 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
               force: 16,
               lift: 7.0,
               duration: 0.7,
-              message: 'Gaze of Mrak blasted you! Dodge out of the locked crimson reticle! 👁️💥',
+              message: `${def.shortName} Starfall Gaze blasted you! Keep weaving! 👁️💥`,
             });
           }
         }
-        spawnBossOrbs(2, 4, 10, 17);
-        b.phase = 'hover';
-        b.t = 0;
-        emitBossState();
+        b.gazeBurstLeft = Math.max(0, b.gazeBurstLeft - 1);
+        if (b.gazeBurstLeft > 0 && lastPlayer.valid) {
+          b.t = 0;
+          b.gazePopped = false;
+          b.gazeX = lastPlayer.x + playerVelX * 0.22;
+          b.gazeZ = lastPlayer.z + playerVelZ * 0.22;
+        } else {
+          eggheadBossVisual.reticleGroup.visible = false;
+          spawnBossOrbs(isFinal ? 4 : 2, 4, 9, 15);
+          b.phase = 'hover';
+          b.t = 0;
+          emitBossState();
+        }
       }
     } else if (b.phase === 'dash') {
-      if (b.t < 1.0) {
-        if (!b.dashLocked && b.t >= 0.45 && lastPlayer.valid) {
+      const rushSpeed = (b.bossId === 'YIN_YANG' || isFinal) ? 25 : 21;
+      const rushWindup = 0.85;
+      const rushEnd = 2.05;
+      if (b.t < rushWindup) {
+        if (!b.dashLocked && b.t >= 0.42 && lastPlayer.valid) {
           b.dashTargetX = lastPlayer.x;
           b.dashTargetZ = lastPlayer.z;
           b.dashLocked = true;
@@ -1969,19 +1880,18 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         b.yaw = lerpAngle(b.yaw, Math.atan2(b.dashDirX, b.dashDirZ), Math.min(1, dt * 10));
         tiltX = -0.16;
 
-        const rx = b.x + b.dashDirX * Math.min(len, 22 * 1.1);
-        const rz = b.z + b.dashDirZ * Math.min(len, 22 * 1.1);
+        const rx = b.x + b.dashDirX * Math.min(len, 18);
+        const rz = b.z + b.dashDirZ * Math.min(len, 18);
         const rgY = safeGroundY(terrain, rx, rz);
         eggheadBossVisual.reticleGroup.visible = true;
         eggheadBossVisual.reticleGroup.position.set(rx, rgY + 0.1, rz);
-        eggheadBossVisual.reticleGroup.scale.set(5.2, 1, 5.2);
+        eggheadBossVisual.reticleGroup.scale.set(5.0, 1, 5.0);
         eggheadBossVisual.reticleDiscMat.opacity = 0.25 + Math.sin(b.t * 18) * 0.1;
-      } else if (b.t < 2.3) {
+      } else if (b.t < rushEnd) {
         eggheadBossVisual.reticleGroup.visible = false;
-        const nextX = b.x + b.dashDirX * 22 * dt;
-        const nextZ = b.z + b.dashDirZ * 22 * dt;
-        // Keep rush bounded near the open arena plaza
-        if (Math.hypot(nextX - b.arenaX, nextZ - b.arenaZ) <= 28) {
+        const nextX = b.x + b.dashDirX * rushSpeed * dt;
+        const nextZ = b.z + b.dashDirZ * rushSpeed * dt;
+        if (Math.hypot(nextX - b.arenaX, nextZ - b.arenaZ) <= b.arenaRadius + 3) {
           b.x = nextX;
           b.z = nextZ;
         }
@@ -1990,7 +1900,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           const dx = lastPlayer.x - b.x;
           const dz = lastPlayer.z - b.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 5.2) {
+          if (dist < (isFinal ? 6.2 : 5.0)) {
             b.dashHitPlayer = true;
             const len = dist || 1;
             bus.emit('player:knockback', {
@@ -1999,16 +1909,25 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
               force: 22,
               lift: 8.5,
               duration: 0.85,
-              message: 'Ceramic Colossus Charge! Side-step the Egghead rush! 🥚💥',
+              message: `${def.shortName} Whirlwind Charge! Side-step the Egghead rush! 🥚💥`,
             });
           }
         }
       } else {
-        spawnBossOrbs(3, 4, 10, 17);
-        b.phase = 'dizzy';
-        b.t = 0;
-        b.dizzyDur = 3.0;
-        emitBossState();
+        b.dashChainLeft = Math.max(0, b.dashChainLeft - 1);
+        if (b.dashChainLeft > 0) {
+          b.t = 0;
+          b.dashLocked = false;
+          b.dashHitPlayer = false;
+          b.dashTargetX = lastPlayer.valid ? lastPlayer.x : b.arenaX;
+          b.dashTargetZ = lastPlayer.valid ? lastPlayer.z : b.arenaZ;
+        } else {
+          spawnBossOrbs(isFinal ? 4 : 3, 4, 9, 15);
+          b.phase = 'dizzy';
+          b.t = 0;
+          b.dizzyDur = 3.0;
+          emitBossState();
+        }
       }
     } else if (b.phase === 'dizzy') {
       tiltX = Math.sin(animT * 7.5) * 0.18;
@@ -2021,49 +1940,66 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     } else if (b.phase === 'defeat') {
       const p = Math.min(1, b.t / 2.0);
       b.yaw += dt * 12;
-      extraY = p * 8.0;
+      extraY = p * (isFinal ? 12.0 : 8.0);
       bossScale = Math.max(0.02, 1 - p * 0.96);
       if (b.t >= 2.0) {
         const gY = safeGroundY(terrain, b.x, b.z);
-        spawnConfetti(b.x, gY + 5, b.z, 120);
-        const nearby = lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 85;
-        if (!b.rewardedDefeat && (b.localContributed || nearby)) {
-          b.rewardedDefeat = true;
-          bus.emit('egghead:defeated', {
-            x: b.x,
-            z: b.z,
-            rewardCash: 2500,
-            rewardSpins: 5,
-            rewardXp: 1200,
-          });
+        spawnConfetti(b.x, gY + 6, b.z, isFinal ? 220 : 120);
+        const nearby = lastPlayer.valid && Math.hypot(lastPlayer.x - b.x, lastPlayer.z - b.z) <= 90;
+        if (isFinal) {
+          bus.emit('gps:pin', undefined);
+          setSealsMask(0);
+          if (!b.rewardedDefeat) {
+            b.rewardedDefeat = true;
+            bus.emit('egghead:defeated', {
+              x: b.x,
+              z: b.z,
+              bossId: 'FINAL_OMEGA',
+              bossName: def.bossTitle,
+              isFinal: true,
+              sealsCount: 5,
+              rewardCash: 10000,
+              rewardSpins: 15,
+              rewardXp: 4000,
+            });
+          }
+        } else {
+          const nextMask = defeatedSealsMask | def.bit;
+          setSealsMask(nextMask);
+          const sealsCount = countDefeatedSeals(nextMask);
+          if (!b.rewardedDefeat && (b.localContributed || nearby)) {
+            b.rewardedDefeat = true;
+            bus.emit('egghead:defeated', {
+              x: b.x,
+              z: b.z,
+              bossId: b.bossId,
+              bossName: def.fullName,
+              isFinal: false,
+              sealsCount,
+              rewardCash: 2500,
+              rewardSpins: 5,
+              rewardXp: 1200,
+            });
+          }
+          if (nextMask === ALL_SEALS_MASK) {
+            pendingFinalTimer = 3.2;
+            bus.emit('toast', {
+              text: '⚡ ALL 5 EGGHEAD SEALS SHATTERED! The Main Quad is splitting open for the FINAL SERVER EXAM...',
+              tone: 'bad',
+            });
+          } else {
+            bus.emit('toast', {
+              text: `👁️ Seal Broken (${sealsCount}/5): ${def.shortName}! ${5 - sealsCount} unique Egghead${5 - sealsCount === 1 ? '' : 's'} remain for the Final Server Boss!`,
+              tone: 'good',
+            });
+          }
         }
         finishBossEncounter(true);
         return;
       }
     }
 
-    // Animate halos, tomes, eye glow, and transform
-    const dizzyMult = b.phase === 'dizzy' ? 0.35 : 1.0;
-    eggheadBossVisual.haloOuter.rotation.z += dt * 1.4 * dizzyMult;
-    eggheadBossVisual.haloInner.rotation.z -= dt * 2.1 * dizzyMult;
-
-    for (const tome of eggheadBossVisual.tomes) {
-      const ang = animT * (b.phase === 'dizzy' ? 0.7 : 1.85) + tome.offset;
-      tome.mesh.position.set(
-        Math.cos(ang) * 4.9,
-        6.2 + Math.sin(animT * 2.4 + tome.offset) * 0.9,
-        Math.sin(ang) * 4.9,
-      );
-      tome.mesh.rotation.y = -ang;
-      tome.mesh.rotation.x = Math.sin(animT * 2 + tome.offset) * 0.25;
-    }
-
-    const flashBoost = b.hitFlash > 0 ? 3.0 : 0;
-    eggheadBossVisual.crimsonEyeMat.emissiveIntensity =
-      (b.phase === 'dizzy' ? 0.8 : 2.6 + Math.sin(animT * 8) * 0.5) + flashBoost;
-    eggheadBossVisual.goldPupilMat.emissiveIntensity =
-      (b.phase === 'dizzy' ? 1.0 : 2.9) + flashBoost;
-    eggheadBossVisual.glow.intensity = b.phase === 'dizzy' ? 18 : 42 + Math.sin(animT * 6) * 10;
+    eggheadBossVisual.animateVariant(animT, dt, b.phase === 'dizzy', b.hitFlash);
 
     const gY = safeGroundY(terrain, b.x, b.z);
     eggheadBossVisual.group.position.set(b.x, gY - sink + extraY, b.z);
@@ -2126,20 +2062,44 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     }));
     unsubs.push(bus.on('egghead:remoteSync', (detail) => {
       if (!detail || !detail.kind) return;
-      if (detail.kind === 'awaken' || detail.kind === 'state') {
-        if (!eggheadBoss.active && (detail.hp ?? 100) > 0) {
+      if (Number.isFinite(detail.seals)) {
+        const merged = eggheadBoss.bossId === 'FINAL_OMEGA'
+          ? 0
+          : (defeatedSealsMask | Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(detail.seals))));
+        if (merged !== defeatedSealsMask) setSealsMask(merged);
+      }
+      const remoteBossId = sanitizeEggheadBossId(detail.bossId);
+      if (detail.kind === 'awaken' || detail.kind === 'finalAwaken' || detail.kind === 'state') {
+        if (!eggheadBoss.active && (detail.hp ?? 0) > 0) {
           summonEggheadBoss(detail.x, detail.z, {
             fromRemote: true,
+            bossId: remoteBossId || (detail.kind === 'finalAwaken' ? 'FINAL_OMEGA' : undefined),
             hp: detail.hp,
             maxHp: detail.maxHp,
           });
-          if (detail.kind === 'awaken') {
+          if (detail.kind === 'finalAwaken') {
             bus.emit('toast', {
-              text: `👁️ ${detail.by || 'An Aggie'} awakened Arneson's Midnight Egghead! Team up at the Quad!`,
+              text: '⚡ SERVER FINAL BOSS RISEN! All 5 Eggheads defeated — rush the Main Quad Compass Circle!',
+              tone: 'bad',
+            });
+          } else if (detail.kind === 'awaken') {
+            const def = EGGHEAD_BY_ID[remoteBossId || 'BOOKHEAD'];
+            bus.emit('toast', {
+              text: `👁️ ${detail.by || 'An Aggie'} awakened ${def.fullName}! Team up at Davis!`,
               tone: 'bad',
             });
           }
         } else if (eggheadBoss.active) {
+          if (remoteBossId && remoteBossId !== eggheadBoss.bossId && detail.kind === 'finalAwaken') {
+            finishBossEncounter(false, { silent: true });
+            summonEggheadBoss(detail.x, detail.z, {
+              fromRemote: true,
+              bossId: 'FINAL_OMEGA',
+              hp: detail.hp,
+              maxHp: detail.maxHp,
+            });
+            return;
+          }
           eggheadBoss.maxHp = Math.max(eggheadBoss.maxHp, detail.maxHp || 100);
           if (Number.isFinite(detail.hp)) {
             eggheadBoss.hp = Math.max(0, Math.min(eggheadBoss.hp, Math.round(detail.hp)));
@@ -2151,6 +2111,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           const restoredHp = Math.min(detail.maxHp || 100, (detail.hp || 0) + (detail.dmg || 0));
           summonEggheadBoss(detail.x, detail.z, {
             fromRemote: true,
+            bossId: remoteBossId || undefined,
             hp: restoredHp,
             maxHp: detail.maxHp || 100,
           });
@@ -2167,6 +2128,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           eggheadBoss.t = 0;
           eggheadBoss.dizzyDur = 2.6;
           eggheadBossVisual.shockwaveRing.visible = false;
+          eggheadBossVisual.shockwaveRing2.visible = false;
           eggheadBossVisual.reticleGroup.visible = false;
           emitBossState({ lastHitReason: 'spray', lastHitBy: detail.by || null });
           bus.emit('toast', {
@@ -2180,6 +2142,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           eggheadBoss.phase = 'defeat';
           eggheadBoss.t = 0;
           eggheadBossVisual.shockwaveRing.visible = false;
+          eggheadBossVisual.shockwaveRing2.visible = false;
           eggheadBossVisual.reticleGroup.visible = false;
           clearBossOrbs();
           emitBossState({ lastHitReason: detail.reason || 'trick', lastHitBy: detail.by || null });
@@ -2189,15 +2152,24 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     unsubs.push(bus.on('egghead:awaken', (detail) => {
       const ax = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
       const az = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
-      summonEggheadBoss(ax, az);
+      const resolvedTokenId = resolveEggheadToken(detail?.bossKey);
+      const bossId = sanitizeEggheadBossId(detail?.bossId) || resolvedTokenId;
+      summonEggheadBoss(ax, az, {
+        zoneId: detail?.zoneId,
+        bossId: bossId || undefined,
+        forced: Boolean(detail?.forced),
+      });
     }));
     unsubs.push(bus.on('stunt:trick', (detail) => {
       if (detail?.fromBoss) return;
       if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
-      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 40) return;
+      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 42) return;
       const pts = Number(detail?.points) || 0;
       if (pts < 80) return;
-      const dmg = Math.round(Math.min(34, Math.max(12, pts / 18)) * (eggheadBoss.phase === 'dizzy' ? 2 : 1));
+      const earlessMult = eggheadBoss.bossId === 'SEE_NO_EVIL' ? 1.25 : 1.0;
+      const dmg = Math.round(
+        Math.min(34, Math.max(12, pts / 18)) * (eggheadBoss.phase === 'dizzy' ? 2 : 1) * earlessMult,
+      );
       damageBoss(dmg, 'trick');
     }));
     unsubs.push(bus.on('player:bell', (detail) => {
@@ -2205,10 +2177,17 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       if (eggheadBoss.bellCooldown > 0) return;
       const px = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
       const pz = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
-      if ((!Number.isFinite(detail?.x) && !lastPlayer.valid) || Math.hypot(px - eggheadBoss.x, pz - eggheadBoss.z) > 17) {
+      if ((!Number.isFinite(detail?.x) && !lastPlayer.valid) || Math.hypot(px - eggheadBoss.x, pz - eggheadBoss.z) > 18) {
         return;
       }
       eggheadBoss.bellCooldown = 1.4;
+      if (eggheadBoss.bossId === 'SEE_NO_EVIL') {
+        bus.emit('toast', {
+          text: '🙈🙉 THEY HAVE NO EARS! Bike Bell has no effect — land Tricks (1.25× DMG), grab Orbs or Spray (Q)!',
+          tone: 'info',
+        });
+        return;
+      }
       damageBoss(10, 'bell');
     }));
     unsubs.push(bus.on('input:spray', () => {
@@ -2221,7 +2200,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       }
       if (!eggheadBoss.active || eggheadBoss.phase === 'rise' || eggheadBoss.phase === 'defeat') return;
       if (eggheadBoss.sprayCooldown > 0) return;
-      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 15) return;
+      if (!lastPlayer.valid || Math.hypot(lastPlayer.x - eggheadBoss.x, lastPlayer.z - eggheadBoss.z) > 16) return;
       eggheadBoss.sprayCooldown = 3.0;
       damageBoss(18, 'spray');
       if (eggheadBoss.active && eggheadBoss.phase !== 'defeat') {
@@ -2229,6 +2208,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         eggheadBoss.t = 0;
         eggheadBoss.dizzyDur = 2.6;
         eggheadBossVisual.shockwaveRing.visible = false;
+        eggheadBossVisual.shockwaveRing2.visible = false;
         eggheadBossVisual.reticleGroup.visible = false;
         emitBossState({ lastHitReason: 'spray' });
         bus.emit('toast', {

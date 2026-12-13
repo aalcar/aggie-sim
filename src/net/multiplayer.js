@@ -58,8 +58,15 @@ function round2(n) {
 const VALID_FRAMES = new Set(['rusty', 'fixie', 'bmx', 'cargo', 'cruiser']);
 const VALID_ACCESSORIES = new Set(['none', 'crate', 'underglow', 'cowbell', 'crown']);
 const VALID_TRICKS = new Set(['', 'bar', 'whip', 'super', 'table', '50-50', 'feeble', 'manual', 'nose']);
-const VALID_BOSS_KINDS = new Set(['awaken', 'state', 'hit', 'defeat']);
+const VALID_BOSS_KINDS = new Set(['awaken', 'finalAwaken', 'state', 'hit', 'defeat']);
 const VALID_BOSS_REASONS = new Set(['', 'trick', 'orb', 'bell', 'spray']);
+const VALID_BOSS_IDS = new Set(['BOOKHEAD', 'STARGAZER', 'YIN_YANG', 'EYE_ON_MRAK', 'SEE_NO_EVIL', 'FINAL_OMEGA']);
+
+/** @param {any} v */
+function sanitizeBossId(v) {
+  const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return VALID_BOSS_IDS.has(s) ? s : '';
+}
 
 /** @param {any} v */
 function sanitizeFrame(v) {
@@ -141,8 +148,9 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let lastStuntSendMs = 0;
   let lastRemoteStuntToastMs = 0;
   const peerStuntCooldown = new Map();
-  /** @type {{ active: boolean, x: number, z: number, hp: number, maxHp: number, dizzy: boolean } | null} */
+  /** @type {{ active: boolean, bossId: string, seals: number, x: number, z: number, hp: number, maxHp: number, dizzy: boolean } | null} */
   let latestBossSnapshot = null;
+  let latestSealsMask = 0;
   let disposed = false;
 
   // Cached local state fallback from player:move / garage:update events
@@ -278,10 +286,20 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         }
       }
     }),
+    bus.on('egghead:sealProgress', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        latestSealsMask = Math.max(0, Math.min(31, Math.round(Number(d.seals) || 0)));
+      }
+    }),
     bus.on('egghead:bossState', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        latestSealsMask = Math.max(0, Math.min(31, Math.round(Number(d.seals) || 0)));
+      }
       if (d?.active) {
         latestBossSnapshot = {
           active: true,
+          bossId: sanitizeBossId(d.bossId) || 'BOOKHEAD',
+          seals: latestSealsMask,
           x: round2(d.x),
           z: round2(d.z),
           hp: Math.round(Number(d.hp) || 0),
@@ -294,16 +312,20 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     }),
     bus.on('egghead:coopSync', (d) => {
       if (!d || !sendEggBossAction || connectedPeerIds.size === 0) return;
-      const kind = String(d.kind || '').slice(0, 12);
+      const kind = String(d.kind || '').slice(0, 14);
       if (!VALID_BOSS_KINDS.has(kind)) return;
+      const bossId = sanitizeBossId(d.bossId) || 'BOOKHEAD';
+      const seals = Number.isFinite(d.seals) ? Math.max(0, Math.min(31, Math.round(Number(d.seals) || 0))) : latestSealsMask;
       try {
         sendEggBossAction({
           kind,
+          bossId,
+          seals,
           x: round2(d.x),
           z: round2(d.z),
-          hp: Math.max(0, Math.min(1000, Math.round(Number(d.hp) || 0))),
-          maxHp: Math.max(100, Math.min(1000, Math.round(Number(d.maxHp) || 100))),
-          dmg: Math.max(0, Math.min(120, Math.round(Number(d.dmg) || 0))),
+          hp: Math.max(0, Math.min(2500, Math.round(Number(d.hp) || 0))),
+          maxHp: Math.max(100, Math.min(2500, Math.round(Number(d.maxHp) || 100))),
+          dmg: Math.max(0, Math.min(200, Math.round(Number(d.dmg) || 0))),
           reason: VALID_BOSS_REASONS.has(String(d.reason || '')) ? String(d.reason || '') : '',
           dizzy: Boolean(d.dizzy),
           by: localName,
@@ -444,11 +466,27 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
           try {
             sendEggBoss({
               kind: 'state',
+              bossId: latestBossSnapshot.bossId,
+              seals: latestSealsMask,
               x: latestBossSnapshot.x,
               z: latestBossSnapshot.z,
               hp: latestBossSnapshot.hp,
               maxHp: latestBossSnapshot.maxHp,
               dizzy: latestBossSnapshot.dizzy,
+              by: localName,
+            }, peerId);
+          } catch { /* ignore */ }
+        } else if (latestSealsMask > 0) {
+          try {
+            sendEggBoss({
+              kind: 'state',
+              bossId: 'BOOKHEAD',
+              seals: latestSealsMask,
+              x: 14,
+              z: 150,
+              hp: 0,
+              maxHp: 110,
+              dizzy: false,
               by: localName,
             }, peerId);
           } catch { /* ignore */ }
@@ -613,14 +651,18 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         const by = typeof data.by === 'string'
           ? data.by.slice(0, 28)
           : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
-        const maxHp = Math.max(100, Math.min(1000, Math.round(Number(data.maxHp) || 100)));
+        const bossId = sanitizeBossId(data.bossId) || (kind === 'finalAwaken' ? 'FINAL_OMEGA' : '');
+        const seals = Number.isFinite(data.seals) ? Math.max(0, Math.min(31, Math.round(Number(data.seals) || 0))) : 0;
+        const maxHp = Math.max(100, Math.min(2500, Math.round(Number(data.maxHp) || 100)));
         const hp = Math.max(0, Math.min(maxHp, Math.round(Number(data.hp) || 0)));
-        const dmg = Math.max(0, Math.min(120, Math.round(Number(data.dmg) || 0)));
+        const dmg = Math.max(0, Math.min(200, Math.round(Number(data.dmg) || 0)));
         const reason = VALID_BOSS_REASONS.has(String(data.reason || '')) ? String(data.reason || '') : '';
         bus.emit('egghead:remoteSync', {
           peerId,
           by,
           kind,
+          bossId,
+          seals,
           x: clampNum(data.x, -5000, 30000, 14),
           z: clampNum(data.z, -5000, 30000, 150),
           hp,

@@ -13,6 +13,7 @@ import { createTerrain } from '../world/terrain.js';
 import { createChunkManager } from '../world/chunks.js';
 import { createLandmarks } from '../world/landmarks.js';
 import { createBuildings } from '../world/buildings/index.js';
+import { createCampusEggheadShrines } from '../world/eggheads.js';
 import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
@@ -126,15 +127,18 @@ export async function createWorld({
 
   const landmarks = createLandmarks(engine.scene, terrain, lighting, { bus });
   const buildings = createBuildings(engine.scene, terrain, lighting, { bus });
+  const eggheads = createCampusEggheadShrines(engine.scene, terrain, { bus });
   const billboards = createBillboards(engine.scene, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
   const buildingColliders = buildings.colliders || [];
+  const eggheadColliders = eggheads.colliders || [];
   /** @type {Map<number, any[]>} */
   const staticColGrid = new Map();
   const seenStaticCols = new Set();
   indexStaticColliders(staticColGrid, landmarkColliders);
   indexStaticColliders(staticColGrid, buildingColliders);
+  indexStaticColliders(staticColGrid, eggheadColliders);
 
   /**
    * @param {number} x
@@ -297,6 +301,7 @@ export async function createWorld({
     billboards,
     transit,
     buildings,
+    eggheads,
     engine,
   });
 
@@ -345,6 +350,7 @@ export async function createWorld({
   chunks.update(initState.x, initState.z);
   (/** @type {any} */ (landmarks)).update(0, 0, lighting.getState(), initState);
   buildings.update(0, initState, lighting.getState());
+  eggheads.update(0, initState);
 
   // Crime clock synchronization for sweeping security camera cones
   let clockT = 0;
@@ -393,6 +399,7 @@ export async function createWorld({
     const camClock = resolveClockT();
     (/** @type {any} */ (landmarks)).update(dt, camClock, lightState, p);
     buildings.update(dt, p, lightState);
+    eggheads.update(dt, p);
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
     entities.update(dt);
@@ -414,6 +421,7 @@ export async function createWorld({
     chunks,
     landmarks,
     buildings,
+    eggheads,
     billboards,
     ambient,
     entities,
@@ -445,6 +453,7 @@ export async function createWorld({
       entities.dispose();
       ambient.dispose();
       billboards.dispose();
+      eggheads.dispose();
       buildings.dispose();
       landmarks.dispose();
       chunks.dispose?.();
