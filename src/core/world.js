@@ -14,6 +14,7 @@ import { createLandmarks } from '../world/landmarks.js';
 import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
+import { createToys } from '../world/toys.js';
 import { createPlayerController } from '../player/controller.js';
 import { createWorldInteract } from '../player/world_interact.js';
 
@@ -55,6 +56,7 @@ export async function createWorld({
   const billboards = createBillboards(engine.scene, { bus });
   const ambient = createAmbient(engine.scene, terrain);
   const entities = createWorldEntities(engine.scene, terrain, { bus });
+  const toys = createToys(engine.scene, terrain, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
   function getColliders(x, z, radius = 25) {
@@ -78,7 +80,12 @@ export async function createWorld({
     engine,
     getColliders,
     ambient,
+    toys,
     bus,
+  });
+
+  const unsubGpsPin = bus.on('gps:pin', (d) => {
+    toys?.setPinnedTarget?.(d ?? null);
   });
 
   const worldInteract = createWorldInteract({
@@ -138,6 +145,7 @@ export async function createWorld({
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
     entities.update(dt);
+    toys?.update?.(dt, p, lightState);
     worldInteract.update(dt);
 
     engine.updateCamera(dt, p, p.yaw, p.isBiking);
@@ -156,6 +164,7 @@ export async function createWorld({
     billboards,
     ambient,
     entities,
+    toys,
     player,
     worldInteract,
     setCrimeClockGetter(fn) {
@@ -164,10 +173,12 @@ export async function createWorld({
     addFrameListener,
     getDrawCalls: () => engine.getDrawCalls(),
     dispose() {
+      unsubGpsPin?.();
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
       worldInteract.dispose();
       player.dispose();
+      toys?.dispose?.();
       entities.dispose();
       ambient.dispose();
       billboards.dispose();
