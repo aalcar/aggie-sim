@@ -37,6 +37,50 @@ function hashString(str) {
   return h >>> 0;
 }
 
+function createNameTagSprite(name, stars) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.4, 0.68, 1);
+  sprite.position.set(0, 2.35, 0);
+
+  function draw(label, heatStars) {
+    ctx.clearRect(0, 0, 256, 72);
+    ctx.fillStyle = 'rgba(13, 19, 33, 0.72)';
+    ctx.fillRect(10, 8, 236, 56);
+    ctx.strokeStyle = heatStars > 0 ? '#FF453A' : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10, 8, 236, 56);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '600 22px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(label || 'Aggie').slice(0, 14), 128, heatStars > 0 ? 27 : 36);
+    if (heatStars > 0) {
+      const clamped = Math.min(5, Math.max(0, Math.round(heatStars)));
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.fillText('★'.repeat(clamped), 128, 50);
+    }
+    texture.needsUpdate = true;
+  }
+
+  draw(name, stars);
+  return {
+    sprite,
+    draw,
+    dispose() {
+      texture.dispose();
+      mat.dispose();
+    },
+  };
+}
+
 export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   const root = new THREE.Group();
   root.name = 'AggieDynamicEntities';
@@ -408,50 +452,6 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   const peerPalette = [0xffbf00, 0x3b82f6, 0x30d158, 0xff3ea5, 0xf97316, 0x32d7ff, 0xa855f7, 0xd93829];
   const activePeers = new Map(); // id -> peerEntry
 
-  function createNameTagSprite(name, stars) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 72;
-    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
-    const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(2.4, 0.68, 1);
-    sprite.position.set(0, 2.35, 0);
-
-    function draw(label, heatStars) {
-      ctx.clearRect(0, 0, 256, 72);
-      ctx.fillStyle = 'rgba(13, 19, 33, 0.72)';
-      ctx.fillRect(10, 8, 236, 56);
-      ctx.strokeStyle = heatStars > 0 ? '#FF453A' : 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(10, 8, 236, 56);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 22px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(label || 'Aggie').slice(0, 14), 128, heatStars > 0 ? 27 : 36);
-      if (heatStars > 0) {
-        const clamped = Math.min(5, Math.max(0, Math.round(heatStars)));
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 20px Inter, sans-serif';
-        ctx.fillText('★'.repeat(clamped), 128, 50);
-      }
-      texture.needsUpdate = true;
-    }
-
-    draw(name, stars);
-    return {
-      sprite,
-      draw,
-      dispose() {
-        texture.dispose();
-        mat.dispose();
-      },
-    };
-  }
-
   function buildPeerVisual(id, name, heatStars) {
     const group = new THREE.Group();
     const shirtHex = peerPalette[hashString(id) % peerPalette.length];
@@ -512,7 +512,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     if (Array.isArray(rawPeers)) {
       list = rawPeers;
     } else if (rawPeers && typeof rawPeers === 'object') {
-      list = Object.entries(rawPeers).map(([id, p]) => ({ id, ...p }));
+      list = Object.entries(rawPeers).map(([id, p]) => Object.assign({ id }, p));
     }
 
     const seen = new Set();

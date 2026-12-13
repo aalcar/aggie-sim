@@ -110,4 +110,4 @@
  * }} BuildingKit
  */
 
-export {};
+export const BUILDING_TYPES_MODULE = true;

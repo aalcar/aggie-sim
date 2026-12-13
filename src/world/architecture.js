@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 
+function mount(parent,geo,x,y,z,mat) {
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.castShadow=mesh.receiveShadow=true;
+  mesh.position.set(x,y,z);
+  parent.add(mesh);
+}
+
 // Front faces +Z. The depot core stays inside its original collision box.
 export function station(group,{box,mats:m,geometry,material,collide}) {
   const plaster=material(new THREE.MeshStandardMaterial({color:0xe1ae8c}));
@@ -30,12 +37,6 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
   }
   function extrusion(shape,depth) {
     return geometry(new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:12}));
-  }
-  function mount(parent,geo,x,y,z,mat) {
-    const mesh=new THREE.Mesh(geo,mat);
-    mesh.castShadow=mesh.receiveShadow=true;
-    mesh.position.set(x,y,z);
-    parent.add(mesh);
   }
   // Full semicircular openings in the four stucco gallery walls.
   function arcade(count,width,offset,angle) {

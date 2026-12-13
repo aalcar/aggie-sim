@@ -102,7 +102,7 @@ for(const [kind,line] of survey.paths) {
 // Official campus geometry takes priority where the two datasets meet, while
 // named downtown & campus-edge structures (e.g. Varsity Theatre, Quad/Gateway Parking) are retained.
 const NAMED_WEST=new Set(['Quad Parking Structure','Gateway Parking Structure']);
-const orderedSurvey=[...survey.buildings].sort((a,b)=>(b[1]?1:0)-(a[1]?1:0));
+const orderedSurvey=survey.buildings.toSorted((a,b)=>(b[1]?1:0)-(a[1]?1:0));
 for(const [height,name,footprint,holes] of orderedSurvey) {
   const b={height,name,footprint,holes};
   const {x,z,left,right,top,bottom}=bounds(b);

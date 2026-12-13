@@ -93,6 +93,6 @@ export function inCameraCone(cam, tSeconds, px, pz) {
 /** Duck in here to shake cops (contract `clearsHeat`). */
 export const HIDE_ZONES = Object.values(CAMPUS_LANDMARKS)
   .filter((l) => 'clearsHeat' in l && l.clearsHeat)
-  .map((l) => ({ id: l.id, name: l.name, ...at(l), radius: { DEATH_STAR: 45, ARBORETUM_FENCE: 30, AMTRAK_DEPOT: 35 }[l.id] ?? 30 }));
+  .map((l) => Object.assign({ id: l.id, name: l.name, radius: { DEATH_STAR: 45, ARBORETUM_FENCE: 30, AMTRAK_DEPOT: 35 }[l.id] ?? 30 }, at(l)));
 
 export const RESPAWN = at(CAMPUS_LANDMARKS.MU_SPAWN);

@@ -15,7 +15,7 @@ const BUILDINGS_DIR = new URL('../src/world/buildings/', import.meta.url);
 const files = fs
   .readdirSync(BUILDINGS_DIR)
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
-  .sort();
+  .toSorted();
 
 assert.equal(files.length, 60, `Expected 60 building modules b01..b60, found ${files.length}`);
 
@@ -91,8 +91,11 @@ function checkNums(label, nums) {
   }
 }
 
-for (const file of files) {
-  const mod = await import(new URL(`./${file}`, BUILDINGS_DIR).href);
+const loadedModules = await Promise.all(
+  files.map(async (file) => ({ file, mod: await import(new URL(`./${file}`, BUILDINGS_DIR).href) })),
+);
+
+for (const { file, mod } of loadedModules) {
   const meta = mod.META;
   assert(meta && typeof meta.id === 'string' && meta.id.length > 0, `${file}: missing META.id`);
   assert(!seenIds.has(meta.id), `Duplicate META.id: ${meta.id}`);

@@ -15,7 +15,7 @@ for (const e of elements) {
   if (e.type === 'way') ways.set(e.id,e);
   if (e.type !== 'node') continue;
   const {x,z} = latLonToWorld(e.lat,e.lon);
-  const point = [+x.toFixed(1),+z.toFixed(1)];
+  const point = [Number(x.toFixed(1)), Number(z.toFixed(1))];
   nodes.set(e.id,point);
   if (e.tags?.natural === 'tree') map.trees.push(point);
 }
@@ -26,7 +26,7 @@ function building(t, outer, holes = []) {
   if (outer[0] !== outer.at(-1) || outer.length < 4) return;
   const levels = Number(t['building:levels']) || ({university:3, apartments:2, commercial:2, dormitory:4}[t.building] || 1);
   const height = Number(t.height) || levels * 3.6;
-  map.buildings.push([+height.toFixed(1), t.name || '', points(outer.slice(1)), holes]);
+  map.buildings.push([Number(height.toFixed(1)), t.name || '', points(outer.slice(1)), holes]);
 }
 // Stitch split perimeter ways before triangulating courtyards.
 for (const e of elements) {
@@ -40,7 +40,7 @@ for (const e of elements) {
     const index = parts.findIndex(a => a[0] === end || a.at(-1) === end);
     if (index < 0) break;
     const [a] = parts.splice(index,1);
-    loop.push(...(a[0] === end ? a : [...a].reverse()).slice(1));
+    loop.push(...(a[0] === end ? a : a.toReversed()).slice(1));
   }
   building(e.tags, loop, inner.map(a => points(a.slice(1))));
 }
@@ -79,7 +79,7 @@ function paths(kind,line,name,bikes) {
       end = Math.min(end,Math.max(a,b));
     }
     if (start>=end) { part = null; continue; }
-    const at = t => [+(x+t*(u-x)).toFixed(1),+(z+t*(v-z)).toFixed(1)];
+    const at = t => [Number((x+t*(u-x)).toFixed(1)), Number((z+t*(v-z)).toFixed(1))];
     if (!part || start>0) {
       part = [at(start)];
       map.paths.push(bikes!==undefined ? [kind,part,name||'',bikes] : name && kind==='road' ? [kind,part,name] : [kind,part]);

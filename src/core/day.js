@@ -2,7 +2,7 @@ import { CLOCK_CONFIG as clock, DavisBus } from '../../contracts/WORLD_CONTRACT.
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { Color } from 'three';
 
-const frames=[...STYLE_GUIDE.lightingKeyframes].sort((a,b)=>a.hour-b.hour);
+const frames=STYLE_GUIDE.lightingKeyframes.toSorted((a,b)=>a.hour-b.hour);
 export function daylight(scene,sun,sky) {
   let hour=clock.startingHour;
   const end=new Color();

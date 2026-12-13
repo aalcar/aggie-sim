@@ -811,7 +811,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
    * @param {number} lx
    * @param {number} ly
    * @param {number} lz
-   * @param {import('./types.js').MeshOpts & { _maxDim?: number, _volume?: number, _forceShell?: boolean }} [opts]
+   * @param {import('./types.js').MeshOpts & { hintMaxDim?: number, hintVolume?: number, forceShell?: boolean }} [opts]
    * @returns {import('./types.js').MeshHandle}
    */
   function mountMesh(mesh, baseSx, baseSy, baseSz, lx, ly, lz, opts = {}) {
@@ -820,9 +820,9 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     if (opts.rx) mesh.rotation.x = opts.rx;
     if (opts.ry) mesh.rotation.y = opts.ry;
     if (opts.rz) mesh.rotation.z = opts.rz;
-    const effMax = opts._maxDim ?? Math.max(Math.abs(baseSx), Math.abs(baseSy), Math.abs(baseSz));
-    const effVol = opts._volume ?? Math.abs(baseSx * baseSy * baseSz);
-    const isMicroDetail = !opts.dynamic && !opts._forceShell && opts.castShadow !== true && effMax < 1.75 && effVol < 1.2;
+    const effMax = opts.hintMaxDim ?? Math.max(Math.abs(baseSx), Math.abs(baseSy), Math.abs(baseSz));
+    const effVol = opts.hintVolume ?? Math.abs(baseSx * baseSy * baseSz);
+    const isMicroDetail = !opts.dynamic && !opts.forceShell && opts.castShadow !== true && effMax < 1.75 && effVol < 1.2;
     const mObj = mesh.material;
     const defaultCast =
       !isMicroDetail &&
@@ -908,7 +908,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, outerR, opts.collideH ?? 0.5, Math.max(0, ly)));
       }
-      return mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _maxDim: outerR * 2, _volume: outerR * outerR });
+      return mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, hintMaxDim: outerR * 2, hintVolume: outerR * outerR });
     },
 
     arch(span, height, thickness, depth, lx, ly, lz, mat, opts = {}) {
@@ -917,7 +917,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, span, depth, opts.collideH ?? height, Math.max(0, ly), opts.ry ?? 0));
       }
-      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _forceShell: true });
+      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, forceShell: true });
     },
 
     gable(width, rise, depth, lx, ly, lz, mat, opts = {}) {
@@ -926,7 +926,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, width, depth, opts.collideH ?? rise, Math.max(0, ly), opts.ry ?? 0));
       }
-      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _forceShell: true });
+      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, forceShell: true });
     },
 
     sign(text, subtext, width, height, lx, ly, lz, opts = {}) {
@@ -978,7 +978,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
           rx: -Math.PI / 2,
           castShadow: false,
           receiveShadow: false,
-          _forceShell: true,
+          forceShell: true,
         });
       }
       interactiveZones.push({

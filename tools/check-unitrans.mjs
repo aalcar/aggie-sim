@@ -31,7 +31,7 @@ for(const shop of Object.values(PARODY_TARGETS)) {
 }
 block('West retail',900-19.5*Math.cos(.216)+(-6)*Math.sin(.216),-289+19.5*Math.sin(.216)+(-6)*Math.cos(.216),12,48,.216);
 for(const {x,z,yaw,length,title} of terminalIslands) block(title,x,z,4.1,length,yaw);
-const obstacles=buildings.map(b=>({...b,...bounds(b)}));
+const obstacles=buildings.map((b)=>Object.assign({}, b, bounds(b)));
 function checkClearance(r) {
   for(let i=1;i<r.points.length;i++) {
     const [x,z]=r.points[i-1],[a,b]=r.points[i],length=Math.hypot(a-x,b-z);

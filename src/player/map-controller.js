@@ -22,7 +22,7 @@ export function controller(blocked, bus=DavisBus) {
   addEventListener('blur',()=>keys.clear());
   return function update(dt) {
     const dx=Number(keys.has('KeyD'))-Number(keys.has('KeyA')), dz=Number(keys.has('KeyS'))-Number(keys.has('KeyW'));
-    const moving=!!(dx || dz) && !paused && !busted;
+    const moving=Boolean(dx || dz) && !paused && !busted;
     if (moving) {
       state.yaw=Math.atan2(dx,dz);
       const distance=dt*speed*(state.isBiking ? 13 : 4.8)/Math.hypot(dx,dz);

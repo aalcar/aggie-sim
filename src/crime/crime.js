@@ -387,7 +387,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
         .map((c) => ({ id: `TERCERO_COW_${c.id}`, kind: 'COW', x: c.x, z: c.z, radius: 2.6, name: 'Tercero cow', cowIndex: c.id }));
     }),
     bus.on('time:tick', (d) => { if (Number.isFinite(d?.hourFloat)) hour = d.hourFloat; }),
-    bus.on('input:interact', (d) => { eDown = !!d?.down; }),
+    bus.on('input:interact', (d) => { eDown = Boolean(d?.down); }),
     bus.on('input:spray', spray),
     bus.on('shop:buy', buy),
     bus.on('bust:accept', () => bust && resolveBust(false)),
@@ -522,7 +522,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     update,
     heat,
     player,
-    setInteract(down) { eDown = !!down; },
+    setInteract(down) { eDown = Boolean(down); },
     spray,
     get hour() { return hour; },
     get clockT() { return clockT; }, // camera sweep phase, for drawing cones
@@ -543,15 +543,16 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   };
 }
 
+const isCrimeTyping = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
+
 /** Browser boot: keyboard E/Q + rAF loop. Returns the crime instance. */
 export function startCrime() {
   const crime = createCrime();
   crime.missions = createMissions(); // after crime so its first 'rank:update' sets the loot bonus
   crime.garage = createGarage();
   crime.lore = createLore();
-  const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
   addEventListener('keydown', (e) => {
-    if (typing(e) || e.repeat) return;
+    if (isCrimeTyping(e) || e.repeat) return;
     if (e.code === 'KeyE') crime.setInteract(true);
     if (e.code === 'KeyQ') crime.spray();
   });

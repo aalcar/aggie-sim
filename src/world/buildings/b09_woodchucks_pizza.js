@@ -389,8 +389,7 @@ function buildSliceWindow(kit, m) {
     { u: 0.13, v: 0.09, h: -0.042 },
     { u: -0.13, v: 0.09, h: -0.042 },
     { u: 0.0, v: -0.15, h: -0.042 },
-  ].map((spec) => ({
-    ...spec,
+  ].map((spec) => Object.assign({}, spec, {
     mesh: kit.cyl(0.048, 0.048, 0.018, sx + spec.u, sy + spec.v, sz + spec.h, m.hotRed, {
       segs: 10,
       solid: false,

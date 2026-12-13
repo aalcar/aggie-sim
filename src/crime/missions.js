@@ -54,6 +54,24 @@ export function missionsForDay(key, n = MISSIONS_PER_DAY) {
 
 export const rankFor = (xp) => RANKS.reduce((best, r, i) => (xp >= r.xp ? i : best), 0);
 
+/** @param {string} [rawQuery] */
+function resolveRankIndex(rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q || q === 'max' || q.includes('kingpin')) return RANKS.length - 1;
+  const asNum = Number(q);
+  if (Number.isFinite(asNum)) {
+    const idx = asNum >= 1 ? Math.round(asNum) - 1 : 0;
+    return Math.max(0, Math.min(RANKS.length - 1, idx));
+  }
+  if (q.includes('fresh')) return 0;
+  if (q.includes('soph')) return 1;
+  if (q.includes('jun')) return 2;
+  if (q.includes('super')) return 4;
+  if (q.includes('sen')) return 3;
+  if (q.includes('grad')) return 5;
+  return RANKS.length - 1;
+}
+
 /**
  * @param {{ bus?: import('./wallet.js').Bus, wallet?: ReturnType<typeof sharedWallet>, storage?: import('./wallet.js').KV | null, now?: () => number }} [opts]
  */
@@ -111,24 +129,6 @@ export function createMissions({ bus = DavisBus, wallet = sharedWallet(), storag
     }
     save();
     if (changed) emitMissions();
-  }
-
-  /** @param {string} [rawQuery] */
-  function resolveRankIndex(rawQuery) {
-    const q = String(rawQuery || '').trim().toLowerCase();
-    if (!q || q === 'max' || q.includes('kingpin')) return RANKS.length - 1;
-    const asNum = Number(q);
-    if (Number.isFinite(asNum)) {
-      const idx = asNum >= 1 ? Math.round(asNum) - 1 : 0;
-      return Math.max(0, Math.min(RANKS.length - 1, idx));
-    }
-    if (q.includes('fresh')) return 0;
-    if (q.includes('soph')) return 1;
-    if (q.includes('jun')) return 2;
-    if (q.includes('super')) return 4;
-    if (q.includes('sen')) return 3;
-    if (q.includes('grad')) return 5;
-    return RANKS.length - 1;
   }
 
   const offs = [
