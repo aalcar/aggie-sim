@@ -145,15 +145,20 @@ const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 function applyPooledLight(light, desc, rec, distSq, nightFactor) {
   if (!desc || !rec) {
     light.intensity = 0;
+    light.visible = false;
     return;
   }
   const d = Math.sqrt(distSq);
   const fade = d < 26 ? 1 : (42 - d) / 16;
   const mult = Math.max(nightFactor, rec.activeBoost * 0.85) * Math.max(0, fade);
-  light.color.setHex(desc.colorHex);
-  light.distance = Math.min(24, desc.distance || 22);
-  light.position.set(desc.x, desc.y, desc.z);
-  light.intensity = mult > 0.02 ? desc.intensity * mult : 0;
+  const nextInt = mult > 0.02 ? desc.intensity * mult : 0;
+  light.intensity = nextInt;
+  light.visible = nextInt > 0.01;
+  if (light.visible) {
+    light.color.setHex(desc.colorHex);
+    light.distance = Math.min(24, desc.distance || 22);
+    light.position.set(desc.x, desc.y, desc.z);
+  }
 }
 
 /**
@@ -190,13 +195,34 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     }
   }
 
-  // Fixed pool of 3 distance-culled accent PointLights to stay lightweight at night
-  const pooledLights = [0, 1, 2].map(() => {
+  // Fixed pool of up to 2 distance-culled accent PointLights (1 on Balanced, 2 on High, 0 on Low; off in daytime)
+  const pooledLights = [0, 1].map(() => {
     const light = new THREE.PointLight(0xffcf87, 0, 22, 1.5);
     light.castShadow = false;
+    light.visible = false;
     root.add(light);
     return light;
   });
+  let detailScale = 0.88;
+  let propDist = 105;
+  let lightSlotsAllowed = 1;
+
+  /** @param {'low' | 'medium' | 'high'} tier */
+  function setQualityTier(tier) {
+    if (tier === 'low') {
+      detailScale = 0.72;
+      propDist = 70;
+      lightSlotsAllowed = 0;
+    } else if (tier === 'high') {
+      detailScale = 1.0;
+      propDist = 145;
+      lightSlotsAllowed = 2;
+    } else {
+      detailScale = 0.88;
+      propDist = 105;
+      lightSlotsAllowed = 1;
+    }
+  }
 
   const interactedBuildingIds = new Set();
   const unlockedTiers = new Set();
@@ -379,11 +405,6 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
     let best1Rec = null;
     let best1DistSq = Infinity;
-    /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
-    let best2Desc = null;
-    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
-    let best2Rec = null;
-    let best2DistSq = Infinity;
 
     const maxLightDistSq = 42 * 42;
 
@@ -396,19 +417,28 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       const dx = px - rec.meta.origin.x;
       const dz = pz - rec.meta.origin.z;
       const dSq = dx * dx + dz * dz;
-      const r = rec.meta.detailRadius || 60;
+      const baseR = rec.meta.detailRadius || 60;
+      const r = Math.max(Math.min(baseR, 115), baseR * detailScale);
       const thresh = rec.group.visible ? r + 6 : r;
       const visible = dSq <= thresh * thresh;
       rec.group.visible = visible;
 
       if (!visible) continue;
 
-      if (rec.animFns.length > 0 && (dSq <= 115 * 115 || rec.activeBoost > 0 || r >= 210)) {
+      if (rec.detailGroup) {
+        const effectivePropR = baseR >= 350 ? Math.max(propDist, 128) : propDist;
+        const propThresh = rec.detailGroup.visible ? effectivePropR + 8 : effectivePropR;
+        rec.detailGroup.visible = dSq <= propThresh * propThresh;
+      }
+
+      if (rec.animFns.length > 0 && (dSq <= 125 * 125 || rec.activeBoost > 0)) {
         animState.activeBoost = rec.activeBoost;
         for (let a = 0; a < rec.animFns.length; a++) {
           rec.animFns[a](animState);
         }
       }
+
+      if (lightSlotsAllowed === 0) continue;
 
       for (let l = 0; l < rec.lightDescs.length; l++) {
         const desc = rec.lightDescs[l];
@@ -417,9 +447,6 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
         const lDistSq = ldx * ldx + ldz * ldz;
         if (lDistSq > maxLightDistSq) continue;
         if (lDistSq < best0DistSq) {
-          best2Desc = best1Desc;
-          best2Rec = best1Rec;
-          best2DistSq = best1DistSq;
           best1Desc = best0Desc;
           best1Rec = best0Rec;
           best1DistSq = best0DistSq;
@@ -427,23 +454,23 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
           best0Rec = rec;
           best0DistSq = lDistSq;
         } else if (lDistSq < best1DistSq) {
-          best2Desc = best1Desc;
-          best2Rec = best1Rec;
-          best2DistSq = best1DistSq;
           best1Desc = desc;
           best1Rec = rec;
           best1DistSq = lDistSq;
-        } else if (lDistSq < best2DistSq) {
-          best2Desc = desc;
-          best2Rec = rec;
-          best2DistSq = lDistSq;
         }
       }
     }
 
-    applyPooledLight(pooledLights[0], best0Desc, best0Rec, best0DistSq, nightFactor);
-    applyPooledLight(pooledLights[1], best1Desc, best1Rec, best1DistSq, nightFactor);
-    applyPooledLight(pooledLights[2], best2Desc, best2Rec, best2DistSq, nightFactor);
+    if (lightSlotsAllowed >= 1) {
+      applyPooledLight(pooledLights[0], best0Desc, best0Rec, best0DistSq, nightFactor);
+    } else {
+      applyPooledLight(pooledLights[0], null, null, Infinity, 0);
+    }
+    if (lightSlotsAllowed >= 2) {
+      applyPooledLight(pooledLights[1], best1Desc, best1Rec, best1DistSq, nightFactor);
+    } else {
+      applyPooledLight(pooledLights[1], null, null, Infinity, 0);
+    }
   }
 
   function getInteractiveZones() {
@@ -461,6 +488,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     colliders,
     getInteractiveZones,
     triggerZone,
+    setQualityTier,
     update,
     dispose,
   };

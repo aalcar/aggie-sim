@@ -12,6 +12,81 @@ const MAX_CAM_DIST = 18;
 const MIN_CAM_PITCH = 0.08;
 const MAX_CAM_PITCH = 1.18;
 
+const QUALITY_STORAGE_KEY = 'aggie_quality_tier';
+
+/**
+ * Graphics quality presets balancing sharpness, shadow cost, and world detail distance.
+ * @type {Record<'low' | 'medium' | 'high', { tier: 'low' | 'medium' | 'high', label: string, maxDpr: number, minDpr: number, shadows: boolean, shadowInterval: number, cameraFar: number, detailScale: number, propDist: number }>}
+ */
+export const QUALITY_PRESETS = Object.freeze({
+  low: Object.freeze({
+    tier: 'low',
+    label: 'Low',
+    maxDpr: 1.0,
+    minDpr: 0.7,
+    shadows: false,
+    shadowInterval: 0,
+    cameraFar: 680,
+    detailScale: 0.72,
+    propDist: 70,
+  }),
+  medium: Object.freeze({
+    tier: 'medium',
+    label: 'Balanced',
+    maxDpr: 1.35,
+    minDpr: 0.8,
+    shadows: true,
+    shadowInterval: 3,
+    cameraFar: 880,
+    detailScale: 0.88,
+    propDist: 105,
+  }),
+  high: Object.freeze({
+    tier: 'high',
+    label: 'High',
+    maxDpr: 1.75,
+    minDpr: 0.9,
+    shadows: true,
+    shadowInterval: 2,
+    cameraFar: 1050,
+    detailScale: 1.0,
+    propDist: 145,
+  }),
+});
+
+/** @param {string | null | undefined} raw @returns {'low' | 'medium' | 'high'} */
+export function normalizeQualityTier(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'low' || s === 'l' || s === 'fast' || s === 'saver') return 'low';
+  if (s === 'high' || s === 'h' || s === 'ultra' || s === 'max') return 'high';
+  return 'medium';
+}
+
+function loadSavedQualityTier() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+      if (saved) return normalizeQualityTier(saved);
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return 'medium';
+}
+
+function persistQualityTier(tier) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(QUALITY_STORAGE_KEY, tier);
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.quality = tier;
+  }
+}
+
 function shortestAngleDiff(from, to) {
   let d = (to - from) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -32,7 +107,18 @@ export function createEngine({ container = null, lighting = null, terrain = null
   const initWidth = (host && host.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1280);
   const initHeight = (host && host.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 720);
 
-  const camera = new THREE.PerspectiveCamera(60, Math.max(1, initWidth) / Math.max(1, initHeight), 0.3, 1100);
+  let qualityTier = loadSavedQualityTier();
+  let activePreset = QUALITY_PRESETS[qualityTier];
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.quality = qualityTier;
+  }
+
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    Math.max(1, initWidth) / Math.max(1, initHeight),
+    0.3,
+    activePreset.cameraFar,
+  );
   camera.position.set(0, 6, 12);
 
   const renderer = new THREE.WebGLRenderer({
@@ -42,10 +128,15 @@ export function createEngine({ container = null, lighting = null, terrain = null
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  let maxDpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
+  renderer.shadowMap.enabled = activePreset.shadows;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = activePreset.shadows;
+
+  const getNativeDpr = () => (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  let maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
   let currentDpr = maxDpr;
+  let forceShadowUpdate = true;
   renderer.setPixelRatio(currentDpr);
   renderer.setSize(initWidth, initHeight, false);
 
@@ -66,10 +157,37 @@ export function createEngine({ container = null, lighting = null, terrain = null
     if (w <= 0 || h <= 0) return;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    maxDpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
-    if (currentDpr > maxDpr) currentDpr = maxDpr;
+    maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
+    currentDpr = THREE.MathUtils.clamp(currentDpr, activePreset.minDpr, maxDpr);
     renderer.setPixelRatio(currentDpr);
     renderer.setSize(w, h, false);
+  }
+
+  /** @param {string} nextTier */
+  function setQualityTier(nextTier) {
+    qualityTier = normalizeQualityTier(nextTier);
+    activePreset = QUALITY_PRESETS[qualityTier];
+    persistQualityTier(qualityTier);
+    maxDpr = Math.min(getNativeDpr(), activePreset.maxDpr);
+    currentDpr = maxDpr;
+    renderer.setPixelRatio(currentDpr);
+    renderer.shadowMap.enabled = activePreset.shadows;
+    if (activePreset.shadows) {
+      forceShadowUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    if (camera.far !== activePreset.cameraFar) {
+      camera.far = activePreset.cameraFar;
+      camera.updateProjectionMatrix();
+    }
+    if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
+      activeLighting.setShadowEnabled(activePreset.shadows);
+    }
+    return activePreset;
+  }
+
+  function requestShadowUpdate() {
+    forceShadowUpdate = true;
   }
 
   if (typeof window !== 'undefined') {
@@ -359,6 +477,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let emaDt = 0.016;
   let slowFrames = 0;
   let fastFrames = 0;
+  let frameCounter = 0;
 
   function startLoop(onFrame) {
     if (running) return;
@@ -377,23 +496,24 @@ export function createEngine({ container = null, lighting = null, terrain = null
       const rawDt = (nowMs - lastTimeMs) * 0.001;
       lastTimeMs = nowMs;
       const dt = Math.max(0.0001, Math.min(0.05, rawDt));
+      frameCounter += 1;
 
-      // Lossless-first adaptive DPR: preserve max native Retina sharpness unless sustained <38 FPS
+      // Smooth adaptive DPR with hysteresis: down quickly if <45 FPS, back up slowly only when locked >70 FPS
       emaDt = emaDt * 0.9 + Math.min(0.1, Math.max(0.004, rawDt)) * 0.1;
-      if (emaDt > 0.026) {
+      if (emaDt > 0.022 && currentDpr > activePreset.minDpr) {
         fastFrames = 0;
         slowFrames += 1;
-        if (slowFrames >= 45 && currentDpr > 1) {
+        if (slowFrames >= 40) {
           slowFrames = 0;
-          currentDpr = Math.max(1, currentDpr - 0.25);
+          currentDpr = Math.max(activePreset.minDpr, Number((currentDpr - 0.15).toFixed(2)));
           renderer.setPixelRatio(currentDpr);
         }
-      } else if (emaDt < 0.0135 && currentDpr < maxDpr) {
+      } else if (emaDt < 0.014 && currentDpr < maxDpr) {
         slowFrames = 0;
         fastFrames += 1;
-        if (fastFrames >= 90) {
+        if (fastFrames >= 240) {
           fastFrames = 0;
-          currentDpr = Math.min(maxDpr, currentDpr + 0.25);
+          currentDpr = Math.min(maxDpr, Number((currentDpr + 0.1).toFixed(2)));
           renderer.setPixelRatio(currentDpr);
         }
       } else {
@@ -403,6 +523,13 @@ export function createEngine({ container = null, lighting = null, terrain = null
 
       if (typeof onFrame === 'function') {
         onFrame(dt, nowMs * 0.001);
+      }
+
+      if (renderer.shadowMap.enabled && activePreset.shadowInterval > 0) {
+        if (forceShadowUpdate || (frameCounter % activePreset.shadowInterval) === 0) {
+          renderer.shadowMap.needsUpdate = true;
+          forceShadowUpdate = false;
+        }
       }
 
       renderer.render(scene, camera);
@@ -429,6 +556,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
 
   function setLighting(l) {
     activeLighting = l;
+    if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
+      activeLighting.setShadowEnabled(activePreset.shadows);
+    }
   }
 
   function dispose() {
@@ -463,6 +593,10 @@ export function createEngine({ container = null, lighting = null, terrain = null
     getDrawCalls,
     setTerrain,
     setLighting,
+    setQualityTier,
+    getQualityTier: () => qualityTier,
+    getQualityPreset: () => activePreset,
+    requestShadowUpdate,
     dispose,
     get lighting() { return activeLighting; },
     get terrain() { return activeTerrain; },

@@ -300,6 +300,46 @@ export async function createWorld({
     engine,
   });
 
+  function applyQualityTier(rawTier, { notify = true } = {}) {
+    const preset = engine.setQualityTier(rawTier);
+    const t = preset.tier;
+    (/** @type {any} */ (chunks)).setQualityTier?.(t);
+    (/** @type {any} */ (buildings)).setQualityTier?.(t);
+    (/** @type {any} */ (ambient)).setQualityTier?.(t);
+    const st = player.getState();
+    chunks.update(st.x, st.z);
+    if (notify) {
+      const desc = t === 'low'
+        ? 'Low (Max FPS / Battery Saver)'
+        : t === 'high'
+          ? 'High (Max Detail & Draw Distance)'
+          : 'Balanced (Crisp & Cool)';
+      bus.emit('toast', { text: `⚡ Graphics Quality: ${desc}`, tone: 'info' });
+    }
+    bus.emit('perf:qualityState', { tier: t, label: preset.label });
+    return preset;
+  }
+
+  applyQualityTier(engine.getQualityTier(), { notify: false });
+
+  const unsubQuality = bus.on('perf:quality', (d) => {
+    const raw = typeof d === 'string' ? d : d?.tier;
+    applyQualityTier(raw, { notify: d?.notify !== false });
+  });
+
+  const unsubAdminQuality = bus.on('admin:command', (d) => {
+    const cmd = String(d?.cmd || '').toLowerCase();
+    if (cmd !== 'quality' && cmd !== 'perf' && cmd !== 'gfx') return;
+    const raw = d?.tier || d?.args?.[0];
+    if (raw) {
+      applyQualityTier(raw, { notify: true });
+    } else {
+      const cur = engine.getQualityTier();
+      const next = cur === 'medium' ? 'low' : cur === 'low' ? 'high' : 'medium';
+      applyQualityTier(next, { notify: true });
+    }
+  });
+
   // Prime initial chunk streaming around spawn before first frame
   const initState = player.getState();
   chunks.update(initState.x, initState.z);
@@ -387,6 +427,8 @@ export async function createWorld({
     dispose() {
       unsubGpsPin?.();
       unsubAdminWorld?.();
+      unsubQuality?.();
+      unsubAdminQuality?.();
       clearHitboxMeshes();
       hitboxBldgMat.dispose();
       hitboxLandmarkMat.dispose();

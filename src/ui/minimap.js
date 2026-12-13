@@ -98,9 +98,10 @@ const TARGETS = Object.values(PARODY_TARGETS).map((t) => {
  * @param {HTMLCanvasElement} canvas
  * @param {number} cssW
  * @param {number} cssH
+ * @param {number} [maxDpr]
  */
-function fitCanvas(canvas, cssW, cssH) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function fitCanvas(canvas, cssW, cssH, maxDpr = 1.75) {
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.max(1, Math.round(cssW * dpr));
   const h = Math.max(1, Math.round(cssH * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -897,7 +898,8 @@ export function createMinimap({
     }
     const cssW = miniCssW;
     const cssH = miniCssH;
-    const { dpr } = fitCanvas(miniCanvas, cssW, cssH);
+    const isLow = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
+    const { dpr } = fitCanvas(miniCanvas, cssW, cssH, isLow ? 1.0 : 1.5);
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
     const miniScale = cssW / miniWidth;
@@ -919,14 +921,16 @@ export function createMinimap({
     if (disposed) return;
     if (!fullMapOpen) {
       const now = performance.now();
+      const isLow = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
+      const movingCadence = isLow ? 66 : 50;
       const idle = !miniDirty
         && cops.length === 0
         && cowTipRipples.length === 0
         && Math.abs(player.x - lastDrawnX) < 0.06
         && Math.abs(player.z - lastDrawnZ) < 0.06
         && Math.abs(player.yaw - lastDrawnYaw) < 0.008;
-      const cadenceMs = idle ? 250 : 33;
-      if (miniDirty || now - lastMiniDrawMs >= cadenceMs) {
+      const cadenceMs = miniDirty ? movingCadence : (idle ? 250 : movingCadence);
+      if (now - lastMiniDrawMs >= cadenceMs) {
         miniDirty = false;
         lastMiniDrawMs = now;
         drawMini();
@@ -1050,6 +1054,7 @@ export function createMinimap({
       locate();
     } else {
       miniDirty = true;
+      lastMiniDrawMs = -Infinity;
       update();
     }
   }
@@ -1071,6 +1076,7 @@ export function createMinimap({
   function adjustMini(step) {
     miniWidth=Math.max(60,Math.min(300,miniWidth-step*30));
     miniDirty = true;
+    lastMiniDrawMs = -Infinity;
     update();
   }
   function worldPoint(x,z) {
@@ -1301,6 +1307,7 @@ export function createMinimap({
       }
       syncClearButton();
       miniDirty = true;
+      lastMiniDrawMs = -Infinity;
       update();
     }),
   ];

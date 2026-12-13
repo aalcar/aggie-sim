@@ -76,6 +76,8 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `egghead:bossState` | world (entities) | `{ active, hp?, maxHp?, name?, phase?, dizzy?, defeated? }` — updates Egghead boss fight HUD & altars |
 | `egghead:hit` | world (entities) | `{ hp, maxHp, damage, reason }` — boss took trick/orb/bell/spray damage |
 | `egghead:defeated` | world (entities) | `{ x, z, rewardCash, rewardSpins, rewardXp }` — 2:00 AM Egghead boss defeated rewards |
+| `perf:quality` | UI (HUD) | `{ tier: 'low'\|'medium'\|'high', notify?: boolean }` — switch live graphics/performance preset |
+| `perf:qualityState` | world (engine) | `{ tier: 'low'\|'medium'\|'high', label }` — confirms active graphics preset |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

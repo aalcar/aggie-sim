@@ -1230,8 +1230,9 @@ export function createChunkManager(scene, terrain, lighting) {
     blending:THREE.AdditiveBlending,depthWrite:false,opacity:0,fog:false});
   /** @type {Map<string, Array<{ x: number, y: number, z: number }>>} */
   const fixturesByChunk = new Map();
-  const lights=Array.from({length:3},()=>{
-    const light=new THREE.PointLight(0xffdeaa,0,24,1.65);
+  const lights = Array.from({ length: 2 }, () => {
+    const light = new THREE.PointLight(0xffdeaa, 0, 24, 1.65);
+    light.visible = false;
     rootGroup.add(light);
     return light;
   });
@@ -1251,8 +1252,9 @@ export function createChunkManager(scene, terrain, lighting) {
     polygonOffsetUnits: -1,
   });
 
-  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
+  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, mainMesh: any, treeMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
+  let qualityTier = 'medium';
   /** @type {Map<number, any[]>} */
   const colliderGrid = new Map();
   let colliderQueryStamp = 0;
@@ -1868,16 +1870,17 @@ export function createChunkManager(scene, terrain, lighting) {
       m.updateMatrix();
       fullGroup.add(m);
       drawCalls++;
+      return m;
     };
 
     const mainGeo = buildBufferGeometry(mainBldgBuilder);
-    if (mainGeo) addStaticMesh(mainGeo, buildingMat, true);
+    const mainMesh = mainGeo ? addStaticMesh(mainGeo, buildingMat, true) : null;
 
     const winGeo = buildBufferGeometry(winBuilder, false);
     if (winGeo) addStaticMesh(winGeo, windowMat);
 
     const treeGeo = buildBufferGeometry(treeBuilder);
-    if (treeGeo) addStaticMesh(treeGeo, treeMat, true);
+    const treeMesh = treeGeo ? addStaticMesh(treeGeo, treeMat, true) : null;
 
     const poolGeo = buildBufferGeometry(pools);
     if (poolGeo) addStaticMesh(poolGeo, spill);
@@ -1908,6 +1911,8 @@ export function createChunkManager(scene, terrain, lighting) {
       cz,
       fullGroup,
       silMesh,
+      mainMesh,
+      treeMesh,
       colliders,
       drawCalls,
     });
@@ -2055,6 +2060,42 @@ export function createChunkManager(scene, terrain, lighting) {
     return getStats();
   }
 
+  function applyChunkVisibility(pcx, pcz) {
+    const fullR = BUDGET.activeChunkRadius;       // 1 -> 3x3
+    const silR = qualityTier === 'low' ? fullR : BUDGET.silhouetteChunkRadius;    // 2 -> 5x5
+    const allowShadows = qualityTier !== 'low';
+
+    activeCount = 0;
+    silhouetteCount = 0;
+
+    for (const rec of chunkMap.values()) {
+      const dist = Math.max(Math.abs(rec.cx - pcx), Math.abs(rec.cz - pcz));
+      if (dist <= fullR) {
+        rec.fullGroup.visible = true;
+        if (rec.silMesh) rec.silMesh.visible = false;
+        if (rec.mainMesh) rec.mainMesh.castShadow = allowShadows;
+        // Only the player's current chunk casts canopy shadows; adjacent chunks keep geometry & receiveShadow
+        if (rec.treeMesh) rec.treeMesh.castShadow = allowShadows && dist === 0;
+        activeCount++;
+      } else if (dist <= silR) {
+        rec.fullGroup.visible = false;
+        if (rec.silMesh) rec.silMesh.visible = true;
+        silhouetteCount++;
+      } else {
+        rec.fullGroup.visible = false;
+        if (rec.silMesh) rec.silMesh.visible = false;
+      }
+    }
+  }
+
+  /** @param {'low' | 'medium' | 'high'} tier */
+  function setQualityTier(tier) {
+    qualityTier = tier === 'low' || tier === 'high' ? tier : 'medium';
+    if (Number.isFinite(lastPlayerCx) && Number.isFinite(lastPlayerCz)) {
+      applyChunkVisibility(lastPlayerCx, lastPlayerCz);
+    }
+  }
+
   /** Stream active (3x3) and silhouette (5x5) chunks around player position */
   function update(playerX, playerZ) {
     const px = Number.isFinite(playerX) ? playerX : 0;
@@ -2066,16 +2107,13 @@ export function createChunkManager(scene, terrain, lighting) {
     spill.opacity = night * 0.27;
     spill.visible = spill.opacity > 0.004;
 
-    if (night > 0.02) {
+    if (night > 0.02 && qualityTier !== 'low') {
       /** @type {{ x: number, y: number, z: number } | null} */
       let best0 = null;
       /** @type {{ x: number, y: number, z: number } | null} */
       let best1 = null;
-      /** @type {{ x: number, y: number, z: number } | null} */
-      let best2 = null;
       let d0 = 42 * 42;
       let d1 = 42 * 42;
-      let d2 = 42 * 42;
       for (let dcx = -1; dcx <= 1; dcx++) {
         for (let dcz = -1; dcz <= 1; dcz++) {
           const list = fixturesByChunk.get(`${pcx + dcx},${pcz + dcz}`);
@@ -2085,53 +2123,30 @@ export function createChunkManager(scene, terrain, lighting) {
             const dx = f.x - px;
             const dz = f.z - pz;
             const dSq = dx * dx + dz * dz;
-            if (dSq >= d2) continue;
+            if (dSq >= d1) continue;
             if (dSq < d0) {
-              best2 = best1; d2 = d1;
               best1 = best0; d1 = d0;
               best0 = f; d0 = dSq;
-            } else if (dSq < d1) {
-              best2 = best1; d2 = d1;
-              best1 = f; d1 = dSq;
             } else {
-              best2 = f; d2 = dSq;
+              best1 = f; d1 = dSq;
             }
           }
         }
       }
+      lights[0].visible = Boolean(best0);
+      lights[1].visible = Boolean(best1);
       applyLightSlot(lights[0], best0, d0, night);
       applyLightSlot(lights[1], best1, d1, night);
-      applyLightSlot(lights[2], best2, d2, night);
     } else {
       for (let i = 0; i < lights.length; i++) {
         lights[i].intensity = 0;
+        lights[i].visible = false;
       }
     }
     if (pcx === lastPlayerCx && pcz === lastPlayerCz) return;
     lastPlayerCx = pcx;
     lastPlayerCz = pcz;
-
-    const fullR = BUDGET.activeChunkRadius;       // 1 -> 3x3
-    const silR = BUDGET.silhouetteChunkRadius;    // 2 -> 5x5
-
-    activeCount = 0;
-    silhouetteCount = 0;
-
-    for (const rec of chunkMap.values()) {
-      const dist = Math.max(Math.abs(rec.cx - pcx), Math.abs(rec.cz - pcz));
-      if (dist <= fullR) {
-        rec.fullGroup.visible = true;
-        if (rec.silMesh) rec.silMesh.visible = false;
-        activeCount++;
-      } else if (dist <= silR) {
-        rec.fullGroup.visible = false;
-        if (rec.silMesh) rec.silMesh.visible = true;
-        silhouetteCount++;
-      } else {
-        rec.fullGroup.visible = false;
-        if (rec.silMesh) rec.silMesh.visible = false;
-      }
-    }
+    applyChunkVisibility(pcx, pcz);
   }
 
   /**
@@ -2202,6 +2217,7 @@ export function createChunkManager(scene, terrain, lighting) {
   return {
     load,
     update,
+    setQualityTier,
     getCollidersNear,
     getRoadSegments,
     getStats,

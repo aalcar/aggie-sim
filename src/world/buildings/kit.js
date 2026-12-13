@@ -517,8 +517,8 @@ export function createSharedBuildingResources(lighting = null) {
 
     if (typeof document !== 'undefined') {
       const aspect = Math.max(1.2, Math.min(8, width / Math.max(0.15, height)));
-      const cw = 512;
-      const ch = Math.max(96, Math.round(cw / aspect));
+      const cw = width < 2.6 ? 256 : 512;
+      const ch = Math.max(64, Math.round(cw / aspect));
       const canvas = document.createElement('canvas');
       canvas.width = cw;
       canvas.height = ch;
@@ -574,7 +574,7 @@ export function createSharedBuildingResources(lighting = null) {
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
+        tex.anisotropy = 2;
         tex.needsUpdate = true;
         textures.push(tex);
 
@@ -604,6 +604,8 @@ export function createSharedBuildingResources(lighting = null) {
         );
         const frontFace = new THREE.Mesh(faceGeo, faceMat);
         frontFace.position.z = 0.034;
+        frontFace.castShadow = false;
+        frontFace.receiveShadow = false;
         frontFace.updateMatrix();
         frontFace.matrixAutoUpdate = false;
         signGroup.add(frontFace);
@@ -612,6 +614,8 @@ export function createSharedBuildingResources(lighting = null) {
           const backFace = new THREE.Mesh(faceGeo, faceMat);
           backFace.position.z = -0.034;
           backFace.rotation.y = Math.PI;
+          backFace.castShadow = false;
+          backFace.receiveShadow = false;
           backFace.updateMatrix();
           backFace.matrixAutoUpdate = false;
           signGroup.add(backFace);
@@ -783,6 +787,13 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   group.rotation.y = yaw;
   root.add(group);
 
+  // Two-tier sub-groups: shell (structure + marquees) renders to detailRadius; detail (micro-props/interior) within propDist
+  const shellGroup = new THREE.Group();
+  shellGroup.name = `${meta.id}_Shell`;
+  const detailGroup = new THREE.Group();
+  detailGroup.name = `${meta.id}_Detail`;
+  group.add(shellGroup, detailGroup);
+
   /** @type {any[]} */
   const colliders = [];
   /** @type {any[]} */
@@ -800,7 +811,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
    * @param {number} lx
    * @param {number} ly
    * @param {number} lz
-   * @param {import('./types.js').MeshOpts} [opts]
+   * @param {import('./types.js').MeshOpts & { _maxDim?: number, _volume?: number, _forceShell?: boolean }} [opts]
    * @returns {import('./types.js').MeshHandle}
    */
   function mountMesh(mesh, baseSx, baseSy, baseSz, lx, ly, lz, opts = {}) {
@@ -809,18 +820,25 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     if (opts.rx) mesh.rotation.x = opts.rx;
     if (opts.ry) mesh.rotation.y = opts.ry;
     if (opts.rz) mesh.rotation.z = opts.rz;
+    const effMax = opts._maxDim ?? Math.max(Math.abs(baseSx), Math.abs(baseSy), Math.abs(baseSz));
+    const effVol = opts._volume ?? Math.abs(baseSx * baseSy * baseSz);
+    const isMicroDetail = !opts.dynamic && !opts._forceShell && opts.castShadow !== true && effMax < 1.75 && effVol < 1.2;
     const mObj = mesh.material;
     const defaultCast =
-      !mObj?.transparent && !((mObj?.emissiveIntensity ?? 0) > 0.35) && baseSy >= 0.32;
+      !isMicroDetail &&
+      !mObj?.transparent &&
+      !((mObj?.emissiveIntensity ?? 0) > 0.35) &&
+      baseSy >= 1.65 &&
+      Math.max(Math.abs(baseSx), Math.abs(baseSz)) >= 0.75;
     mesh.castShadow = opts.castShadow ?? defaultCast;
-    mesh.receiveShadow = opts.receiveShadow ?? true;
+    mesh.receiveShadow = opts.receiveShadow ?? !isMicroDetail;
     if (opts.dynamic) {
       mesh.userData.dynamic = true;
     } else {
       mesh.updateMatrix();
       mesh.matrixAutoUpdate = false;
     }
-    group.add(mesh);
+    (isMicroDetail ? detailGroup : shellGroup).add(mesh);
     return {
       setPos(nx, ny, nz) {
         mesh.position.set(nx, ny, nz);
@@ -890,7 +908,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, outerR, opts.collideH ?? 0.5, Math.max(0, ly)));
       }
-      return mountMesh(mesh, 1, 1, 1, lx, ly, lz, opts);
+      return mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _maxDim: outerR * 2, _volume: outerR * outerR });
     },
 
     arch(span, height, thickness, depth, lx, ly, lz, mat, opts = {}) {
@@ -899,7 +917,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, span, depth, opts.collideH ?? height, Math.max(0, ly), opts.ry ?? 0));
       }
-      mountMesh(mesh, 1, 1, 1, lx, ly, lz, opts);
+      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _forceShell: true });
     },
 
     gable(width, rise, depth, lx, ly, lz, mat, opts = {}) {
@@ -908,13 +926,14 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       if (opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, width, depth, opts.collideH ?? rise, Math.max(0, ly), opts.ry ?? 0));
       }
-      mountMesh(mesh, 1, 1, 1, lx, ly, lz, opts);
+      mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, _forceShell: true });
     },
 
     sign(text, subtext, width, height, lx, ly, lz, opts = {}) {
       const signGroup = resources.buildSignGroup(text, subtext, width, height, opts);
       signGroup.position.set(lx, ly, lz);
-      group.add(signGroup);
+      const isSmallSign = width < 3.2;
+      (isSmallSign ? detailGroup : shellGroup).add(signGroup);
       return {
         setPos(nx, ny, nz) {
           signGroup.position.set(nx, ny, nz);
@@ -959,6 +978,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
           rx: -Math.PI / 2,
           castShadow: false,
           receiveShadow: false,
+          _forceShell: true,
         });
       }
       interactiveZones.push({
@@ -986,13 +1006,26 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   };
 
   mod.build(kit);
-  batchArchitecture(group, { instances: resources.instances });
+  batchArchitecture(shellGroup, { instances: resources.instances });
+  batchArchitecture(detailGroup, { instances: resources.instances });
+  // Small micro-props & interior furnishings never need to cast directional sun shadows
+  detailGroup.traverse((obj) => {
+    if (obj.isMesh || obj.isInstancedMesh) {
+      obj.castShadow = false;
+    }
+  });
+  shellGroup.updateMatrix();
+  shellGroup.matrixAutoUpdate = false;
+  detailGroup.updateMatrix();
+  detailGroup.matrixAutoUpdate = false;
   group.updateMatrix();
   group.matrixAutoUpdate = false;
 
   return {
     meta,
     group,
+    shellGroup,
+    detailGroup,
     colliders,
     interactiveZones,
     lightDescs,

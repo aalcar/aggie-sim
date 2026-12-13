@@ -104,9 +104,11 @@ const KNOWN_ADMIN_COMMANDS = new Set([
   'nitro', 'caffeine', 'coffee', 'methane', 'cowboost',
   'cow', 'cows', 'spawncow', 'herd', 'stampede', 'tipcow', 'tipcows', 'goldencow', 'moo', 'dairy', 'milk',
   'egghead', 'boss',
+  'quality', 'perf', 'gfx',
 ]);
 
 const ADMIN_HELP_ITEMS = Object.freeze([
+  Object.freeze({ syntax: '/quality [low|med|high]', sample: '/quality low', desc: 'Switch Graphics Quality (Low, Balanced, High) for FPS boost' }),
   Object.freeze({ syntax: '/hitboxes', sample: '/hitboxes', desc: 'Toggle 3D building & landmark wireframe colliders' }),
   Object.freeze({ syntax: '/unlockall', sample: '/unlockall', desc: '+$50k, 50 spins, all bikes/tools/lore & Lv.7 Kingpin' }),
   Object.freeze({ syntax: '/cash [amt|set N]', sample: '/cash 25000', desc: 'Add AggieBucks (or /cash set 100000)' }),
@@ -198,12 +200,22 @@ export function createHud({
 } = {}) {
   const mount = document.getElementById('ui-root') || document.body;
 
+  const savedQuality = (() => {
+    try {
+      const q = typeof localStorage !== 'undefined' ? localStorage.getItem('aggie_quality_tier') : null;
+      return q === 'low' || q === 'high' ? q : 'medium';
+    } catch {
+      return 'medium';
+    }
+  })();
+
   const state = {
     aggieBucks: 0,
     freeSpins: 0,
     unbankedLoot: 0,
     isBiking: false,
     hasCargoEbike: false,
+    qualityTier: /** @type {'low' | 'medium' | 'high'} */ (savedQuality),
     busNitroSeconds: 0,
     worldNitroSeconds: 0,
     busMethaneSeconds: 0,
@@ -338,6 +350,9 @@ export function createHud({
         <button type="button" class="hud-2am-btn" id="hud-2am-btn" title="Jump straight to 2:00 AM G Street heist window">
           2 AM (T)
         </button>
+        <button type="button" class="hud-quality-btn" id="hud-quality-btn" title="Cycle Graphics Quality (Low / Balanced / High)">
+          ⚡ Balanced
+        </button>
         <button type="button" class="hud-admin-btn" id="hud-admin-btn" title="Open Admin & Dev Console (/ or \`)">
           &gt;_ Admin (/)
         </button>
@@ -367,6 +382,7 @@ export function createHud({
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/methane">🐄🔥 Methane</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/moo">🔊 Moo!</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/hitboxes">📦 Hitboxes</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/quality">⚡ Quality</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/cash 10000">💰 +$10k</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/unlockall">👑 Unlock All</button>
           <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/clearheat">⭐ 0★ Clear</button>
@@ -572,6 +588,7 @@ export function createHud({
   const clockTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-clock-time'));
   const robberyBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-robbery-badge'));
   const jump2amBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-2am-btn'));
+  const qualityBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-quality-btn'));
   const adminBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-admin-btn'));
   const cmdBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar'));
   const cmdFormEl = /** @type {HTMLFormElement} */ (hudEl.querySelector('#hud-cmdbar-form'));
@@ -752,6 +769,12 @@ export function createHud({
     const on = Boolean(state.lightsOn);
     btnLights.classList.toggle('is-lights-on', on);
     btnLights.title = on ? 'Bike Headlights ON (L)' : 'Toggle Bike Headlights (L)';
+  }
+
+  function renderQualityBtn() {
+    const t = state.qualityTier;
+    qualityBtn.dataset.tier = t;
+    qualityBtn.textContent = t === 'low' ? '⚡ Low' : t === 'high' ? '⚡ High' : '⚡ Balanced';
   }
 
   /** @type {string[]} */
@@ -1128,6 +1151,15 @@ export function createHud({
     onJumpTo2AM?.();
   };
 
+  const onQualityClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    const next = state.qualityTier === 'medium' ? 'low' : state.qualityTier === 'low' ? 'high' : 'medium';
+    state.qualityTier = next;
+    renderQualityBtn();
+    bus.emit('perf:quality', { tier: next, notify: true });
+  };
+
   const onPhoneClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
@@ -1320,6 +1352,7 @@ export function createHud({
 
   playBtn.addEventListener('click', onPlayClick);
   jump2amBtn.addEventListener('click', on2amClick);
+  qualityBtn.addEventListener('click', onQualityClick);
   btnPhone.addEventListener('click', onPhoneClick);
   btnBike.addEventListener('click', onBikeClick);
   btnMap.addEventListener('click', onMapClick);
@@ -1764,6 +1797,12 @@ export function createHud({
         : `${d.emoji} ${who}`;
       pushToast(label, 'info');
     }),
+    bus.on('perf:qualityState', (d) => {
+      if (d?.tier === 'low' || d?.tier === 'medium' || d?.tier === 'high') {
+        state.qualityTier = d.tier;
+        renderQualityBtn();
+      }
+    }),
   ];
 
   renderWallet();
@@ -1772,6 +1811,7 @@ export function createHud({
   renderMuteBtn();
   renderRadioBtn();
   renderLightsBtn();
+  renderQualityBtn();
   renderCowBadge();
   renderSpeedo();
   renderObjective();
@@ -1847,6 +1887,7 @@ export function createHud({
       activeTimers.clear();
       playBtn.removeEventListener('click', onPlayClick);
       jump2amBtn.removeEventListener('click', on2amClick);
+      qualityBtn.removeEventListener('click', onQualityClick);
       btnPhone.removeEventListener('click', onPhoneClick);
       btnBike.removeEventListener('click', onBikeClick);
       btnMap.removeEventListener('click', onMapClick);

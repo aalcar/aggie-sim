@@ -583,6 +583,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
    *   spinVel: number,
    *   pedalPhase: number,
    *   wheelPhase: number,
+   *   lastDistSq: number,
    * }>}
    */
   const bikers = [];
@@ -620,6 +621,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         spinVel: 0,
         pedalPhase: rng() * Math.PI * 2,
         wheelPhase: rng() * Math.PI * 2,
+        lastDistSq: 0,
       });
     }
   }
@@ -1262,12 +1264,26 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   // MAIN ANIMATION UPDATE
   // =========================================================================
   const WALL_CHECK_DIST_SQ = 140 * 140;
-  const SHADOW_DIST_SQ = 115 * 115;
-  const NEAR_MATRIX_DIST_SQ = 240 * 240;
+  let shadowDistSq = 85 * 85;
+  let nearMatrixDistSq = 185 * 185;
   const FAR_MATRIX_DIST_SQ = 800 * 800;
 
   let clock = 0;
   let frameTick = 0;
+
+  /** @param {'low' | 'medium' | 'high'} tier */
+  function setQualityTier(tier) {
+    if (tier === 'low') {
+      shadowDistSq = 0;
+      nearMatrixDistSq = 140 * 140;
+    } else if (tier === 'high') {
+      shadowDistSq = 115 * 115;
+      nearMatrixDistSq = 240 * 240;
+    } else {
+      shadowDistSq = 85 * 85;
+      nearMatrixDistSq = 185 * 185;
+    }
+  }
 
   /**
    * Throttle matrix composition/upload for distant ambient groups while keeping
@@ -1276,7 +1292,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
    * @param {boolean} hasPlayer
    */
   function shouldUpdateMatrices(minDistSq, hasPlayer) {
-    if (!hasPlayer || frameTick <= 2 || minDistSq <= NEAR_MATRIX_DIST_SQ) return true;
+    if (!hasPlayer || frameTick <= 2 || minDistSq <= nearMatrixDistSq) return true;
     if (minDistSq > FAR_MATRIX_DIST_SQ) return false;
     return (frameTick % 4) === 0;
   }
@@ -1312,23 +1328,29 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     let bikerMinDistSq = Infinity;
     for (let i = 0; i < BIKER_COUNT; i++) {
       const b = bikers[i];
-      b.pedalPhase += safeDt * (b.speed * 1.45);
+      const wasFar = hasPlayer && frameTick > 2 && b.lastDistSq > 190 * 190 && b.scatterTimer <= 0;
+      if (wasFar && ((i + frameTick) & 1) !== 0) {
+        if (b.lastDistSq < bikerMinDistSq) bikerMinDistSq = b.lastDistSq;
+        continue;
+      }
+      const bikeDt = wasFar ? safeDt * 2 : safeDt;
+      b.pedalPhase += bikeDt * (b.speed * 1.45);
 
       if (b.scatterTimer > 0) {
-        b.scatterTimer = Math.max(0, b.scatterTimer - safeDt);
-        b.x += b.vx * safeDt;
-        b.z += b.vz * safeDt;
+        b.scatterTimer = Math.max(0, b.scatterTimer - bikeDt);
+        b.x += b.vx * bikeDt;
+        b.z += b.vz * bikeDt;
         if (!hasPlayer || (b.x - px) * (b.x - px) + (b.z - pz) * (b.z - pz) <= WALL_CHECK_DIST_SQ) {
           resolveAmbientWalls(b, 0.7);
         }
-        b.vx *= Math.pow(0.22, safeDt);
-        b.vz *= Math.pow(0.22, safeDt);
-        b.yaw += b.spinVel * safeDt;
-        b.spinVel *= Math.pow(0.3, safeDt);
-        b.wheelPhase += Math.hypot(b.vx, b.vz) * safeDt * 2.0;
+        b.vx *= Math.pow(0.22, bikeDt);
+        b.vz *= Math.pow(0.22, bikeDt);
+        b.yaw += b.spinVel * bikeDt;
+        b.spinVel *= Math.pow(0.3, bikeDt);
+        b.wheelPhase += Math.hypot(b.vx, b.vz) * bikeDt * 2.0;
         // Dramatic tumble on ground then spring back up in last 0.8s
         if (b.scatterTimer > 0.8) {
-          b.roll = THREE.MathUtils.lerp(b.roll, Math.PI * 0.46, Math.min(1, safeDt * 10));
+          b.roll = THREE.MathUtils.lerp(b.roll, Math.PI * 0.46, Math.min(1, bikeDt * 10));
         } else {
           const rec = b.scatterTimer / 0.8;
           b.roll = Math.PI * 0.46 * rec;
@@ -1336,7 +1358,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       } else {
         const rt = b.route;
         const speedScale = b.turnSlow > 0 ? 0.55 : 1.0;
-        b.s += b.dir * b.speed * speedScale * safeDt;
+        b.s += b.dir * b.speed * speedScale * bikeDt;
         if (rt.closed) {
           b.s = ((b.s % rt.totalLen) + rt.totalLen) % rt.totalLen;
         } else if (b.s >= rt.totalLen) {
@@ -1354,13 +1376,13 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         const rz = ux;
 
         const targetLat = rt.closed ? b.laneRight : b.dir * b.laneRight;
-        const latLerp = 1 - Math.exp(-safeDt * 5.8);
+        const latLerp = 1 - Math.exp(-bikeDt * 5.8);
         b.latOffset = THREE.MathUtils.lerp(b.latOffset, targetLat, latLerp);
 
         let swerveLat = 0;
         let swerveRoll = 0;
         if (b.swerveTimer > 0) {
-          b.swerveTimer = Math.max(0, b.swerveTimer - safeDt);
+          b.swerveTimer = Math.max(0, b.swerveTimer - bikeDt);
           const swFrac = b.swerveTimer / 1.8;
           swerveLat = b.swerveDir * Math.sin((1 - swFrac) * Math.PI) * 1.45;
           swerveRoll = Math.sin(clock * 22 + i * 1.7) * 0.34 * swFrac;
@@ -1368,7 +1390,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
 
         const targetX = bikeSample.x + bikeSample.nx * b.latOffset + rx * swerveLat;
         const targetZ = bikeSample.z + bikeSample.nz * b.latOffset + rz * swerveLat;
-        const rejoinLerp = Math.min(1, safeDt * 6.5);
+        const rejoinLerp = Math.min(1, bikeDt * 6.5);
         b.x = THREE.MathUtils.lerp(b.x, targetX, rejoinLerp);
         b.z = THREE.MathUtils.lerp(b.z, targetZ, rejoinLerp);
 
@@ -1378,12 +1400,12 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
           dYaw = Math.PI - 0.08;
         }
         b.turnSlow = Math.abs(dYaw) > 0.65 ? 1 : 0;
-        b.yaw += dYaw * Math.min(1, safeDt * 8.5);
-        b.wheelPhase += b.speed * speedScale * safeDt * 3.1;
+        b.yaw += dYaw * Math.min(1, bikeDt * 8.5);
+        b.wheelPhase += b.speed * speedScale * bikeDt * 3.1;
 
         const cornerBank = THREE.MathUtils.clamp(-dYaw * 0.24, -0.3, 0.3);
         const targetRoll = cornerBank + Math.sin(b.pedalPhase) * 0.05 + swerveRoll;
-        b.roll = THREE.MathUtils.lerp(b.roll, targetRoll, Math.min(1, safeDt * 10));
+        b.roll = THREE.MathUtils.lerp(b.roll, targetRoll, Math.min(1, bikeDt * 10));
       }
 
       let dSq = Infinity;
@@ -1391,6 +1413,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         const dx = b.x - px;
         const dz = b.z - pz;
         dSq = dx * dx + dz * dz;
+        b.lastDistSq = dSq;
         if (dSq < bikerMinDistSq) bikerMinDistSq = dSq;
       }
       if (!hasPlayer || frameTick <= 2 || dSq <= 160 * 160 || ((i + frameTick) % 4) === 0) {
@@ -1398,12 +1421,14 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
     }
 
-    const bikerShadow = hasPlayer ? bikerMinDistSq < SHADOW_DIST_SQ : true;
+    const bikerShadow = hasPlayer ? bikerMinDistSq < shadowDistSq : (shadowDistSq > 0);
     bikerFrameInst.castShadow = bikerShadow;
     bikerTorsoInst.castShadow = bikerShadow;
     bikerPackInst.castShadow = bikerShadow;
 
-    if (shouldUpdateMatrices(bikerMinDistSq, hasPlayer)) {
+    const uploadBikers = shouldUpdateMatrices(bikerMinDistSq, hasPlayer) &&
+      (!hasPlayer || frameTick <= 2 || bikerMinDistSq <= 110 * 110 || (frameTick & 1) === 0);
+    if (uploadBikers) {
       for (let i = 0; i < BIKER_COUNT; i++) {
         const b = bikers[i];
         // Base biker transform
@@ -1524,7 +1549,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
     }
 
-    const cowShadow = hasPlayer ? cowMinDistSq < SHADOW_DIST_SQ : true;
+    const cowShadow = hasPlayer ? cowMinDistSq < shadowDistSq : (shadowDistSq > 0);
     cowBodyInst.castShadow = cowShadow;
     cowHeadInst.castShadow = cowShadow;
 
@@ -1704,7 +1729,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
     }
 
-    turkeyBodyInst.castShadow = hasPlayer ? turkeyMinDistSq < SHADOW_DIST_SQ : true;
+    turkeyBodyInst.castShadow = hasPlayer ? turkeyMinDistSq < shadowDistSq : (shadowDistSq > 0);
 
     if (shouldUpdateMatrices(turkeyMinDistSq, hasPlayer)) {
       for (let i = 0; i < TURKEY_COUNT; i++) {
@@ -1897,7 +1922,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       }
     }
 
-    const studentShadow = hasPlayer ? studentMinDistSq < SHADOW_DIST_SQ : true;
+    const studentShadow = hasPlayer ? studentMinDistSq < shadowDistSq : (shadowDistSq > 0);
     studentTorsoInst.castShadow = studentShadow;
     studentPackInst.castShadow = studentShadow;
 
@@ -2037,6 +2062,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
 
   return {
     update,
+    setQualityTier,
     getNearestCow,
     tipCow,
     checkCollisions,
