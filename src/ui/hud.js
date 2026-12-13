@@ -610,6 +610,7 @@ export function createHud({
   /** @type {number | null} */
   let mooBtnTimer = null;
   let lastRenderedMph = -1;
+  let lastIsBoost = false;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
   let lastDriftTier = -1;
@@ -837,7 +838,11 @@ export function createHud({
 
     const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
     const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
-    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0 || methaneSecs > 0);
+    const isBoost = speed >= 30 || nitroSecs > 0 || methaneSecs > 0;
+    if (isBoost !== lastIsBoost) {
+      lastIsBoost = isBoost;
+      speedoEl.classList.toggle('is-boost', isBoost);
+    }
 
     // Radial arcade speed lines: 0 below 30 m/s, scales smoothly up to 0.55 at 48+ m/s
     const op = speed <= 30 ? 0 : Math.min(0.55, ((speed - 30) / 18) * 0.55);
