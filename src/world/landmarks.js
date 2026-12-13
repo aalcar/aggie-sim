@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { shop, plaza } from './downtown.js';
 import { STORE_PLACEMENTS } from './storefronts.js';
 import { buildSacramento } from './sacramento.js';
-import { SAC, STOPS, stationServices, trainRotation } from './rail.js';
+import { DAVIS, DEPOT_POSE, depotBox, SAC, STOPS, stationServices, trackPoint, trainRotation } from './rail.js';
 import { station, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
@@ -767,21 +767,24 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   /** @type {any} */ // THREE.Group
   let trainGroup = null;
   const rotation=trainRotation();
-  let paintTrain;
-  let trainTrackCenterX = 0;
-  let trainTrackZ = 0;
+  let trains;
+  const railGround=(x,z)=>safeGroundY(terrain,x,z);
   {
-    const dep = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
-    const stZ = dep.z - 16;
-    const stY = safeGroundY(terrain, dep.x, stZ);
+    const dep=DAVIS;
+    const {x:stX,z:stZ,yaw}=DEPOT_POSE;
     const depGroup = new THREE.Group();
     depGroup.name='Davis Station';
-    depGroup.position.set(dep.x, stY, stZ);
+    depGroup.position.set(stX,railGround(stX,stZ),stZ);
+    depGroup.rotation.y=yaw;
     root.add(depGroup);
 
+    function stationCollider(x,z,w,d,h=5,label='DEPOT_PIER'){
+      const {cx,cz,width,depth,footprint}=depotBox(x,z,w,d);
+      addCollider(cx,cz,width,depth,label,h);
+      colliders.at(-1).footprint=footprint;
+    }
     station(depGroup,{
-      box:addBox, mats, geometry:trackGeo, material:trackMat,
-      collide:(x,z,w,d,h=5)=>addCollider(dep.x+x,stZ+z,w,d,'DEPOT_PIER',h),
+      box:addBox, mats, geometry:trackGeo, material:trackMat, collide:stationCollider,
     });
     // Depot Clock
     const clockSign = createSignCanvas(160, 160, (ctx, w, h) => {
@@ -814,14 +817,13 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     },disposables);
     for(const side of [-1,1]) {
       const plate=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.7,.81)),depSign.material);
-      plate.position.set(0,7.72,side*6.04);
+      plate.position.set(-7.5,8.43,side*7.61);
       plate.rotation.y=side===1 ? 0 : Math.PI;
       depGroup.add(plate);
     }
 
     batchArchitecture(depGroup, disposables);
-    registerCulled(depGroup, dep.x, stZ, 380);
-    addCollider(dep.x, stZ, 25, 9, 'AMTRAK_DEPOT_STATION', 9.2);
+    registerCulled(depGroup, stX, stZ, 380);
 
     // Chop Shop lean-to awning right beside DEPOT_CHOP (dep.x, dep.z + 10)
     const chopX = dep.x;
@@ -869,38 +871,43 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       addCollider(chopX + 6.2 + px, chopZ + pz, 0.32, 0.32, 'DEPOT_CHOP_POST', 3.5);
     }
 
-    // Railroad Tracks + Animated Capitol Corridor Commuter Train (along z = dep.z - 26)
-    trainTrackCenterX = dep.x;
-    trainTrackZ = dep.z - 26;
-    const trY = safeGroundY(terrain, trainTrackCenterX, trainTrackZ);
-    const trackGroup = new THREE.Group();
-    trackGroup.position.set(trainTrackCenterX, trY, trainTrackZ);
+    // chunks.js renders the OSM rail ribbons. Sleepers and platform follow
+    // that same path instead of adding a second straight track through town.
+    const stop=STOPS[0];
+    const trackGroup=new THREE.Group();
+    trackGroup.position.set(stop.x,0,stop.track);
     root.add(trackGroup);
-
-    // Parallel steel rails (280m long)
-    addBox(trackGroup, 280, 0.12, 0.16, 0, 0.08, -0.85, mats.steel, false, true);
-    addBox(trackGroup, 280, 0.12, 0.16, 0, 0.08, 0.85, mats.steel, false, true);
-    // Instanced wooden railroad ties (1 draw call)
-    const tieGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.09, 2.5));
-    const tieCount = 140;
-    const ties = new THREE.InstancedMesh(tieGeo, mats.wood, tieCount);
-    const td = new THREE.Object3D();
-    for (let i = 0; i < tieCount; i++) {
-      td.position.set(-139 + i * 2.0, 0.045, 0);
+    const ties=new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(.23,.04,2.55)),mats.wood,401);
+    const td=new THREE.Object3D();
+    for(let i=0;i<ties.count;i++){
+      const offset=(i-200)*.85;
+      const p=trackPoint(stop,offset),next=trackPoint(stop,offset+.85);
+      td.position.set(p.x-stop.x,railGround(p.x,p.z)+.079,p.z-stop.track);
+      td.rotation.y=Math.atan2(p.z-next.z,next.x-p.x);
       td.updateMatrix();
-      ties.setMatrixAt(i, td.matrix);
+      ties.setMatrixAt(i,td.matrix);
     }
-    ties.instanceMatrix.needsUpdate = true;
     trackGroup.add(ties);
-    batchArchitecture(trackGroup, disposables);
-    registerCulled(trackGroup, trainTrackCenterX, trainTrackZ, 420);
+    (disposables.instances??=[]).push(ties);
+    for(let offset=-50;offset<50;offset+=2){
+      const p=trackPoint(stop,offset),q=trackPoint(stop,offset+2);
+      const trackYaw=Math.atan2(p.z-q.z,q.x-p.x);
+      const deck=(depth,dist,y,mat)=>{
+        const x=(p.x+q.x)/2-dist*Math.sin(trackYaw),z=(p.z+q.z)/2-dist*Math.cos(trackYaw);
+        addBox(trackGroup,2.05,.1,depth,x-stop.x,railGround(x,z)+y,z-stop.track,mat,false,true).rotation.y=trackYaw;
+      };
+      deck(4,4.1,.055,mats.concrete);
+      deck(.35,2.47,.065,mats.stuccoTrim);
+    }
+    batchArchitecture(trackGroup,disposables);
+    registerCulled(trackGroup,stop.x,stop.track,420);
 
     trainGroup=new THREE.Group();
     trainGroup.name='Amtrak';
-    trainGroup.position.set(trainTrackCenterX,trY,trainTrackZ);
     root.add(trainGroup);
-    paintTrain=buildTrains(trainGroup,{box:addBox,cyl:addCyl,geo:trackGeo,mat:trackMat,sign:createSignCanvas,disposables});
-    paintTrain(rotation.index);
+    trains=buildTrains(trainGroup,{box:addBox,cyl:addCyl,geo:trackGeo,mat:trackMat,sign:createSignCanvas,disposables});
+    trains.paint(rotation.index);
+    trains.place(stop,0,1,railGround);
   }
 
   // =========================================================================
@@ -938,12 +945,11 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }),bus.on('rail:motion',frame=>{
     if(riding && !frame.active && frame.arrived){
       rotation.next();
-      paintTrain(rotation.index);
+      trains.paint(rotation.index);
     }
     riding=frame.active;
     if(riding) {
-      trainGroup.position.set(frame.x,0,frame.z);
-      trainGroup.rotation.y=frame.direction===1 ? 0 : Math.PI;
+      trains.place(STOPS[Math.abs(frame.x-SAC.x)<150?1:0],frame.offset,frame.direction,railGround);
       trainGroup.visible=true;
     }
   }));
@@ -1572,11 +1578,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       const stop = STOPS[inSac ? 1 : 0];
       const before=rotation.index;
       const offset=rotation.pass(safeDt,inSac || nearDepot);
-      if(rotation.index!==before) paintTrain(rotation.index);
+      if(rotation.index!==before) trains.paint(rotation.index);
       const nearRailStop = !hasPlayer || inSac || ((px - STOPS[0].x) * (px - STOPS[0].x) + (pz - STOPS[0].z) * (pz - STOPS[0].z) <= 420 * 420);
-      trainGroup.position.set(stop.x + offset, 0, stop.track);
-      trainGroup.rotation.y = inSac ? Math.PI : 0;
       trainGroup.visible = nearRailStop && Math.abs(offset) < 148;
+      if(trainGroup.visible) trains.place(stop,offset,inSac?-1:1,railGround);
     }
 
     // 6. Pulse spot marker rings
@@ -1633,7 +1638,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     interactiveZones,
     previewTrain(index) {
       rotation.select(index);
-      paintTrain(rotation.index);
+      trains.paint(rotation.index);
+      trains.place(STOPS[0],0,1,railGround);
     },
     update,
     dispose,

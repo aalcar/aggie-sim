@@ -112,8 +112,18 @@ function relief(x,z) {
   return y;
 }
 
+// The slot between the SSH wings runs parallel to the long diagonal facade.
+// Blend the north entrance and the southeast passage into the lower plaza.
+// The same profile drives wheel contact, walking and the continuous mesh.
+function courtDepth(x,z) {
+  const u=.844*(x-127)+.536*(z+135);
+  const v=.844*(z+135)-.536*(x-127);
+  return Math.max(0, Math.min(1,(u+25)/15,(47-u)/19,(v+16)/11,(22-v)/10));
+}
+
 /** Terrain bed height (used for visual ground mesh so water flows visibly under bridges) */
 function getBedHeight(x, z, shore=shoreDistance(x,z)) {
+  if (x>92 && x<176 && z>-164 && z< -91) return -3.3* courtDepth(x,z);
   let y = shore < 4 ? 2 * WATER_SURFACE_Y * (1-smoothstep(-4,4,shore)) : relief(x,z);
 
   // Arboretum Culvert Fence dry concrete basin around (87, 455)
@@ -314,6 +324,9 @@ function buildGroundMesh() {
       cTmp.lerp(rc < 13 ? cCulvert : cCulvertDark, cw * 0.92);
     }
 
+    if (wx>92 && wx<176 && wz>-164 && wz< -91) {
+      cTmp.lerp(cCulvert, Math.min(1,courtDepth(wx,wz)*5));
+    }
     colors.push(cTmp.r,cTmp.g,cTmp.b);
     return index;
   }
@@ -334,7 +347,8 @@ function buildGroundMesh() {
           const centralPark = u >= 368 && u < 512 && v >= -528 && v < -240;
           const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
           const bank=wet && shoreDistance(u+8,v+8)<16;
-          const step = basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
+          const court=u>=80 && u<176 && v>=-176 && v< -80;
+          const step = court ? 1 : basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
           for (let a=u;a<u+16;a+=step) {
             for (let b=v;b<v+16;b+=step) patch(a,b,a+step,b+step);
           }

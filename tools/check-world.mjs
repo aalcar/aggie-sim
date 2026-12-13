@@ -1,3 +1,4 @@
+import { depotBox } from '../src/world/rail.js';
 import {siloBlocks,siloTower,truckOffsets} from '../src/world/silo-layout.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -184,7 +185,7 @@ const allTrees = Object.values(merged.chunks).flatMap((chunk) =>
 const lmMu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
 const lmCows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
 const lmFence = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
-const lmDepot = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
+const lmDepot = depotBox(1.5,0,22,9);
 const mkBox = (name, cx, cz, w, d) => ({
   name,
   minX: cx - w / 2,
@@ -201,7 +202,7 @@ const landmarkColliders = [
   mkBox('TERCERO_PASTURE', lmCows.x, lmCows.z + 1, 44, 30),
   mkBox('ARBORETUM_CULVERT_W', lmFence.x - 7.5, lmFence.z, 2.2, 9.5),
   mkBox('ARBORETUM_CULVERT_E', lmFence.x + 7.5, lmFence.z, 2.2, 9.5),
-  mkBox('AMTRAK_DEPOT_STATION', lmDepot.x, lmDepot.z - 16, 25, 9),
+  mkBox('AMTRAK_DEPOT_STATION', lmDepot.cx, lmDepot.cz, lmDepot.width, lmDepot.depth),
   mkBox('TAPS_CITATION_VAULT', -768.2, 121.0, 2.2, 4.4),
   ...Object.values(PARODY_TARGETS).map((target) => {
     const fp = storeFootprint(target.id);

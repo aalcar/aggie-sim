@@ -7,12 +7,16 @@ function mount(parent,geo,x,y,z,mat) {
   parent.add(mesh);
 }
 
-// Front faces +Z. The depot core stays inside its original collision box.
+// Front faces +Z in depot coordinates. The higher gable is over the north wing.
 export function station(group,{box,mats:m,geometry,material,collide}) {
   const plaster=material(new THREE.MeshStandardMaterial({color:0xe1ae8c}));
   const tile=material(new THREE.MeshStandardMaterial({color:0x895641}));
   const wood=m.wood;
-  box(group,25,7.2,9,0,3.6,0,plaster);
+  // Recess the north entrance below the second storey to leave the contract
+  // landmark point accessible in the open arcade.
+  box(group,22,4.2,9,1.5,2.1,0,plaster);
+  collide(1.5,0,22,9,9.2,'AMTRAK_DEPOT_STATION');
+  box(group,25,3,9,0,5.7,0,plaster);
   box(group,43,.13,23,0,-.03,2.9,m.stuccoTrim);
   const shrub=geometry(new THREE.IcosahedronGeometry(.58,0));
   const frond=geometry(new THREE.ConeGeometry(.5,3.8,5));
@@ -81,7 +85,7 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
     }
     box(side,width,.22,3,0,4.27,-1.45,plaster);
   }
-  for(const a of [0,Math.PI]) arcade(7,30,7.4,a);
+  for(const a of [0,Math.PI]) arcade(8,30,7.4,a);
   for(const a of [Math.PI/2,-Math.PI/2]) arcade(4,14.8,14.74,a);
   const crown=new THREE.Shape();
   crown.moveTo(-4,0); crown.lineTo(-4,2);
@@ -100,14 +104,18 @@ export function station(group,{box,mats:m,geometry,material,collide}) {
     box(side,26,.3,.25,0,6.98,5.4,wood);
     for(let i=-6;i<=6;i++) {
       box(side,.19,1.38,.23,i*2,6.43,4.96,wood).rotation.x=.64;
-      box(side,1.26,1.85,.16,i*2,2.07,4.52,i===0?wood:m.darkMetal);
+      if(i*s>=-4) box(side,1.26,1.85,.16,i*2,2.07,4.52,i===0?wood:m.darkMetal);
     }
-    // Central parapet stands proud of the eaves and the gallery.
-    box(side,8,2.2,1.48,0,6.05,5.11,plaster);
-    mount(side,gable,0,6,5.45,plaster);
-    mount(side,gable,0,5.92,5.51,m.stuccoTrim);
-    mount(side,gable,0,5.8,5.58,plaster);
-    box(side,8,2,.95,0,5,4.9,plaster);
+    // The street-facing Mission parapet sits over the second and third arches.
+    const wing=-7.5*s;
+    box(side,8,2.7,2.96,wing,6.2,5.89,plaster);
+    mount(side,gable,wing,6.65,7.02,plaster);
+    mount(side,gable,wing,6.57,7.08,m.stuccoTrim);
+    mount(side,gable,wing,6.45,7.15,plaster);
+    for(const dx of [-2.1,2.1]) {
+      box(side,1.22,.87,.12,wing+dx,6.04,7.39,m.darkMetal);
+      box(side,1.58,.15,.37,wing+dx,5.54,7.44,m.stuccoTrim);
+    }
     const end=new THREE.Group();
     end.rotation.y=s*Math.PI/2;
     group.add(end);

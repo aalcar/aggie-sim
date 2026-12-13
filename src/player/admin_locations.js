@@ -2,7 +2,7 @@
  * Named UC Davis / Downtown Davis admin teleport destinations and `/cmd` dispatcher
  * for the player controller.
  */
-import { SAC } from '../world/rail.js';
+import { SAC, STOPS } from '../world/rail.js';
 import { storeWorldPoint } from '../world/storefronts.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 
@@ -15,7 +15,7 @@ export const ADMIN_LOCATIONS = (() => {
   const silo = atLandmark(CAMPUS_LANDMARKS.SILO_CASINO);
   const cows = atLandmark(CAMPUS_LANDMARKS.TERCERO_COWS);
   const fence = atLandmark(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
-  const dep = atLandmark(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
+  const dep = STOPS[0];
   const crazy = storeWorldPoint('CRAZY_DEEDS', -4.5, 0);
   const wood = storeWorldPoint('WOODCHUCKS_PIZZA', -4.5, 0);
   const pub = storeWorldPoint('WUNDERPUB', -4.5, 0);

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {batchArchitecture} from './architecture.js';
-import {liveries} from './rail.js';
+import {liveries,trackPoint} from './rail.js';
 
 // Side graphics are painted in local coordinates so lettering reads correctly
 // on either side of the train. The wheelsets, glazing and trim are separate.
@@ -10,25 +10,32 @@ export function buildTrains(root,{box,cyl,geo,mat,sign,disposables}) {
   const gold=metal(0xf6ab26),white=metal(0xf8f5e9),red=metal(0xba2139),black=metal(0x19212a);
   const glass=mat(new T.MeshStandardMaterial({color:0x142c3c,emissive:0x101e27,roughness:.15}));
   const lamp=mat(new T.MeshStandardMaterial({color:0xfff6d6,emissive:0xffe4a0,emissiveIntensity:1.6}));
+  const plate=(text,w,h,ink,italic=false)=>{
+    const {material}=sign(1024,128,(ctx,u,v)=>{
+      ctx.fillStyle=ink;
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.font=(italic?'italic ':'')+'bold 94px sans-serif';
+      ctx.fillText(text,u/2,v*.53,u-16);
+    },disposables,{transparent:true,emissive:false});
+    material.alphaTest=.18;
+    material.transparent=false;
+    return [geo(new T.PlaneGeometry(w,h)),material];
+  };
   const trains=liveries.map((title,index)=>{
-    const g=new T.Group();
-    g.name=title;
-    root.add(g);
+    const consist=new T.Group();
+    consist.name=title;
+    root.add(consist);
+    function car(center) {
+      const part=new T.Group();
+      part.userData.center=center;
+      consist.add(part);
+      return part;
+    }
+    let g=car(24.73);
     const zephyr=index===1,surf=index===2,cap=index===0;
     const body=(x,y,z,w,h,d,c)=>box(g,w,h,d,x,y,z,c);
     const band=(x,y,w,h,c,depth=3.14)=>body(x,y,0,w,h,depth,c);
-    const plate=(text,w,h,ink,italic=false)=>{
-      const {material}=sign(1024,128,(ctx,u,v)=>{
-        ctx.fillStyle=ink;
-        ctx.textAlign='center';
-        ctx.textBaseline='middle';
-        ctx.font=(italic?'italic ':'')+'bold 94px sans-serif';
-        ctx.fillText(text,u/2,v*.53,u-16);
-      },disposables,{transparent:true,emissive:false});
-      material.alphaTest=.18;
-      material.transparent=false;
-      return [geo(new T.PlaneGeometry(w,h)),material];
-    };
     function mark(pair,x,y,z) {
       for(const s of [-1,1]){
         const decal=new T.Mesh(pair[0],pair[1]);
@@ -50,7 +57,7 @@ export function buildTrains(root,{box,cyl,geo,mat,sign,disposables}) {
         for(const i of [-1,1]){
           const at=axle+i*.84;
           for(const s of [-1,1]){
-            cyl(g,.41,.41,.29,at,.55,s*.86,black,12).rotation.x=Math.PI/2;
+            cyl(g,.41,.41,.29,at,.55,s*.72,black,12).rotation.x=Math.PI/2;
             cyl(g,.21,.21,.16,at,.55,s*1.23,rib,12).rotation.x=Math.PI/2;
           }
         }
@@ -86,6 +93,7 @@ export function buildTrains(root,{box,cyl,geo,mat,sign,disposables}) {
 
     for(let i=0;i<3;i++){
       const x=8-i*16.5;
+      g=car(x);
       const lounge=zephyr && i===1;
       trucks(x);
       band(x,2.73,15.42,3.94,silver,3.1);
@@ -132,8 +140,27 @@ export function buildTrains(root,{box,cyl,geo,mat,sign,disposables}) {
       if(lower) mark(lower,x,2.39,1.61);
       if(zephyr) for(let j=0;j<10;j++) band(x-6.83+j*.174,1.77,.085,.83,rib,3.17);
     }
-    batchArchitecture(g,disposables);
-    return g;
+    for(const part of consist.children) batchArchitecture(part,disposables);
+    return consist;
   });
-  return index=>trains.forEach((g,i)=>{g.visible=i===index;});
+  let active=trains[0];
+  function paint(index) {
+    active=trains[index];
+    for(const consist of trains) consist.visible=consist===active;
+  }
+  function place(stop,offset,direction,groundY) {
+    const origin=trackPoint(stop,offset);
+    root.position.set(origin.x,groundY(origin.x,origin.z),origin.z);
+    for(const part of active.children) {
+      const center=part.userData.center;
+      const front=trackPoint(stop,offset+direction*(center+5.4));
+      const back=trackPoint(stop,offset+direction*(center-5.4));
+      const yaw=Math.atan2(back.z-front.z,front.x-back.x);
+      const x=(front.x+back.x)/2, z=(front.z+back.z)/2;
+      part.rotation.y=yaw;
+      part.position.set(x-origin.x-center*Math.cos(yaw),groundY(x,z)-root.position.y,
+        z-origin.z+center*Math.sin(yaw));
+    }
+  }
+  return {paint,place};
 }
