@@ -1317,6 +1317,264 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
+  // 8B. CAMPUS HEIST LANDMARK PROPS (Offset cleanly beside all 4 Campus Heist spots!)
+  // =========================================================================
+  {
+    const mu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
+    const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
+
+    const tapsYellowMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xffe600,
+      emissive: new THREE.Color(0x554400),
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.15,
+    }));
+    const truckTealMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x0d9488,
+      roughness: 0.42,
+      metalness: 0.18,
+    }));
+    const glassJarMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xb8f3ff,
+      emissive: new THREE.Color(0x32d7ff),
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.12,
+      metalness: 0.1,
+    }));
+    const billGreenMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x30d158,
+      emissive: new THREE.Color(0x1b7a34),
+      emissiveIntensity: 0.45,
+      roughness: 0.5,
+    }));
+    nightNeonMaterials.push(glassJarMat);
+
+    // 1. MU Bookstore Textbook Cart beside (mu.x - 18, mu.z - 8)
+    const cartX = mu.x - 20.6;
+    const cartZ = mu.z - 10.4;
+    const cartY = safeGroundY(terrain, cartX, cartZ);
+    const cartGroup = new THREE.Group();
+    cartGroup.position.set(cartX, cartY, cartZ);
+    cartGroup.rotation.y = 0.45;
+    root.add(cartGroup);
+
+    // 4 caster wheels + rolling steel cart frame + 2 Aggie Navy shelves
+    for (const wx of [-0.78, 0.78]) {
+      for (const wz of [-0.42, 0.42]) {
+        addCyl(cartGroup, 0.11, 0.11, 0.08, wx, 0.11, wz, mats.darkMetal, 8);
+      }
+      addCyl(cartGroup, 0.035, 0.035, 1.38, wx, 0.88, -0.45, mats.steel, 6);
+      addCyl(cartGroup, 0.035, 0.035, 1.38, wx, 0.88, 0.45, mats.steel, 6);
+    }
+    addBox(cartGroup, 1.85, 0.08, 1.02, 0, 0.34, 0, mats.navy);
+    addBox(cartGroup, 1.85, 0.08, 1.02, 0, 0.92, 0, mats.navy);
+    addBox(cartGroup, 1.88, 0.1, 1.04, 0, 1.48, 0, mats.stuccoTrim);
+    // Push handle bars on both ends
+    addBox(cartGroup, 0.06, 0.06, 0.96, -0.96, 1.56, 0, mats.steel);
+    addBox(cartGroup, 0.06, 0.06, 0.96, 0.96, 1.56, 0, mats.steel);
+
+    // Colorful stacks of oversized Aggie Gold / Navy / Crimson / Teal textbooks
+    const bookMats = [mats.gold, mats.navy, mats.hotRed, truckTealMat, mats.white];
+    for (let i = 0; i < 6; i++) {
+      const bx = -0.68 + i * 0.27;
+      addBox(cartGroup, 0.22, 0.36 + (i % 3) * 0.06, 0.48, bx, 0.58, 0, bookMats[i % bookMats.length]);
+      addBox(cartGroup, 0.22, 0.34 + ((i + 1) % 3) * 0.06, 0.48, bx, 1.15, 0, bookMats[(i + 2) % bookMats.length]);
+    }
+    // Stacked horizontal calculus tomes on top shelf
+    addBox(cartGroup, 0.56, 0.12, 0.42, -0.42, 1.6, 0.05, mats.gold);
+    addBox(cartGroup, 0.52, 0.12, 0.38, -0.4, 1.72, 0.02, mats.navy);
+    addBox(cartGroup, 0.54, 0.12, 0.4, 0.38, 1.6, -0.04, mats.hotRed);
+    addBox(cartGroup, 0.48, 0.12, 0.36, 0.4, 1.72, -0.02, mats.gold);
+
+    const calcSign = createSignCanvas(384, 112, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 38px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$400 CALC BOOK', w / 2, h * 0.42);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '600 20px Inter, sans-serif';
+      ctx.fillText('MU BOOKSTORE • USED $399', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(calcSign.material);
+    addCyl(cartGroup, 0.03, 0.03, 0.72, 0, 1.85, -0.32, mats.steel, 6);
+    const calcSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 0.56)), calcSign.material);
+    calcSignMesh.position.set(0, 2.38, -0.3);
+    cartGroup.add(calcSignMesh);
+
+    addCollider(cartX, cartZ, 2.0, 1.3, 'MU_BOOKSTORE_CART');
+
+    // 2. CoHo Espresso Tip Jar stand beside (mu.x + 14, mu.z + 9)
+    const tipX = mu.x + 16.5;
+    const tipZ = mu.z + 9.0;
+    const tipY = safeGroundY(terrain, tipX, tipZ);
+    const tipGroup = new THREE.Group();
+    tipGroup.position.set(tipX, tipY, tipZ);
+    tipGroup.rotation.y = -Math.PI / 2; // Face west toward (mu.x + 14, mu.z + 9)
+    root.add(tipGroup);
+
+    // Outdoor espresso bar counter + slatted wood base
+    addBox(tipGroup, 2.2, 1.05, 1.1, 0, 0.525, 0, mats.espresso);
+    addBox(tipGroup, 2.38, 0.12, 1.25, 0, 1.09, 0.04, mats.woodLight);
+    // Patio umbrella overhead
+    addCyl(tipGroup, 0.055, 0.065, 2.75, 0.78, 1.4, -0.25, mats.steel, 8);
+    const umbrella = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.55, 0.52, 8)), mats.navy);
+    umbrella.position.set(0.78, 2.86, -0.25);
+    umbrella.castShadow = true;
+    tipGroup.add(umbrella);
+    const umbrellaTrim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.56, 1.56, 0.09, 8, 1, true)), mats.gold);
+    umbrellaTrim.position.set(0.78, 2.58, -0.25);
+    tipGroup.add(umbrellaTrim);
+    // Coffee cups & espresso tamper props
+    addCyl(tipGroup, 0.08, 0.06, 0.2, -0.72, 1.25, 0.1, mats.white, 8);
+    addCyl(tipGroup, 0.08, 0.06, 0.2, -0.5, 1.25, -0.05, mats.gold, 8);
+    // Oversized glowing glass tip jar stuffed with cash bills!
+    addCyl(tipGroup, 0.26, 0.26, 0.48, 0.05, 1.39, 0.22, glassJarMat, 12);
+    addCyl(tipGroup, 0.22, 0.22, 0.08, 0.05, 1.64, 0.22, mats.goldMetal, 12);
+    addBox(tipGroup, 0.26, 0.24, 0.18, 0.05, 1.34, 0.22, billGreenMat, false, false);
+    addBox(tipGroup, 0.16, 0.28, 0.16, 0.09, 1.38, 0.22, mats.neonGold, false, false);
+
+    const tipSign = createSignCanvas(320, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#2B180E';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('COHO TIP JAR', w / 2, h * 0.42);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = '600 18px Inter, sans-serif';
+      ctx.fillText('ESPRESSO KARMA $$$', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(tipSign.material);
+    const tipSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.5, 0.45)), tipSign.material);
+    tipSignMesh.position.set(0, 0.62, 0.57);
+    tipGroup.add(tipSignMesh);
+
+    addCollider(tipX, tipZ, 1.4, 2.2, 'COHO_TIP_STAND');
+
+    // 3. TAPS Citation Lockbox behind (135, 235) — collider strictly behind z - 3.5!
+    const tapsX = 135;
+    const tapsZ = 235 - 4.8; // 230.2 -> south collider face at 231.3 < 231.5 (235 - 3.5)
+    const tapsY = safeGroundY(terrain, tapsX, tapsZ);
+    const tapsGroup = new THREE.Group();
+    tapsGroup.position.set(tapsX, tapsY, tapsZ);
+    root.add(tapsGroup);
+
+    // Concrete curb plinth + Navy/Neon-Yellow enforcement kiosk booth
+    addBox(tapsGroup, 4.8, 0.26, 2.5, 0, 0.13, 0, mats.concreteDark);
+    addBox(tapsGroup, 4.2, 3.1, 2.0, 0, 1.81, 0, mats.navy);
+    addBox(tapsGroup, 4.32, 0.48, 2.12, 0, 0.62, 0, tapsYellowMat);
+    addBox(tapsGroup, 4.5, 0.35, 2.35, 0, 3.45, 0, tapsYellowMat);
+    // Armored citation lockbox drop chute & glowing pay-station terminal facing +Z
+    addBox(tapsGroup, 1.25, 1.45, 0.32, -0.95, 1.72, 1.06, mats.steel);
+    addBox(tapsGroup, 0.85, 0.16, 0.18, -0.95, 2.08, 1.24, mats.darkMetal); // ticket drop slot
+    addBox(tapsGroup, 1.15, 0.92, 0.22, 0.9, 1.95, 1.05, mats.darkMetal);
+    addBox(tapsGroup, 0.92, 0.54, 0.08, 0.9, 2.04, 1.16, mats.neonCyan, false, false); // glowing screen
+    // Glowing amber enforcement beacon dome on roof
+    addCyl(tapsGroup, 0.26, 0.32, 0.34, 0, 3.8, 0, mats.darkMetal, 10);
+    const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.24, 10, 8)), mats.neonGold);
+    beacon.position.set(0, 4.02, 0);
+    tapsGroup.add(beacon);
+
+    const tapsSign = createSignCanvas(512, 112, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFE600';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.fillStyle = '#FFE600';
+      ctx.font = 'bold 40px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('TAPS CITATION VAULT', w / 2, h * 0.42);
+      ctx.fillStyle = '#FF3B30';
+      ctx.font = 'bold 21px Inter, sans-serif';
+      ctx.fillText('PARKING FINES • NO MERCY', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(tapsSign.material);
+    const tapsSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 0.92)), tapsSign.material);
+    tapsSignMesh.position.set(0, 3.05, 1.14);
+    tapsGroup.add(tapsSignMesh);
+
+    addCollider(tapsX, tapsZ, 4.4, 2.2, 'TAPS_CITATION_VAULT');
+
+    // 4. Silo Food Truck behind (silo.x + 28, silo.z + 18)
+    const truckX = silo.x + 28;
+    const truckZ = silo.z + 22.4; // 4.4m south/behind the spot so serving plaza stays wide open!
+    const truckY = safeGroundY(terrain, truckX, truckZ);
+    const truckGroup = new THREE.Group();
+    truckGroup.position.set(truckX, truckY, truckZ);
+    root.add(truckGroup);
+
+    // 4 low-poly tires with steel hubs
+    for (const wx of [-2.1, 2.1]) {
+      for (const wz of [-1.18, 1.18]) {
+        const wheel = addCyl(truckGroup, 0.44, 0.44, 0.26, wx, 0.44, wz, mats.darkMetal, 10);
+        wheel.rotation.x = Math.PI / 2;
+        const rim = addCyl(truckGroup, 0.22, 0.22, 0.29, wx, 0.44, wz, mats.steel, 8);
+        rim.rotation.x = Math.PI / 2;
+      }
+    }
+    // Main kitchen box + gold/crimson body stripe + front cab (+X)
+    addBox(truckGroup, 5.2, 2.65, 2.38, -0.55, 1.78, 0, truckTealMat);
+    addBox(truckGroup, 5.26, 0.42, 2.42, -0.55, 1.05, 0, mats.gold);
+    addBox(truckGroup, 5.26, 0.16, 2.43, -0.55, 0.8, 0, mats.hotRed);
+    // Front cab & windshield (+X)
+    addBox(truckGroup, 1.55, 2.2, 2.24, 2.75, 1.56, 0, mats.white);
+    addBox(truckGroup, 0.16, 0.9, 1.92, 3.52, 2.02, 0, mats.windowWarm, false, false);
+    addBox(truckGroup, 0.18, 0.26, 0.42, 3.54, 0.98, -0.72, mats.neonGold, false, false);
+    addBox(truckGroup, 0.18, 0.26, 0.42, 3.54, 0.98, 0.72, mats.neonGold, false, false);
+    // Roof AC / exhaust hood
+    addBox(truckGroup, 1.3, 0.36, 1.1, -1.2, 3.28, 0, mats.steel);
+    // Glowing north (-Z) serving window + fold-down counter facing (silo.x + 28, silo.z + 18)
+    addBox(truckGroup, 3.1, 1.08, 0.16, -0.6, 2.02, -1.19, mats.windowWarm, false, false);
+    addBox(truckGroup, 3.25, 0.14, 0.55, -0.6, 1.44, -1.42, mats.steel);
+    // Pop-up striped food truck awning over serving window
+    const truckAwning = new THREE.Group();
+    truckAwning.position.set(-0.6, 2.72, -1.55);
+    truckAwning.rotation.x = -0.35;
+    for (let i = 0; i < 6; i++) {
+      addBox(truckAwning, 0.58, 0.08, 1.18, -1.45 + i * 0.58, 0, 0, i % 2 === 0 ? mats.hotRed : mats.gold);
+    }
+    truckGroup.add(truckAwning);
+
+    const truckSign = createSignCanvas(512, 112, (ctx, w, h) => {
+      ctx.fillStyle = '#022851';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 7;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 38px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText("SHAH'S / SILO TRUCK", w / 2, h * 0.42);
+      ctx.fillStyle = '#32D7FF';
+      ctx.font = '600 20px Inter, sans-serif';
+      ctx.fillText('HALAL • TACOS • BOBA • CASH ONLY', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(truckSign.material);
+    const truckSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.6, 1.0)), truckSign.material);
+    truckSignMesh.position.set(-0.55, 3.65, -1.16);
+    truckSignMesh.rotation.y = Math.PI; // Face north (-Z) toward serving spot!
+    truckGroup.add(truckSignMesh);
+
+    addCollider(truckX, truckZ, 6.8, 2.6, 'SILO_FOOD_TRUCK');
+  }
+
+  // =========================================================================
   // 9. PULSING GROUND MARKER RINGS FOR ALL SPOTS & HIDE ZONES
   // =========================================================================
   const SPOT_COLORS = {
@@ -1328,6 +1586,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     BIKE_RACK: 0x30d158,
     FENCE: 0xffbf00,
     CHOP: 0xffbf00,
+    CAMPUS_HEIST: 0xf43f5e,
   };
 
   for (const spot of SPOTS) {

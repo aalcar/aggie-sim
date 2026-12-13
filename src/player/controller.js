@@ -45,6 +45,127 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const isTypingTarget = (el) =>
   !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
+/** @type {Record<string, number>} */
+const BIKE_COLOR_HEX = Object.freeze({
+  rust: 0x9b4b2b,
+  rusty: 0x9b4b2b,
+  default: 0x9b4b2b,
+  navy: P.aggieNavy,
+  aggie_navy: P.aggieNavy,
+  blue: 0x1d4ed8,
+  gold: P.aggieGold,
+  aggie_gold: P.aggieGold,
+  yellow: 0xfacc15,
+  red: 0xd93829,
+  hotred: 0xd93829,
+  crimson: 0xc81e1e,
+  hot_red: 0xd93829,
+  crazy_red: 0xd93829,
+  unitrans: 0xd93829,
+  green: 0x2e8b57,
+  arboretum: 0x2e8b57,
+  emerald: 0x10b981,
+  cyan: 0x00e5ff,
+  electric: 0x00e5ff,
+  neon_cyan: 0x00e5ff,
+  teal: 0x14b8a6,
+  pink: 0xff2e93,
+  hot_pink: 0xff2e93,
+  magenta: 0xd946ef,
+  purple: 0x8b5cf6,
+  violet: 0x7c3aed,
+  orange: 0xff7a1a,
+  sunset: 0xf97316,
+  black: 0x1b1e24,
+  matte_black: 0x1b1e24,
+  stealth: 0x1b1e24,
+  midnight: 0x111827,
+  carbon: 0x23272f,
+  white: 0xf4f1ea,
+  pearl: 0xf4f1ea,
+  silver: 0xcbd5e1,
+  chrome: 0xdbe2ea,
+  lime: 0xd4ff00,
+  neon_lime: 0xd4ff00,
+  taps: 0xd4ff00,
+  cow: 0xf7f5ef,
+  cow_print: 0xf7f5ef,
+  dairy: 0xf7f5ef,
+});
+
+/** @type {Record<string, number>} */
+const HOODIE_COLOR_HEX = Object.freeze({
+  navy: P.aggieNavy,
+  aggie_navy: P.aggieNavy,
+  default: P.aggieNavy,
+  blue: 0x1d4ed8,
+  gold: P.aggieGold,
+  aggie_gold: P.aggieGold,
+  yellow: 0xeab308,
+  red: 0xd93829,
+  hotred: 0xd93829,
+  crimson: 0xb91c1c,
+  crazy_red: 0xd93829,
+  unitrans: 0xd93829,
+  green: 0x2e6b48,
+  arboretum: 0x2e6b48,
+  forest: 0x1f5135,
+  black: 0x1d2028,
+  stealth: 0x1d2028,
+  charcoal: 0x2d323b,
+  midnight: 0x111827,
+  white: 0xf0ede6,
+  cream: 0xe6d7b9,
+  gray: 0x6b7280,
+  grey: 0x6b7280,
+  concrete: 0x6b7280,
+  espresso: 0x4b2e20,
+  purple: 0x7c3aed,
+  violet: 0x6d28d9,
+  pink: 0xe83e8c,
+  hot_pink: 0xff2e93,
+  cyan: 0x0891b2,
+  teal: 0x0d9488,
+  orange: 0xea580c,
+  sunset: 0xf97316,
+  lime: 0xb8e600,
+  taps: 0xd4ff00,
+  cow: 0xf4f1ea,
+  cow_print: 0xf4f1ea,
+});
+
+/**
+ * @param {any} val
+ * @param {Record<string, number>} map
+ * @param {number} fallback
+ * @returns {number}
+ */
+function resolveColorHex(val, map, fallback) {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'object') {
+    return resolveColorHex(val.hex ?? val.color ?? val.id, map, fallback);
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const trimmed = val.trim().toLowerCase();
+    if (!trimmed) return fallback;
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) return Number.parseInt(trimmed.slice(1), 16);
+    if (/^0x[0-9a-f]{6}$/.test(trimmed)) return Number.parseInt(trimmed, 16);
+    const norm = trimmed.replace(/[-\s]+/g, '_');
+    if (Object.hasOwn(map, trimmed)) return map[trimmed];
+    if (Object.hasOwn(map, norm)) return map[norm];
+  }
+  return fallback;
+}
+
+/** @param {any} val */
+function isCowColor(val) {
+  const raw = typeof val === 'object' && val !== null ? (val.id ?? val.name ?? val.color) : val;
+  if (typeof raw !== 'string') return false;
+  const norm = raw.trim().toLowerCase().replace(/[-\s]+/g, '_');
+  return norm === 'cow' || norm === 'cow_print' || norm === 'dairy' || norm === 'tercero_cow';
+}
+
 function normalizeCollider(c) {
   if (!c) return null;
   if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
@@ -93,6 +214,25 @@ function buildPlayerVisuals() {
     emissiveIntensity: 1.6,
     roughness: 0.2,
   }));
+  const matHeadlightLens = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xfff8d6,
+    emissive: 0xfff0b3,
+    emissiveIntensity: 0.15,
+    roughness: 0.15,
+  }));
+  const matTaillight = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xff2222,
+    emissive: 0xff1111,
+    emissiveIntensity: 0.15,
+    roughness: 0.2,
+  }));
+  const matUnderglow = trackMat(new THREE.MeshStandardMaterial({
+    color: 0x00e5ff,
+    emissive: 0x00f0ff,
+    emissiveIntensity: 1.6,
+    roughness: 0.2,
+  }));
+  const matCrate = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c3d6e, roughness: 0.72 }));
   const matRegisterBody = trackMat(new THREE.MeshStandardMaterial({ color: 0xb9b4a8, roughness: 0.5, metalness: 0.35 }));
   const matRegisterScreen = trackMat(new THREE.MeshStandardMaterial({
     color: 0x22ff66,
@@ -167,6 +307,24 @@ function buildPlayerVisuals() {
   rightEye.position.set(0.07, 0.01, -0.155);
   headGroup.add(leftEye, rightEye);
 
+  // Accessory: Golden Picnic Day Crown on rider's head
+  const accCrownGroup = new THREE.Group();
+  accCrownGroup.visible = false;
+  accCrownGroup.position.set(0, 0.22, 0);
+  const crownBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.14, 0.07, 10)), matGold);
+  accCrownGroup.add(crownBase);
+  const spikeGeo = trackGeo(new THREE.ConeGeometry(0.038, 0.11, 4));
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2;
+    const spike = new THREE.Mesh(spikeGeo, matGold);
+    spike.position.set(Math.sin(ang) * 0.12, 0.075, Math.cos(ang) * 0.12);
+    accCrownGroup.add(spike);
+  }
+  const crownGem = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.055, 0.04)), matBattery);
+  crownGem.position.set(0, 0.01, -0.145);
+  accCrownGroup.add(crownGem);
+  headGroup.add(accCrownGroup);
+
   // Arms
   const armGeo = trackGeo(new THREE.BoxGeometry(0.13, 0.44, 0.13));
   const handGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.1, 0.11));
@@ -215,6 +373,7 @@ function buildPlayerVisuals() {
   const hubGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 8));
   const spokeGeo = trackGeo(new THREE.BoxGeometry(0.014, 0.54, 0.014));
 
+  const wheelRims = [];
   function makeWheel(zPos) {
     const wheel = new THREE.Group();
     wheel.position.set(0, 0.36, zPos);
@@ -223,6 +382,7 @@ function buildPlayerVisuals() {
     tire.castShadow = true;
     const rim = new THREE.Mesh(rimGeo, matMetal);
     rim.rotation.y = Math.PI * 0.5;
+    wheelRims.push(rim);
     const hub = new THREE.Mesh(hubGeo, matMetal);
     hub.rotation.z = Math.PI * 0.5;
     wheel.add(tire, rim, hub);
@@ -290,6 +450,208 @@ function buildPlayerVisuals() {
   const basket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.2, 0.22)), matBasket);
   basket.position.set(0, -0.14, -0.16);
   handlebarGroup.add(basket);
+
+  // ---- Real 3D Bike LED Headlight + Volumetric Beam Cone ----
+  const headlightHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.08, 0.12)), matDark);
+  headlightHousing.position.set(0, -0.02, -0.08);
+  const headlightLens = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.085, 0.055, 0.03)), matHeadlightLens);
+  headlightLens.position.set(0, -0.02, -0.145);
+  handlebarGroup.add(headlightHousing, headlightLens);
+
+  const beamGeo = trackGeo(new THREE.ConeGeometry(3.2, 18, 16, 1, true));
+  beamGeo.translate(0, -9, 0);
+  const matBeam = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xfff2c2,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  const headlightBeam = new THREE.Mesh(beamGeo, matBeam);
+  headlightBeam.position.set(0, -0.02, -0.15);
+  headlightBeam.rotation.x = Math.PI * 0.5 - 0.09;
+  headlightBeam.visible = false;
+  headlightBeam.renderOrder = 2;
+  handlebarGroup.add(headlightBeam);
+
+  // Forward-offset real dynamic PointLight illuminating the road ahead
+  const headlightLight = new THREE.PointLight(0xfff3cc, 0, 32, 1.5);
+  headlightLight.position.set(0, 1.25, -7.5);
+  bikeGroup.add(headlightLight);
+
+  // Rear Glowing Red LED Tail-Light on seatpost/rack
+  const taillightHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.06, 0.07)), matDark);
+  taillightHousing.position.set(0, 0.78, 0.62);
+  const taillightLens = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.07, 0.04, 0.03)), matTaillight);
+  taillightLens.position.set(0, 0.78, 0.66);
+  const matTailGlow = trackMat(new THREE.MeshBasicMaterial({
+    color: 0xff2a2a,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  const taillightGlow = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.24, 12)), matTailGlow);
+  taillightGlow.position.set(0, 0.78, 0.69);
+  taillightGlow.visible = false;
+  bikeGroup.add(taillightHousing, taillightLens, taillightGlow);
+
+  // ---- Cow Print Spots Group (shown when bikeColor is 'cow') ----
+  const cowSpotsGroup = new THREE.Group();
+  cowSpotsGroup.visible = false;
+  const spotCoords = [
+    [0, 0.85, -0.1, 0.075, 0.075, 0.14],
+    [0, 0.58, -0.18, 0.075, 0.12, 0.1],
+    [0, 0.62, 0.14, 0.075, 0.11, 0.08],
+    [0, 0.66, -0.53, 0.072, 0.12, 0.08],
+    [0, 0.35, 0.34, 0.07, 0.07, 0.13],
+  ];
+  for (const [sx, sy, sz, sw, sh, sd] of spotCoords) {
+    const sp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(sw, sh, sd)), matDark);
+    sp.position.set(sx, sy, sz);
+    cowSpotsGroup.add(sp);
+  }
+  bikeGroup.add(cowSpotsGroup);
+
+  // ---- Frame Style Flourishes (BMX, Fixie, Cruiser) ----
+  // 1. BMX: compact high-rise stunt crossbar + 4 axle stunt pegs
+  const bmxBarGroup = new THREE.Group();
+  bmxBarGroup.visible = false;
+  const bmxCrossbar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8)), matMetal);
+  bmxCrossbar.rotation.z = Math.PI * 0.5;
+  bmxCrossbar.position.set(0, 0.09, 0);
+  const bmxRiserL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8)), matMetal);
+  bmxRiserL.position.set(-0.18, 0.05, 0);
+  const bmxRiserR = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8)), matMetal);
+  bmxRiserR.position.set(0.18, 0.05, 0);
+  bmxBarGroup.add(bmxCrossbar, bmxRiserL, bmxRiserR);
+  handlebarGroup.add(bmxBarGroup);
+
+  const bmxGroup = new THREE.Group();
+  bmxGroup.visible = false;
+  const pegGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 8));
+  const pegPositions = [
+    [-0.14, 0.36, -0.62],
+    [0.14, 0.36, -0.62],
+    [-0.14, 0.36, 0.58],
+    [0.14, 0.36, 0.58],
+  ];
+  for (const [px, py, pz] of pegPositions) {
+    const peg = new THREE.Mesh(pegGeo, matMetal);
+    peg.rotation.z = Math.PI * 0.5;
+    peg.position.set(px, py, pz);
+    bmxGroup.add(peg);
+  }
+  bikeGroup.add(bmxGroup);
+
+  // 2. Fixie: aero drop handlebars + sleek aero track fork/seatpost
+  const fixieBarGroup = new THREE.Group();
+  fixieBarGroup.visible = false;
+  const dropGeo = trackGeo(new THREE.TorusGeometry(0.09, 0.018, 7, 12, Math.PI));
+  const dropL = new THREE.Mesh(dropGeo, matDark);
+  dropL.rotation.y = Math.PI * 0.5;
+  dropL.rotation.x = Math.PI * 0.5;
+  dropL.position.set(-0.26, -0.08, -0.05);
+  const dropR = new THREE.Mesh(dropGeo, matDark);
+  dropR.rotation.y = Math.PI * 0.5;
+  dropR.rotation.x = Math.PI * 0.5;
+  dropR.position.set(0.26, -0.08, -0.05);
+  fixieBarGroup.add(dropL, dropR);
+  handlebarGroup.add(fixieBarGroup);
+
+  const fixieGroup = new THREE.Group();
+  fixieGroup.visible = false;
+  const aeroFin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.42, 0.12)), matBikeFrame);
+  aeroFin.position.set(0, 0.62, 0.18);
+  aeroFin.rotation.x = -0.26;
+  fixieGroup.add(aeroFin);
+  bikeGroup.add(fixieGroup);
+
+  // 3. Cruiser: wide swept golden handlebars + golden wheel fenders
+  const cruiserBarGroup = new THREE.Group();
+  cruiserBarGroup.visible = false;
+  const cruiserCenter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.5, 8)), matGold);
+  cruiserCenter.rotation.z = Math.PI * 0.5;
+  cruiserCenter.position.set(0, 0.06, 0.02);
+  const sweepGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8));
+  const sweepL = new THREE.Mesh(sweepGeo, matGold);
+  sweepL.position.set(-0.34, 0.06, 0.11);
+  sweepL.rotation.z = Math.PI * 0.5;
+  sweepL.rotation.y = -0.68;
+  const sweepR = new THREE.Mesh(sweepGeo, matGold);
+  sweepR.position.set(0.34, 0.06, 0.11);
+  sweepR.rotation.z = Math.PI * 0.5;
+  sweepR.rotation.y = 0.68;
+  cruiserBarGroup.add(cruiserCenter, sweepL, sweepR);
+  handlebarGroup.add(cruiserBarGroup);
+
+  const cruiserGroup = new THREE.Group();
+  cruiserGroup.visible = false;
+  const fenderGeo = trackGeo(new THREE.TorusGeometry(0.37, 0.032, 6, 14, Math.PI * 0.85));
+  const fenderFront = new THREE.Mesh(fenderGeo, matGold);
+  fenderFront.rotation.y = Math.PI * 0.5;
+  fenderFront.rotation.z = 0.2;
+  fenderFront.position.set(0, 0.36, -0.62);
+  const fenderRear = new THREE.Mesh(fenderGeo, matGold);
+  fenderRear.rotation.y = Math.PI * 0.5;
+  fenderRear.rotation.z = 0.2;
+  fenderRear.position.set(0, 0.36, 0.58);
+  cruiserGroup.add(fenderFront, fenderRear);
+  bikeGroup.add(cruiserGroup);
+
+  // ---- 3D Bike Accessories (Crate, Underglow, Cowbell) ----
+  // Milk Crate Basket
+  const accCrateGroup = new THREE.Group();
+  accCrateGroup.visible = false;
+  const crateFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.04, 0.32)), matCrate);
+  crateFloor.position.set(0, 0.78, 0.55);
+  const crateWallFB = trackGeo(new THREE.BoxGeometry(0.38, 0.24, 0.035));
+  const crateWallLR = trackGeo(new THREE.BoxGeometry(0.035, 0.24, 0.32));
+  const crateF = new THREE.Mesh(crateWallFB, matCrate);
+  crateF.position.set(0, 0.9, 0.4);
+  const crateB = new THREE.Mesh(crateWallFB, matCrate);
+  crateB.position.set(0, 0.9, 0.7);
+  const crateL = new THREE.Mesh(crateWallLR, matCrate);
+  crateL.position.set(-0.175, 0.9, 0.55);
+  const crateR = new THREE.Mesh(crateWallLR, matCrate);
+  crateR.position.set(0.175, 0.9, 0.55);
+  const crateTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.035, 0.34)), matGold);
+  crateTrim.position.set(0, 1.02, 0.55);
+  accCrateGroup.add(crateFloor, crateF, crateB, crateL, crateR, crateTrim);
+  bikeGroup.add(accCrateGroup);
+
+  // Underglow Neon Strip + Ground Glow Halo
+  const accUnderglowGroup = new THREE.Group();
+  accUnderglowGroup.visible = false;
+  const underStrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.045, 0.92)), matUnderglow);
+  underStrip.position.set(0, 0.24, -0.02);
+  const matUnderglowHalo = trackMat(new THREE.MeshBasicMaterial({
+    color: 0x00e5ff,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
+  const underHalo = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.95, 18)), matUnderglowHalo);
+  underHalo.rotation.x = -Math.PI * 0.5;
+  underHalo.position.set(0, 0.05, 0);
+  underHalo.scale.set(0.75, 1.35, 1);
+  accUnderglowGroup.add(underStrip, underHalo);
+  bikeGroup.add(accUnderglowGroup);
+
+  // Golden Handlebar Cowbell
+  const accCowbellGroup = new THREE.Group();
+  accCowbellGroup.visible = false;
+  accCowbellGroup.position.set(-0.14, -0.05, -0.06);
+  const cowbellBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.052, 0.11, 4)), matGold);
+  cowbellBody.rotation.y = Math.PI * 0.25;
+  const cowbellClapper = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.018, 6, 6)), matDark);
+  cowbellClapper.position.set(0, -0.06, 0);
+  accCowbellGroup.add(cowbellBody, cowbellClapper);
+  handlebarGroup.add(accCowbellGroup);
 
   // Pedal Crankset
   const crankGroup = new THREE.Group();
@@ -409,14 +771,36 @@ function buildPlayerVisuals() {
     ebikeUpgradeGroup,
     frontWheel,
     rearWheel,
+    wheelRims,
     handlebarGroup,
+    bar,
     crankGroup,
     basket,
+    cowSpotsGroup,
+    bmxGroup,
+    bmxBarGroup,
+    fixieGroup,
+    fixieBarGroup,
+    cruiserGroup,
+    cruiserBarGroup,
+    accCrateGroup,
+    accUnderglowGroup,
+    accCowbellGroup,
+    accCrownGroup,
+    headlightBeam,
+    headlightLight,
+    taillightGlow,
     registerGroup,
     trailGroup,
     particles,
+    matHoodie,
+    matGold,
+    matMetal,
     matBikeFrame,
     matBattery,
+    matHeadlightLens,
+    matTaillight,
+    matUnderglow,
     dispose() {
       for (const d of disposables) d.dispose?.();
     },
@@ -424,7 +808,17 @@ function buildPlayerVisuals() {
 }
 
 /**
- * @param {{ scene?: any, terrain?: any, engine?: any, getColliders?: (x: number, z: number, radius?: number) => any[], ambient?: any, toys?: any, bus?: any }} [options]
+ * @param {{
+ *   scene?: any,
+ *   terrain?: any,
+ *   engine?: any,
+ *   getColliders?: (x: number, z: number, radius?: number) => any[],
+ *   ambient?: any,
+ *   toys?: any,
+ *   unitrans?: any,
+ *   scooters?: any,
+ *   bus?: any,
+ * }} [options]
  */
 export function createPlayerController({
   scene,
@@ -433,6 +827,8 @@ export function createPlayerController({
   getColliders,
   ambient,
   toys = null,
+  unitrans = null,
+  scooters = null,
   bus = DavisBus,
 } = {}) {
   const spawn = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
@@ -538,6 +934,35 @@ export function createPlayerController({
   let tokensCollected = 0;
   let bellCooldown = 0;
 
+  // Garage bike stats & customization state
+  let equippedBikeId = 'RUSTY_SINGLE';
+  let hasGarageOverride = false;
+  /** @type {{ id: string, name: string, speed: number, accel: number, drift: number, stuntPop: number, negatesRegisterSlowdown: boolean, frameStyle: string }} */
+  let bikeSpec = {
+    id: 'RUSTY_SINGLE',
+    name: 'Rusty Single-Speed',
+    speed: TUNING.rustyBikeSpeed,
+    accel: TUNING.bikeAccel,
+    drift: 1.0,
+    stuntPop: 1.0,
+    negatesRegisterSlowdown: false,
+    frameStyle: 'rusty',
+  };
+  /** @type {any} */
+  let bikeColorVal = null;
+  /** @type {any} */
+  let hoodieColorVal = null;
+  let accessoryId = 'none';
+
+  // Real 3D bike lights state (auto-on at dusk & night unless toggled manually)
+  let lightsOn = false;
+  let manualLightsOverride = false;
+
+  // Hostile E-Scooter Opps HP bar state
+  const maxHp = 3;
+  let hp = maxHp;
+  let hpRegenTimer = 0;
+
   // Inputs
   const keys = new Set();
   let virtualDx = 0;
@@ -546,6 +971,110 @@ export function createPlayerController({
   // Scratch vectors (zero per-frame allocations)
   const camFwd = new THREE.Vector3();
   const camRight = new THREE.Vector3();
+
+  function getActiveBikeBaseSpeed() {
+    if (hasGarageOverride) return bikeSpec.speed;
+    return hasCargoEbike ? TUNING.cargoEbikeSpeed : TUNING.rustyBikeSpeed;
+  }
+
+  function getActiveBikeAccel() {
+    if (hasGarageOverride) {
+      return nitroActive ? Math.max(bikeSpec.accel, TUNING.bikeEbikeAccel) : bikeSpec.accel;
+    }
+    return (hasCargoEbike || nitroActive) ? TUNING.bikeEbikeAccel : TUNING.bikeAccel;
+  }
+
+  function emitHp() {
+    bus.emit('player:hp', { hp, maxHp });
+  }
+
+  function applyGarageVisuals() {
+    const style = hasGarageOverride ? bikeSpec.frameStyle : (hasCargoEbike ? 'cargo' : 'rusty');
+    const showCargo = style === 'cargo' || hasCargoEbike || nitroActive;
+
+    visuals.bmxGroup.visible = style === 'bmx';
+    visuals.bmxBarGroup.visible = style === 'bmx';
+    visuals.fixieGroup.visible = style === 'fixie';
+    visuals.fixieBarGroup.visible = style === 'fixie';
+    visuals.cruiserGroup.visible = style === 'cruiser';
+    visuals.cruiserBarGroup.visible = style === 'cruiser';
+    visuals.ebikeUpgradeGroup.visible = showCargo;
+    visuals.bar.visible = style !== 'cruiser';
+
+    const rimMat = style === 'cruiser' ? visuals.matGold : visuals.matMetal;
+    for (let i = 0; i < visuals.wheelRims.length; i++) {
+      visuals.wheelRims[i].material = rimMat;
+    }
+
+    const hasCrate = accessoryId === 'crate' || accessoryId === 'milk_crate';
+    const hasUnderglow = accessoryId === 'underglow' || accessoryId === 'neon';
+    const hasCowbell = accessoryId === 'cowbell' || accessoryId === 'bell';
+    const hasCrown = accessoryId === 'crown' || accessoryId === 'picnic_crown';
+
+    visuals.accCrateGroup.visible = hasCrate;
+    visuals.accUnderglowGroup.visible = hasUnderglow;
+    visuals.accCowbellGroup.visible = hasCowbell;
+    visuals.accCrownGroup.visible = hasCrown;
+    visuals.basket.visible = !showCargo && !hasCrate && style === 'rusty';
+
+    const cowPaint = isCowColor(bikeColorVal);
+    const defaultFrameHex =
+      style === 'cargo'
+        ? P.aggieNavy
+        : style === 'cruiser'
+          ? P.aggieGold
+          : style === 'bmx'
+            ? 0xd93829
+            : style === 'fixie'
+              ? 0x1e2430
+              : 0x9b4b2b;
+    const frameHex = cowPaint ? 0xf7f5ef : resolveColorHex(bikeColorVal, BIKE_COLOR_HEX, defaultFrameHex);
+    visuals.matBikeFrame.color.setHex(frameHex);
+    visuals.matBikeFrame.roughness = style === 'rusty' && !bikeColorVal ? 0.82 : 0.34;
+    visuals.matBikeFrame.metalness = style === 'cruiser' ? 0.65 : (style === 'rusty' && !bikeColorVal ? 0.25 : 0.5);
+    visuals.cowSpotsGroup.visible = cowPaint;
+
+    const hoodieHex = resolveColorHex(hoodieColorVal, HOODIE_COLOR_HEX, P.aggieNavy);
+    visuals.matHoodie.color.setHex(hoodieHex);
+  }
+
+  /** @param {boolean} [forceState] */
+  function toggleLights(forceState) {
+    lightsOn = typeof forceState === 'boolean' ? forceState : !lightsOn;
+    manualLightsOverride = true;
+    bus.emit('player:lights', { on: lightsOn });
+    bus.emit('toast', {
+      text: lightsOn ? 'Bike headlights ON 💡' : 'Bike headlights OFF',
+      tone: 'info',
+    });
+    return lightsOn;
+  }
+
+  /** @param {any} splatRes */
+  function handleTurkeySplat(splatRes) {
+    const combo = Number.isFinite(splatRes?.combo) ? splatRes.combo : 1;
+    const sx = Number.isFinite(splatRes?.x) ? splatRes.x : x;
+    const sz = Number.isFinite(splatRes?.z) ? splatRes.z : z;
+    engine?.addShake?.(0.22, 0.16);
+    spawnBurst(
+      sx,
+      y + 0.55,
+      sz,
+      10,
+      [0x7a4b2a, 0xd4a373, 0xd93829, 0xffffff],
+      [2.2, 5.5],
+      [1.8, 4.5],
+      [0.35, 0.7],
+      [0.28, 0.52]
+    );
+    bus.emit('turkey:splat', { combo, x: sx, z: sz });
+    bus.emit('stunt:trick', {
+      title: combo > 1 ? `TURKEY BOWLING x${combo}!` : 'TURKEY BOWLING!',
+      subtitle: `+$${10 + combo * 5} Roadkill Bonus 🦃`,
+      points: combo * 150,
+      tone: 'orange',
+    });
+  }
 
   function spawnParticle(px, py, pz, pvx, pvy, pvz, colorHex, scale, maxLife) {
     const p = visuals.particles[particleCursor];
@@ -609,16 +1138,19 @@ export function createPlayerController({
     resetDriftState(true);
     if (tier >= 1 && isBiking && !isBusted && ragdollTimer <= 0) {
       driftBoostTimer = 1.0 + tier * 0.55;
-      driftBoostMult = 1.18 + tier * 0.09;
+      driftBoostMult = 1.18 + tier * 0.09 * Math.min(1.25, bikeSpec.drift);
       const fx = -Math.sin(yaw);
       const fz = -Math.cos(yaw);
       const curSpd = Math.hypot(vx, vz);
-      const baseBike = hasCargoEbike ? TUNING.cargoEbikeSpeed : TUNING.rustyBikeSpeed;
+      const baseBike = getActiveBikeBaseSpeed();
       const targetSpd = Math.max(curSpd + 4.5 + tier * 2.5, baseBike * driftBoostMult * 0.88);
       vx = fx * targetSpd;
       vz = fz * targetSpd;
       wheeliePitch = Math.max(wheeliePitch, 0.22 + tier * 0.06);
       engine?.addShake?.(0.25 + tier * 0.12, 0.25);
+      if (tier >= 3) {
+        scooters?.stunNear?.(x, z, 5.0);
+      }
       spawnBurst(
         x - fx * 0.85,
         y + 0.35,
@@ -751,7 +1283,7 @@ export function createPlayerController({
     jumpStartX = x;
     jumpStartZ = z;
     if (isBiking) {
-      vy = TUNING.bikeHopVel;
+      vy = TUNING.bikeHopVel * bikeSpec.stuntPop;
       wheeliePitch = 0.36;
     } else {
       vy = TUNING.footJumpVel;
@@ -775,6 +1307,7 @@ export function createPlayerController({
       if (e.code === 'KeyB') toggleBike();
       else if (e.code === 'Space') handleJump();
       else if (e.code === 'KeyH') ringBell();
+      else if (e.code === 'KeyL') toggleLights();
     }
   };
 
@@ -841,6 +1374,9 @@ export function createPlayerController({
       currentLean = 0;
       wheeliePitch = 0;
       carryingRegisterId = null;
+      hp = maxHp;
+      hpRegenTimer = 0;
+      emitHp();
     }),
     bus.on('player:teleport', (d) => {
       if (ride) return;
@@ -888,6 +1424,99 @@ export function createPlayerController({
     bus.on('input:bell', () => {
       ringBell();
     }),
+    bus.on('input:lights', (d) => {
+      toggleLights(typeof d?.on === 'boolean' ? d.on : undefined);
+    }),
+    bus.on('time:tick', (d) => {
+      const h = d?.hourFloat;
+      if (!Number.isFinite(h)) return;
+      const shouldBeOn = h >= 19.2 || h < 6.2;
+      if (!manualLightsOverride && shouldBeOn !== lightsOn) {
+        lightsOn = shouldBeOn;
+        bus.emit('player:lights', { on: lightsOn });
+      }
+    }),
+    bus.on('garage:update', (d) => {
+      if (!d) return;
+      if (typeof d.equippedBike === 'string' && d.equippedBike) {
+        equippedBikeId = d.equippedBike;
+      }
+      if (d.bikeSpec && typeof d.bikeSpec === 'object') {
+        hasGarageOverride = true;
+        const s = d.bikeSpec;
+        bikeSpec = {
+          id: typeof s.id === 'string' ? s.id : equippedBikeId,
+          name: typeof s.name === 'string' ? s.name : bikeSpec.name,
+          speed: Number.isFinite(s.speed) ? clamp(s.speed, 30, 64) : bikeSpec.speed,
+          accel: Number.isFinite(s.accel) ? clamp(s.accel, 24, 70) : bikeSpec.accel,
+          drift: Number.isFinite(s.drift) ? clamp(s.drift, 0.8, 1.8) : 1.0,
+          stuntPop: Number.isFinite(s.stuntPop) ? clamp(s.stuntPop, 0.8, 1.8) : 1.0,
+          negatesRegisterSlowdown: Boolean(s.negatesRegisterSlowdown),
+          frameStyle: typeof s.frameStyle === 'string' ? s.frameStyle : 'rusty',
+        };
+        if (bikeSpec.id) equippedBikeId = bikeSpec.id;
+      }
+      if (d.bikeColor !== undefined) bikeColorVal = d.bikeColor;
+      if (d.hoodieColor !== undefined) hoodieColorVal = d.hoodieColor;
+      if (d.accessory !== undefined) {
+        accessoryId = typeof d.accessory === 'string' ? d.accessory.trim().toLowerCase() : 'none';
+      }
+      applyGarageVisuals();
+    }),
+    bus.on('scooter:hit', (d) => {
+      if (isBusted) return;
+      const dmg = Number.isFinite(d?.damage) ? Math.max(1, d.damage) : 1;
+      const loss = Number.isFinite(d?.loss) ? Math.max(0, d.loss) : 0;
+      hp = Math.max(0, hp - dmg);
+      hpRegenTimer = 10;
+      emitHp();
+      bus.emit('scooter:mugged', { loss });
+      engine?.addShake?.(0.75, 0.35);
+
+      if (hp <= 0) {
+        bus.emit('toast', {
+          text: 'WRECKED BY E-SCOOTER OPPS! Respawning at MU...',
+          tone: 'bad',
+        });
+        hp = maxHp;
+        hpRegenTimer = 0;
+        x = spawn.x;
+        z = spawn.z;
+        groundY = sampleGround(x, z);
+        y = groundY;
+        vx = 0;
+        vy = 0;
+        vz = 0;
+        isGrounded = true;
+        isDrifting = false;
+        resetDriftState(true);
+        resetAirStunt();
+        visualSpin = 0;
+        visualFlip = 0;
+        ragdollTimer = 0;
+        ragdollCooldown = 0;
+        ragdollAngleX = 0;
+        ragdollAngleZ = 0;
+        currentLean = 0;
+        wheeliePitch = 0;
+        visuals.root.position.set(x, y, z);
+        emitHp();
+      } else {
+        triggerRagdoll(d?.nx ?? 0, d?.nz ?? 0, 'RAMMED BY AN E-SCOOTER OPP! ⚡💥');
+      }
+    }),
+    bus.on('scooter:ko', (d) => {
+      engine?.addShake?.(0.45, 0.25);
+      const kx = Number.isFinite(d?.x) ? d.x : x;
+      const kz = Number.isFinite(d?.z) ? d.z : z;
+      spawnBurst(kx, y + 0.65, kz, 12, [0x00e5ff, P.aggieGold, 0xffffff], [2.5, 6.5], [1.5, 4.2], [0.45, 0.9], [0.28, 0.55]);
+      bus.emit('stunt:trick', {
+        title: 'SCOOTER OPP OBLITERATED!',
+        subtitle: '+$35 Bounty ⚡',
+        points: 300,
+        tone: 'cyan',
+      });
+    }),
     bus.on('heist:state', (d) => {
       const phase = d?.phase;
       isBusted = phase === 'BUSTED';
@@ -910,10 +1539,12 @@ export function createPlayerController({
     bus.on('inventory:update', (d) => {
       const tools = Array.isArray(d?.tools) ? d.tools : [];
       hasCargoEbike = tools.includes('CARGO_EBIKE');
+      applyGarageVisuals();
     }),
     bus.on('buff:nitro', (d) => {
       nitroActive = !!d?.active;
       nitroSecondsLeft = Number.isFinite(d?.secondsLeft) ? d.secondsLeft : 0;
+      applyGarageVisuals();
     }),
     bus.on('buff:caffeine', (d) => {
       crimeCaffeineActive = !!d?.active;
@@ -1032,23 +1663,26 @@ export function createPlayerController({
   }
 
   function updateVisuals(dt, speed, steerInput, heightAboveGround = 0) {
-    const showEbike = hasCargoEbike || nitroActive;
     visuals.bikeGroup.visible = isBiking;
-    visuals.ebikeUpgradeGroup.visible = showEbike;
-    visuals.basket.visible = !showEbike;
     visuals.registerGroup.visible = carryingRegisterId !== null;
 
-    // Frame color swaps from rusty single-speed to sleek Aggie Navy when upgraded
-    visuals.matBikeFrame.color.setHex(showEbike ? P.aggieNavy : 0x9b4b2b);
-    visuals.matBikeFrame.roughness = showEbike ? 0.35 : 0.82;
-    visuals.matBikeFrame.metalness = showEbike ? 0.55 : 0.25;
-
-    // Pulse battery emissive when nitro is active
+    // Pulse battery & underglow emissives
     if (nitroActive) {
       visuals.matBattery.emissiveIntensity = 1.4 + Math.sin(animPhase * 3.0) * 0.6;
     } else {
       visuals.matBattery.emissiveIntensity = 0.9;
     }
+    if (visuals.accUnderglowGroup.visible) {
+      visuals.matUnderglow.emissiveIntensity = 1.45 + Math.sin(animPhase * 2.4) * 0.45;
+    }
+
+    // Real 3D bike LED headlight, volumetric beam cone, PointLight, and rear tail-light
+    const beamActive = lightsOn && isBiking;
+    visuals.headlightBeam.visible = beamActive;
+    visuals.headlightLight.intensity = beamActive ? 3.2 : 0;
+    visuals.matHeadlightLens.emissiveIntensity = beamActive ? 2.6 : 0.15;
+    visuals.matTaillight.emissiveIntensity = beamActive ? 2.8 : 0.15;
+    visuals.taillightGlow.visible = beamActive;
 
     // Position root
     visuals.root.position.set(x, y, z);
@@ -1306,6 +1940,16 @@ export function createPlayerController({
     if (ragdollCooldown > 0 && ragdollTimer <= 0) ragdollCooldown = Math.max(0, ragdollCooldown - dt);
     driftEmitTimer += dt;
 
+    // Regenerate +1 HP every 10s when not hit
+    if (hp < maxHp && !isBusted) {
+      hpRegenTimer -= dt;
+      if (hpRegenTimer <= 0) {
+        hp = Math.min(maxHp, hp + 1);
+        hpRegenTimer = hp < maxHp ? 10 : 0;
+        emitHp();
+      }
+    }
+
     let steerVisual = 0;
     isDrifting = false;
     const blocked = modalOpen || adShowing;
@@ -1352,7 +1996,7 @@ export function createPlayerController({
       const sprinting = !isBiking && shiftHeld;
       let baseSpeed;
       if (isBiking) {
-        baseSpeed = hasCargoEbike ? TUNING.cargoEbikeSpeed : TUNING.rustyBikeSpeed;
+        baseSpeed = getActiveBikeBaseSpeed();
       } else {
         baseSpeed = sprinting ? TUNING.sprintSpeed : TUNING.walkSpeed;
       }
@@ -1370,7 +2014,7 @@ export function createPlayerController({
       if (isBiking) {
         const curSpeed = Math.hypot(vx, vz);
         const turboAccelBoost = (driftBoostTimer > 0 || boostPadTimer > 0) ? 1.6 : 1.0;
-        const bikeAccel = ((hasCargoEbike || nitroActive) ? TUNING.bikeEbikeAccel : TUNING.bikeAccel) * turboAccelBoost;
+        const bikeAccel = getActiveBikeAccel() * turboAccelBoost;
 
         if (!isGrounded && airStunt.active) {
           // Preserve big-air stunt trajectory cleanly while player spins & flips!
@@ -1389,7 +2033,7 @@ export function createPlayerController({
               driftStraightenTimer = 0;
               const rawDir = Math.abs(yawDiff) > 0.08 ? Math.sign(yawDiff) : Math.sign(-inputX);
               if (rawDir !== 0) driftDir = rawDir;
-              driftCharge = Math.min(2.2, driftCharge + dt);
+              driftCharge = Math.min(2.2, driftCharge + dt * bikeSpec.drift);
               driftTier = driftCharge >= 2.0 ? 3 : driftCharge >= 1.4 ? 2 : driftCharge >= 0.7 ? 1 : 0;
               emitDriftState(false);
             } else if (isPowerDrifting) {
@@ -1411,7 +2055,9 @@ export function createPlayerController({
 
           // Responsive carving: sharper at low speed, sweeping arc at high speed (extra sharp during Power Drift)
           const baseTurnRate = lerp(7.5, 4.4, clamp(curSpeed / 40, 0, 1));
-          const turnRate = isPowerDrifting ? baseTurnRate * 1.38 : baseTurnRate;
+          const turnRate = isPowerDrifting
+            ? baseTurnRate * (1.26 + 0.12 * bikeSpec.drift)
+            : baseTurnRate * (0.92 + 0.08 * bikeSpec.drift);
           const maxTurnStep = turnRate * dt;
           const appliedTurn = clamp(yawDiff, -maxTurnStep, maxTurnStep);
           yaw = wrapAngle(yaw + appliedTurn);
@@ -1509,35 +2155,79 @@ export function createPlayerController({
       triggerRagdoll(wallHit.nx, wallHit.nz, 'Slammed into a wall at full bike speed! 💥');
     }
 
+    // Run over wild Davis turkeys at speed / on bike (never ragdolls or slows player!)
+    if (!isBusted && typeof ambient?.checkTurkeyRunOver === 'function') {
+      const turkeyRes = ambient.checkTurkeyRunOver(x, z, speedBeforeCollision, vx, vz, isBiking);
+      if (turkeyRes?.hit) {
+        handleTurkeySplat(turkeyRes);
+      }
+    }
+
     // Check ambient collisions (roundabout bikers, turkeys, etc.)
     if (ambient && typeof ambient.checkCollisions === 'function' && !isBusted) {
       const hit = ambient.checkCollisions(x, z, radius, speedBeforeCollision);
       const hitObj = Array.isArray(hit) ? hit[0] : hit;
       const collided = !!(hitObj && (hitObj === true || hitObj.hit !== false && hitObj.collided !== false));
       const hitType = String(hitObj?.type || hitObj?.kind || '').toLowerCase();
-      const isBikerHit = hitType === 'biker';
 
-      if (collided && isBikerHit) {
-        engine?.addShake?.(0.5, 0.3);
-        bus.emit('toy:pileup', {
-          count: hitObj?.pileupCount || 1,
-          x,
-          z,
-        });
-        spawnBurst(x, y + 0.65, z, 10, [P.aggieGold, 0xffffff, 0xff6b35], [2.5, 6.0], [1.5, 4.0], [0.45, 0.85], [0.25, 0.5]);
+      if (collided && hitType === 'turkey_splat') {
+        handleTurkeySplat(hitObj);
+      } else {
+        const isBikerHit = hitType === 'biker';
+
+        if (collided && isBikerHit) {
+          engine?.addShake?.(0.5, 0.3);
+          bus.emit('toy:pileup', {
+            count: hitObj?.pileupCount || 1,
+            x,
+            z,
+          });
+          spawnBurst(x, y + 0.65, z, 10, [P.aggieGold, 0xffffff, 0xff6b35], [2.5, 6.0], [1.5, 4.0], [0.45, 0.85], [0.25, 0.5]);
+        }
+
+        if (collided && speedBeforeCollision > TUNING.ragdollSpeedThreshold) {
+          const msg =
+            hitObj?.message ||
+            (isBikerHit
+              ? 'Silo roundabout bike pileup! 🚲💥'
+              : 'High-speed Davis collision wipeout! 💥');
+          triggerRagdoll(hitObj?.nx ?? 0, hitObj?.nz ?? 0, msg);
+        } else if (collided && hitObj && Number.isFinite(hitObj.nx) && Number.isFinite(hitObj.nz)) {
+          // Gentle bump pushout at lower speeds
+          x += hitObj.nx * 0.25;
+          z += hitObj.nz * 0.25;
+        }
       }
+    }
 
-      if (collided && speedBeforeCollision > TUNING.ragdollSpeedThreshold) {
-        const msg =
-          hitObj?.message ||
-          (isBikerHit
-            ? 'Silo roundabout bike pileup! 🚲💥'
-            : 'High-speed Davis collision wipeout! 💥');
-        triggerRagdoll(hitObj?.nx ?? 0, hitObj?.nz ?? 0, msg);
-      } else if (collided && hitObj && Number.isFinite(hitObj.nx) && Number.isFinite(hitObj.nz)) {
-        // Gentle bump pushout at lower speeds
-        x += hitObj.nx * 0.25;
-        z += hitObj.nz * 0.25;
+    // Unitrans Double-Decker bus roof surfing & side collisions
+    /** @type {number | null} */
+    let busRoofY = null;
+    if (!isBusted && typeof unitrans?.checkBusInteraction === 'function') {
+      const busRes = unitrans.checkBusInteraction(x, y, z, speedBeforeCollision);
+      if (busRes?.ridingBus) {
+        if (Number.isFinite(busRes.vx)) x += busRes.vx * dt;
+        if (Number.isFinite(busRes.vz)) z += busRes.vz * dt;
+        if (Number.isFinite(busRes.roofY)) busRoofY = busRes.roofY;
+      } else if (busRes?.hit) {
+        const bnx = Number.isFinite(busRes.nx) ? busRes.nx : 0;
+        const bnz = Number.isFinite(busRes.nz) ? busRes.nz : 0;
+        const push = Number.isFinite(busRes.pen) ? Math.max(0.35, busRes.pen) : 0.65;
+        x += bnx * push;
+        z += bnz * push;
+        const vn = vx * bnx + vz * bnz;
+        if (vn < 0) {
+          vx -= vn * bnx;
+          vz -= vn * bnz;
+        }
+        engine?.addShake?.(0.55, 0.3);
+        const busSpeed = Number.isFinite(busRes.busSpeed)
+          ? busRes.busSpeed
+          : Math.hypot(busRes.vx || 0, busRes.vz || 0);
+        if (speedBeforeCollision > 16 || busSpeed > 6) {
+          const lineLabel = busRes.line || 'A';
+          triggerRagdoll(bnx, bnz, `WATCH OUT FOR UNITRANS LINE ${lineLabel}! 🚌`);
+        }
       }
     }
 
@@ -1558,7 +2248,7 @@ export function createPlayerController({
           const dirZ = curSpd > 0.5 ? vz / curSpd : -Math.cos(yaw);
           vx = dirX * targetSpd;
           vz = dirZ * targetSpd;
-          vy = launchVy;
+          vy = launchVy * (isBiking ? (1 + (bikeSpec.stuntPop - 1) * 0.6) : 1);
           isGrounded = false;
           wheeliePitch = 0.42;
           engine?.addShake?.(0.45, 0.25);
@@ -1584,7 +2274,7 @@ export function createPlayerController({
           const spdNow = Math.hypot(vx, vz);
           const dirX = spdNow > 0.5 ? vx / spdNow : -Math.sin(yaw);
           const dirZ = spdNow > 0.5 ? vz / spdNow : -Math.cos(yaw);
-          const baseRef = isBiking ? (hasCargoEbike ? TUNING.cargoEbikeSpeed : TUNING.rustyBikeSpeed) : TUNING.sprintSpeed;
+          const baseRef = isBiking ? getActiveBikeBaseSpeed() : TUNING.sprintSpeed;
           const surgedSpd = Math.min(62, Math.max(spdNow + 10.0, baseRef + 16.0));
           vx = dirX * surgedSpd;
           vz = dirZ * surgedSpd;
@@ -1615,14 +2305,16 @@ export function createPlayerController({
       }
     }
 
-    // Vertical physics + terrain height + Arboretum water check
+    // Vertical physics + terrain height + Arboretum water check + Unitrans roof surface
     groundY = sampleGround(x, z);
     isInWater = checkWater(x, z, groundY);
     const waterSurfaceY = Number.isFinite(terrain?.waterLevel) ? terrain.waterLevel : -1.6;
-    const floorY = isInWater ? Math.max(groundY, waterSurfaceY - 0.75) : groundY;
+    const baseFloorY = isInWater ? Math.max(groundY, waterSurfaceY - 0.75) : groundY;
+    const floorY = busRoofY !== null ? Math.max(baseFloorY, busRoofY) : baseFloorY;
     const wasAirborne = !isGrounded;
+    const groundSnapTol = busRoofY !== null ? 0.28 : 0.02;
 
-    if (!isGrounded || y > floorY + 0.02) {
+    if (!isGrounded || y > floorY + groundSnapTol) {
       vy -= TUNING.gravity * dt;
       y += vy * dt;
 
@@ -1641,16 +2333,17 @@ export function createPlayerController({
         if (airStunt.active && !isBusted && ragdollTimer <= 0) {
           airStunt.airTime += dt;
           if (!blocked) {
+            const trickMult = isBiking ? (0.85 + 0.15 * bikeSpec.stuntPop) : 1;
             let spinInput = 0;
             if (keys.has('KeyA') || keys.has('ArrowLeft')) spinInput += 1;
             if (keys.has('KeyD') || keys.has('ArrowRight')) spinInput -= 1;
             if (spinInput === 0 && Math.abs(virtualDx) > 0.25) spinInput = -virtualDx;
-            airStunt.spinRad += spinInput * 6.8 * dt;
+            airStunt.spinRad += spinInput * 6.8 * trickMult * dt;
 
             let flipInput = 0;
             if (keys.has('Space') || keys.has('KeyS') || keys.has('ArrowDown')) flipInput = 1;
             else if (keys.has('KeyW') || keys.has('ArrowUp')) flipInput = -1;
-            airStunt.flipRad += flipInput * 6.4 * dt;
+            airStunt.flipRad += flipInput * 6.4 * trickMult * dt;
           }
         }
       }
@@ -1695,6 +2388,7 @@ export function createPlayerController({
         );
 
         engine?.addShake?.(0.38, 0.22);
+        scooters?.stunNear?.(x, z, 5.5);
         spawnBurst(
           x,
           y + 0.18,
@@ -1766,6 +2460,10 @@ export function createPlayerController({
       boostPadTimer,
       driftBoostTimer,
       tokensCollected,
+      lightsOn,
+      hp,
+      maxHp,
+      equippedBike: equippedBikeId,
     };
   }
 
@@ -1781,7 +2479,9 @@ export function createPlayerController({
     visuals.dispose();
   }
 
-  // Place mesh cleanly at spawn immediately
+  // Place mesh cleanly at spawn & sync initial bike appearance + HP immediately
+  applyGarageVisuals();
+  emitHp();
   visuals.root.position.set(x, y, z);
   visuals.root.rotation.y = yaw;
 
@@ -1790,6 +2490,7 @@ export function createPlayerController({
     getState,
     setVirtualInput,
     toggleBike,
+    toggleLights,
     ringBell,
     applyCaffeineBoost,
     applyMethaneBoost,

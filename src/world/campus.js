@@ -1,37 +1,409 @@
-import { CAMPUS_LANDMARKS,latLonToWorld,WORLD_ORIGIN } from '../../contracts/WORLD_CONTRACT.js';
+import {
+  AD_PLACEMENTS,
+  CAMPUS_LANDMARKS,
+  PARODY_TARGETS,
+  WORLD_ORIGIN,
+  latLonToWorld,
+} from '../../contracts/WORLD_CONTRACT.js';
+
+const BUILDING_SEPARATION_MARGIN = 0.6;
+const TREE_BUILDING_MARGIN = 1.8;
+const LAMP_BUILDING_MARGIN = 1.2;
+
+const muPos = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
+const shieldsPos = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
+const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
+const cowsPos = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
+const fencePos = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+const depotPos = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
+
+/**
+ * Exact AABB exclusion zones for every hero procedural landmark, parody storefront,
+ * billboard, Campus Heist zone, and stunt ramp runway.
+ * Prevents campus.json and downtown davis_chunks.json buildings/trees from colliding with gameplay spaces.
+ */
+export const RESERVED_ZONES = Object.freeze([
+  // Hero campus landmarks
+  Object.freeze({
+    id: 'MU_SPAWN',
+    kind: 'landmark',
+    minX: muPos.x - 36,
+    maxX: muPos.x + 32,
+    minZ: muPos.z - 42,
+    maxZ: muPos.z + 24,
+  }),
+  Object.freeze({
+    id: 'SHIELDS_LIBRARY',
+    kind: 'landmark',
+    minX: shieldsPos.x - 36,
+    maxX: shieldsPos.x + 36,
+    minZ: shieldsPos.z - 24,
+    maxZ: shieldsPos.z + 36,
+  }),
+  Object.freeze({
+    id: 'SILO_CASINO',
+    kind: 'landmark',
+    minX: siloPos.x - 32,
+    maxX: siloPos.x + 42,
+    minZ: siloPos.z - 34,
+    maxZ: siloPos.z + 32,
+  }),
+  Object.freeze({
+    id: 'TERCERO_COWS',
+    kind: 'landmark',
+    minX: cowsPos.x - 34,
+    maxX: cowsPos.x + 34,
+    minZ: cowsPos.z - 38,
+    maxZ: cowsPos.z + 30,
+  }),
+  Object.freeze({
+    id: 'ARBORETUM_FENCE',
+    kind: 'landmark',
+    minX: fencePos.x - 36,
+    maxX: fencePos.x + 36,
+    minZ: fencePos.z - 36,
+    maxZ: fencePos.z + 36,
+  }),
+  Object.freeze({
+    id: 'AMTRAK_DEPOT',
+    kind: 'landmark',
+    minX: depotPos.x - 38,
+    maxX: depotPos.x + 38,
+    minZ: depotPos.z - 34,
+    maxZ: depotPos.z + 28,
+  }),
+  Object.freeze({
+    id: 'TAPS_CITATION_VAULT',
+    kind: 'landmark',
+    minX: 118,
+    maxX: 152,
+    minZ: 218,
+    maxZ: 252,
+  }),
+  // All 4 Downtown Davis parody storefronts
+  ...Object.values(PARODY_TARGETS).map((target) => {
+    const p = latLonToWorld(target.lat, target.lon);
+    return Object.freeze({
+      id: `STORE_${target.id}`,
+      kind: 'store',
+      minX: p.x - 16,
+      maxX: p.x + 16,
+      minZ: p.z - 12,
+      maxZ: p.z + 12,
+    });
+  }),
+  // All 3 In-World Billboards (radius 10m)
+  ...AD_PLACEMENTS.IN_WORLD_BILLBOARDS.map((bb) => Object.freeze({
+    id: bb.id,
+    kind: 'billboard',
+    minX: bb.worldPos.x - 10,
+    maxX: bb.worldPos.x + 10,
+    minZ: bb.worldPos.z - 10,
+    maxZ: bb.worldPos.z + 10,
+  })),
+  // Key Stunt Ramp & Boost Pad clear runways
+  Object.freeze({
+    id: 'MU_QUAD_RUNWAY',
+    kind: 'ramp',
+    minX: -16,
+    maxX: 16,
+    minZ: 16,
+    maxZ: 80,
+  }),
+  Object.freeze({
+    id: 'ARBORETUM_JUMP_RUNWAY',
+    kind: 'ramp',
+    minX: 28,
+    maxX: 56,
+    minZ: 412,
+    maxZ: 502,
+  }),
+  Object.freeze({
+    id: 'SILO_CIRCLE_RUNWAY',
+    kind: 'ramp',
+    minX: -265,
+    maxX: -225,
+    minZ: 295,
+    maxZ: 340,
+  }),
+]);
 
 export async function loadCampus() {
-  const response=await fetch(new URL('../../data/campus.json',import.meta.url));
-  if(!response.ok) throw Error('UC Davis map HTTP '+response.status);
+  const response = await fetch(new URL('../../data/campus.json', import.meta.url));
+  if (!response.ok) throw Error('UC Davis map HTTP ' + response.status);
   return response.json();
 }
 
-export function bounds({footprint}) {
-  const xs=footprint.map(p=>p[0]), zs=footprint.map(p=>p[1]);
-  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs);
-  return {left,right,top,bottom,x:(left+right)/2,z:(top+bottom)/2};
+export function bounds({ footprint }) {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = 0; i < footprint.length; i++) {
+    const x = footprint[i][0];
+    const z = footprint[i][1];
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (z < top) top = z;
+    if (z > bottom) bottom = z;
+  }
+  return { left, right, top, bottom, x: (left + right) / 2, z: (top + bottom) / 2 };
 }
 
 /**
+ * Compute world-space AABB for either a polygon-footprint campus record or a box-format chunk building.
+ * @param {any} b
+ */
+export function buildingBox(b) {
+  if (!b) return null;
+  if (Array.isArray(b.footprint) && b.footprint.length >= 3) {
+    const r = bounds(b);
+    if (!Number.isFinite(r.left) || !Number.isFinite(r.top)) return null;
+    return {
+      minX: r.left,
+      maxX: r.right,
+      minZ: r.top,
+      maxZ: r.bottom,
+      x: r.x,
+      z: r.z,
+      name: b.name || '',
+      src: 'campus',
+    };
+  }
+  const cx = Number(b.x ?? b.cx ?? 0);
+  const cz = Number(b.z ?? b.cz ?? 0);
+  const w = Math.max(2, Number(b.w ?? b.width ?? 14));
+  const d = Math.max(2, Number(b.d ?? b.depth ?? b.l ?? 14));
+  const rot = Number(b.rot ?? b.yaw ?? b.angle ?? 0);
+  if (!Number.isFinite(cx) || !Number.isFinite(cz)) return null;
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  const c = Math.abs(Math.cos(rot));
+  const s = Math.abs(Math.sin(rot));
+  const ex = hw * c + hd * s;
+  const ez = hw * s + hd * c;
+  return {
+    minX: cx - ex,
+    maxX: cx + ex,
+    minZ: cz - ez,
+    maxZ: cz + ez,
+    x: cx,
+    z: cz,
+    name: b.name || '',
+    src: 'base',
+  };
+}
+
+function boxesOverlap(a, b, margin = 0) {
+  return (
+    a.minX < b.maxX + margin &&
+    a.maxX + margin > b.minX &&
+    a.minZ < b.maxZ + margin &&
+    a.maxZ + margin > b.minZ
+  );
+}
+
+function pointInBox(px, pz, b, margin = 0) {
+  return (
+    px >= b.minX - margin &&
+    px <= b.maxX + margin &&
+    pz >= b.minZ - margin &&
+    pz <= b.maxZ + margin
+  );
+}
+
+function createSpatialGrid(cellSize = 64) {
+  /** @type {Map<string, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>>} */
+  const cells = new Map();
+
+  function key(gx, gz) {
+    return `${gx},${gz}`;
+  }
+
+  function insert(box) {
+    const x0 = Math.floor(box.minX / cellSize);
+    const x1 = Math.floor(box.maxX / cellSize);
+    const z0 = Math.floor(box.minZ / cellSize);
+    const z1 = Math.floor(box.maxZ / cellSize);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const k = key(gx, gz);
+        let arr = cells.get(k);
+        if (!arr) {
+          arr = [];
+          cells.set(k, arr);
+        }
+        arr.push(box);
+      }
+    }
+  }
+
+  function overlapsAny(box, margin = 0) {
+    const x0 = Math.floor((box.minX - margin) / cellSize);
+    const x1 = Math.floor((box.maxX + margin) / cellSize);
+    const z0 = Math.floor((box.minZ - margin) / cellSize);
+    const z1 = Math.floor((box.maxZ + margin) / cellSize);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const arr = cells.get(key(gx, gz));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          if (boxesOverlap(box, arr[i], margin)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function containsPoint(px, pz, margin = 0) {
+    const x0 = Math.floor((px - margin) / cellSize);
+    const x1 = Math.floor((px + margin) / cellSize);
+    const z0 = Math.floor((pz - margin) / cellSize);
+    const z1 = Math.floor((pz + margin) / cellSize);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const arr = cells.get(key(gx, gz));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          if (pointInBox(px, pz, arr[i], margin)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  return { insert, overlapsAny, containsPoint };
+}
+
+/**
+ * Collect world-space AABBs for every building across all chunks in a merged chunk dataset.
+ * @param {any} merged
+ */
+export function collectBuildingBoxes(merged) {
+  /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number, x: number, z: number, name: string, src: string }>} */
+  const out = [];
+  const rawChunks = merged?.chunks;
+  if (!rawChunks) return out;
+  const list = Array.isArray(rawChunks) ? rawChunks : Object.values(rawChunks);
+  for (let i = 0; i < list.length; i++) {
+    const bldgs = list[i]?.buildings;
+    if (!Array.isArray(bldgs)) continue;
+    for (let j = 0; j < bldgs.length; j++) {
+      const box = buildingBox(bldgs[j]);
+      if (box) out.push(box);
+    }
+  }
+  return out;
+}
+
+/**
+ * Merge UC Davis campus building footprints into the game's chunk map.
+ * - Without `base` (campus viewer): groups all records untouched (`campusOnly: true`).
+ * - With `base` (live 3D game): enforces `RESERVED_ZONES`, deduplicates all building-vs-building
+ *   overlaps with a 0.6m margin, and strips trees/lamps that sit inside buildings or reserved zones.
+ *
  * @param {any[]} records
  * @param {any} [base] parsed chunk JSON to merge into
  */
-export function campusChunks(records,base=null) {
-  const chunks=base?.chunks ?? {};
-  const reserved=Object.values(CAMPUS_LANDMARKS).filter(l=>l.id!=='DEATH_STAR').map(l=>({
-    ...latLonToWorld(l.lat,l.lon),radius:({
-      MU_SPAWN:18,SHIELDS_LIBRARY:24,SILO_CASINO:19,TERCERO_COWS:27,
-      ARBORETUM_FENCE:12,AMTRAK_DEPOT:16,
-    })[l.id],
-  }));
-  const size=WORLD_ORIGIN.chunkSizeMeters;
-  for(const b of records) {
-    const {x,z,left,right,top,bottom}=bounds(b);
-    if(base && reserved.some(p=>p.x+p.radius>=left && p.x-p.radius<=right &&
-      p.z+p.radius>=top && p.z-p.radius<=bottom)) continue;
-    const cx=Math.floor(x/size),cz=Math.floor(z/size);
-    const chunk=chunks[cx+','+cz]??={cx,cz,buildings:[]};
+export function campusChunks(records, base = null) {
+  const size = WORLD_ORIGIN.chunkSizeMeters;
+
+  // Campus-only catalog viewer mode: preserve every campus.json record intact
+  if (!base) {
+    /** @type {Record<string, any>} */
+    const chunks = {};
+    for (let i = 0; i < records.length; i++) {
+      const b = records[i];
+      const { x, z } = bounds(b);
+      const cx = Math.floor(x / size);
+      const cz = Math.floor(z / size);
+      const key = `${cx},${cz}`;
+      const chunk = chunks[key] ?? (chunks[key] = { cx, cz, buildings: [] });
+      chunk.buildings.push(b);
+    }
+    return { chunks, chunkSize: size, campusOnly: true };
+  }
+
+  const grid = createSpatialGrid(64);
+  /** @type {Record<string, any>} */
+  const chunks = {};
+  /** @type {Array<[string, any]>} */
+  const sourceEntries = Array.isArray(base.chunks)
+    ? base.chunks.map((ch) => [`${ch.cx},${ch.cz}`, ch])
+    : Object.entries(base.chunks ?? {});
+
+  // 1. Retain non-overlapping Downtown (x > 400) buildings filtered against RESERVED_ZONES
+  for (let i = 0; i < sourceEntries.length; i++) {
+    const [key, srcChunk] = sourceEntries[i];
+    const keptBuildings = [];
+    const srcBuildings = Array.isArray(srcChunk.buildings) ? srcChunk.buildings : [];
+
+    for (let j = 0; j < srcBuildings.length; j++) {
+      const b = srcBuildings[j];
+      const box = buildingBox(b);
+      if (!box) continue;
+      if (box.x <= 400) continue;
+      if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
+      if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
+      if (grid.overlapsAny(box, BUILDING_SEPARATION_MARGIN)) continue;
+      grid.insert(box);
+      keptBuildings.push(b);
+    }
+
+    chunks[key] = {
+      ...srcChunk,
+      buildings: keptBuildings,
+    };
+  }
+
+  // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero overlaps
+  const orderedRecords = [...records].sort(
+    (a, b) =>
+      (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
+      (b.name ? 1 : 0) - (a.name ? 1 : 0) ||
+      (b.measured ? 1 : 0) - (a.measured ? 1 : 0),
+  );
+
+  for (let i = 0; i < orderedRecords.length; i++) {
+    const b = orderedRecords[i];
+    const box = buildingBox(b);
+    if (!box) continue;
+    if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
+    if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
+    const isDeathStarWing = b.name === 'Social Sciences & Humanities';
+    if (!isDeathStarWing && grid.overlapsAny(box, BUILDING_SEPARATION_MARGIN)) continue;
+
+    grid.insert(box);
+    const cx = Math.floor(box.x / size);
+    const cz = Math.floor(box.z / size);
+    const key = `${cx},${cz}`;
+    const chunk = chunks[key] ?? (chunks[key] = { cx, cz, buildings: [], trees: [], lamps: [] });
     chunk.buildings.push(b);
   }
-  return {...base,chunks,chunkSize:size,campusOnly:!base};
+
+  // 3. Remove any tree or streetlamp sitting inside an accepted building or reserved landmark zone
+  const filterPointList = (list, margin) => list.filter((item) => {
+    const px = Array.isArray(item) ? Number(item[0]) : Number(item?.x);
+    const pz = Array.isArray(item) ? Number(item[1]) : Number(item?.z);
+    if (!Number.isFinite(px) || !Number.isFinite(pz)) return false;
+    if (grid.containsPoint(px, pz, margin)) return false;
+    for (let i = 0; i < RESERVED_ZONES.length; i++) {
+      if (pointInBox(px, pz, RESERVED_ZONES[i], 0)) return false;
+    }
+    return true;
+  });
+
+  for (const chunk of Object.values(chunks)) {
+    if (Array.isArray(chunk.trees)) {
+      chunk.trees = filterPointList(chunk.trees, TREE_BUILDING_MARGIN);
+    }
+    if (Array.isArray(chunk.lamps)) {
+      chunk.lamps = filterPointList(chunk.lamps, LAMP_BUILDING_MARGIN);
+    }
+    if (Array.isArray(chunk.streetlamps)) {
+      chunk.streetlamps = filterPointList(chunk.streetlamps, LAMP_BUILDING_MARGIN);
+    }
+  }
+
+  return { ...base, chunks, chunkSize: size, campusOnly: false };
 }

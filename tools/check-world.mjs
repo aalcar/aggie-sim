@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { navigation } from '../src/world/navigation.js';
+import { campusChunks, collectBuildingBoxes, RESERVED_ZONES } from '../src/world/campus.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../contracts/WORLD_CONTRACT.js';
 
@@ -41,3 +42,73 @@ for (const {id,x,z,radius=3} of targets) {
   assert(ok,'No approach to '+id);
 }
 console.log('All targets reachable on the sampled grid');
+
+// Audit merged campus + Davis corridor chunks for ZERO building overlaps and ZERO trees/lamps inside buildings.
+const campusData = JSON.parse(await readFile(new URL('../data/campus.json', import.meta.url), 'utf8'));
+const baseChunks = JSON.parse(await readFile(new URL('../data/davis_chunks.json', import.meta.url), 'utf8'));
+const merged = campusChunks(campusData, baseChunks);
+const buildingBoxes = collectBuildingBoxes(merged);
+
+let buildingOverlaps = 0;
+for (let i = 0; i < buildingBoxes.length; i++) {
+  const a = buildingBoxes[i];
+  for (let j = i + 1; j < buildingBoxes.length; j++) {
+    const b = buildingBoxes[j];
+    // Concave Death Star wings interlock around a courtyard (verified by check-campus.mjs wallDistance).
+    if (a.name === 'Social Sciences & Humanities' && b.name === 'Social Sciences & Humanities') continue;
+    if (a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ) {
+      buildingOverlaps++;
+    }
+  }
+}
+
+let reservedOverlaps = 0;
+for (let i = 0; i < buildingBoxes.length; i++) {
+  const a = buildingBoxes[i];
+  for (let z = 0; z < RESERVED_ZONES.length; z++) {
+    const rz = RESERVED_ZONES[z];
+    if (a.minX < rz.maxX && a.maxX > rz.minX && a.minZ < rz.maxZ && a.maxZ > rz.minZ) {
+      reservedOverlaps++;
+    }
+  }
+}
+
+let totalTrees = 0;
+let treesInBuildings = 0;
+let totalLamps = 0;
+let lampsInBuildings = 0;
+for (const chunk of Object.values(merged.chunks)) {
+  for (const t of chunk.trees ?? []) {
+    totalTrees++;
+    const tx = Array.isArray(t) ? Number(t[0]) : Number(t.x);
+    const tz = Array.isArray(t) ? Number(t[1]) : Number(t.z);
+    const hitBldg = buildingBoxes.some(
+      (b) => tx >= b.minX - 1.8 && tx <= b.maxX + 1.8 && tz >= b.minZ - 1.8 && tz <= b.maxZ + 1.8,
+    );
+    const hitZone = RESERVED_ZONES.some(
+      (rz) => tx >= rz.minX && tx <= rz.maxX && tz >= rz.minZ && tz <= rz.maxZ,
+    );
+    if (hitBldg || hitZone) treesInBuildings++;
+  }
+  const chunkLamps = [...(chunk.lamps ?? []), ...(chunk.streetlamps ?? [])];
+  for (const l of chunkLamps) {
+    totalLamps++;
+    const lx = Array.isArray(l) ? Number(l[0]) : Number(l.x);
+    const lz = Array.isArray(l) ? Number(l[1]) : Number(l.z);
+    const hitBldg = buildingBoxes.some(
+      (b) => lx >= b.minX - 1.2 && lx <= b.maxX + 1.2 && lz >= b.minZ - 1.2 && lz <= b.maxZ + 1.2,
+    );
+    const hitZone = RESERVED_ZONES.some(
+      (rz) => lx >= rz.minX && lx <= rz.maxX && lz >= rz.minZ && lz <= rz.maxZ,
+    );
+    if (hitBldg || hitZone) lampsInBuildings++;
+  }
+}
+
+assert.equal(buildingOverlaps, 0, `Expected 0 building-vs-building overlaps, found ${buildingOverlaps}`);
+assert.equal(reservedOverlaps, 0, `Expected 0 buildings overlapping RESERVED_ZONES, found ${reservedOverlaps}`);
+assert.equal(treesInBuildings, 0, `Expected 0 trees inside buildings/reserved zones, found ${treesInBuildings}`);
+assert.equal(lampsInBuildings, 0, `Expected 0 lamps inside buildings/reserved zones, found ${lampsInBuildings}`);
+console.log(
+  `Merged world audit OK: ${buildingBoxes.length} buildings (0 overlaps, 0 reserved collisions), ${totalTrees} trees (0 inside buildings), ${totalLamps} lamps (0 inside buildings)`,
+);

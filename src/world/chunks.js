@@ -4,7 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
-import {loadCampus,campusChunks} from './campus.js';
+import { loadCampus, campusChunks, RESERVED_ZONES } from './campus.js';
 import {
   WORLD_ORIGIN,
   CAMPUS_LANDMARKS,
@@ -16,6 +16,59 @@ import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 const P = STYLE_GUIDE.palette;
 const BUDGET = STYLE_GUIDE.performanceBudgets;
 const CHUNK_SIZE = WORLD_ORIGIN.chunkSizeMeters; // 250m
+const RAMP_CLEAR_ZONES = RESERVED_ZONES.filter((z) => z.kind === 'ramp');
+
+function isValidCollider(box) {
+  return Boolean(
+    box &&
+    Number.isFinite(box.minX) &&
+    Number.isFinite(box.maxX) &&
+    Number.isFinite(box.minZ) &&
+    Number.isFinite(box.maxZ) &&
+    box.maxX - box.minX >= 0.25 &&
+    box.maxZ - box.minZ >= 0.25,
+  );
+}
+
+function aabbOverlaps(a, b, margin = 0) {
+  return (
+    a.minX < b.maxX + margin &&
+    a.maxX + margin > b.minX &&
+    a.minZ < b.maxZ + margin &&
+    a.maxZ + margin > b.minZ
+  );
+}
+
+/** Liang-Barsky 2D segment vs AABB intersection test */
+function segmentIntersectsAabb(x0, z0, x1, z1, box) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const edges = [
+    [-dx, x0 - box.minX],
+    [dx, box.maxX - x0],
+    [-dz, z0 - box.minZ],
+    [dz, box.maxZ - z0],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = edges[i][0];
+    const q = edges[i][1];
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
 
 // Deterministic small hash for subtle color / tree variation
 function hashVal(x, z) {
@@ -214,6 +267,17 @@ function normalizeBuilding(raw) {
     if (z > maxZ) maxZ = z;
     sumX += x;
     sumZ += z;
+  }
+
+  if (
+    !Number.isFinite(minX) ||
+    !Number.isFinite(maxX) ||
+    !Number.isFinite(minZ) ||
+    !Number.isFinite(maxZ) ||
+    maxX - minX < 0.25 ||
+    maxZ - minZ < 0.25
+  ) {
+    return null;
   }
 
   const height = Math.max(3.2, Number(raw.height ?? raw.h ?? (raw.levels != null ? raw.levels * 3.5 : 8)));
@@ -561,6 +625,8 @@ export function createChunkManager(scene, terrain, lighting) {
   /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
   let roadSegments = [];
+  let usingFallbackData = false;
+  let isCampusOnlyMode = false;
   /** @type {number} */
   let chunkSize = CHUNK_SIZE;
   let lastPlayerCx = Number.NaN;
@@ -571,6 +637,26 @@ export function createChunkManager(scene, terrain, lighting) {
   let totalTrees = 0;
 
   const getGround = (x, z) => (terrain && typeof terrain.getGroundHeight === 'function' ? terrain.getGroundHeight(x, z) : 0);
+
+  function overlapsAnyRamp(box) {
+    for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
+      if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
+    }
+    return false;
+  }
+
+  function overlapsAnyRoadCenterline(box) {
+    for (let i = 0; i < roadSegments.length; i++) {
+      const pts = roadSegments[i].points;
+      if (!Array.isArray(pts) || pts.length < 2) continue;
+      for (let k = 0; k < pts.length - 1; k++) {
+        if (segmentIntersectsAabb(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], box)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /** Build merged corridor roads, green bike lanes, Silo roundabouts, and Amtrak rails */
   function buildRoadNetwork(roads, roundabouts) {
@@ -764,7 +850,13 @@ export function createChunkManager(scene, terrain, lighting) {
       if (!b) continue;
       const baseY = getGround(b.cx, b.cz);
       appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder);
-      colliders.push({...b.aabb,footprint:b.footprint,holes:b.holes});
+      if (
+        isValidCollider(b.aabb) &&
+        (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
+        (!usingFallbackData || !overlapsAnyRoadCenterline(b.aabb))
+      ) {
+        colliders.push({ ...b.aabb, footprint: b.footprint, holes: b.holes });
+      }
       totalBuildings++;
     }
 
@@ -825,7 +917,27 @@ export function createChunkManager(scene, terrain, lighting) {
       const l = rawLamps[i];
       const lx = Array.isArray(l) ? Number(l[0]) : Number(l.x ?? 0);
       const lz = Array.isArray(l) ? Number(l[1]) : Number(l.z ?? 0);
+      if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
       if (terrain?.isWater?.(lx, lz)) continue;
+      let blockedLamp = false;
+      for (let cIdx = 0; cIdx < colliders.length; cIdx++) {
+        const col = colliders[cIdx];
+        if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
+          blockedLamp = true;
+          break;
+        }
+      }
+      if (blockedLamp) continue;
+      if (!isCampusOnlyMode) {
+        for (let zIdx = 0; zIdx < RESERVED_ZONES.length; zIdx++) {
+          const rz = RESERVED_ZONES[zIdx];
+          if (lx >= rz.minX && lx <= rz.maxX && lz >= rz.minZ && lz <= rz.maxZ) {
+            blockedLamp = true;
+            break;
+          }
+        }
+        if (blockedLamp) continue;
+      }
       const baseY = getGround(lx, lz);
       const lh = Number(l.height ?? 5.6);
 
@@ -935,15 +1047,24 @@ export function createChunkManager(scene, terrain, lighting) {
       || (data.chunks && typeof data.chunks === 'object' && Object.keys(data.chunks).length > 0)
     );
 
+    usingFallbackData = !hasChunks;
     if (!hasChunks) {
       data = createFallbackCorridorData();
     }
 
-    if (campusRecords) data=campusChunks(campusRecords);
-    else {
-      try { data=campusChunks(await loadCampus(),data); }
-      catch(error) { console.warn('Campus layer unavailable',error); }
+    if (campusRecords) {
+      data = campusChunks(campusRecords);
+      usingFallbackData = false;
+    } else {
+      try {
+        data = campusChunks(await loadCampus(), data);
+      } catch (error) {
+        console.warn('Campus layer unavailable', error);
+        usingFallbackData = true;
+        data = campusChunks([], data);
+      }
     }
+    isCampusOnlyMode = Boolean(data.campusOnly);
     clearChunks();
     chunkSize = Number(data.chunkSizeMeters ?? data.chunkSize ?? CHUNK_SIZE) || CHUNK_SIZE;
 
@@ -1042,7 +1163,10 @@ export function createChunkManager(scene, terrain, lighting) {
         const cols = rec.colliders;
         for (let i = 0; i < cols.length; i++) {
           const c = cols[i];
+          if (!isValidCollider(c)) continue;
           if (c.maxX >= x - r && c.minX <= x + r && c.maxZ >= z - r && c.minZ <= z + r) {
+            if (!isCampusOnlyMode && overlapsAnyRamp(c)) continue;
+            if (usingFallbackData && overlapsAnyRoadCenterline(c)) continue;
             out.push(c);
           }
         }

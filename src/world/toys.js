@@ -250,10 +250,71 @@ function createGpsArrowGeometry() {
   return geo;
 }
 
+/** Procedural blue-and-gold UC Davis Lore Plaque emblem texture (uncollected or golden-checkmarked) */
+function createLorePlaqueTexture(unlocked = false) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  if (unlocked) {
+    grad.addColorStop(0, '#5a4106');
+    grad.addColorStop(0.5, '#c48d09');
+    grad.addColorStop(1, '#3b2903');
+  } else {
+    grad.addColorStop(0, '#022851');
+    grad.addColorStop(0.5, '#094385');
+    grad.addColorStop(1, '#021d3b');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Double Aggie Gold border frame
+  ctx.strokeStyle = unlocked ? '#FFE97D' : '#FFBF00';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(12, 12, 232, 232);
+  ctx.strokeStyle = unlocked ? '#FFF4BD' : '#32D7FF';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(26, 26, 204, 204);
+
+  // Header
+  ctx.fillStyle = unlocked ? '#FFF7D1' : '#FFBF00';
+  ctx.font = 'bold 26px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('UC DAVIS', 128, 62);
+
+  // Center icon: glowing '?' or golden checkmark
+  ctx.fillStyle = unlocked ? '#FFE97D' : '#FFFFFF';
+  ctx.font = 'bold 96px Inter, sans-serif';
+  ctx.fillText(unlocked ? '✓' : '★', 128, 138);
+
+  // Footer label
+  ctx.fillStyle = unlocked ? '#FFF0A8' : '#32D7FF';
+  ctx.font = 'bold 22px Inter, sans-serif';
+  ctx.fillText(unlocked ? 'LORE FOUND' : 'DAVIS LORE', 128, 204);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const _shieldsWorld = latLonToWorld(CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lat, CAMPUS_LANDMARKS.SHIELDS_LIBRARY.lon);
+const _deathStarWorld = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
+const _siloWorld = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
+const _cowsWorld = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
+const _fenceWorld = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
+const _depotWorld = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
+const _crazyWorld = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
+
 // ===========================================================================
-// STATIC DEFINITIONS: 12 STUNT RAMPS & 10 TURBO BOOST STRIPS
+// STATIC DEFINITIONS: 12 STUNT RAMPS, 10 TURBO BOOST STRIPS & 10 LORE PLAQUES
 // ===========================================================================
-const RAMP_SPECS = [
+export const RAMP_SPECS = [
   { id: 'quad_south', name: 'Main Quad South Launch', x: 0, z: 65, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 38 },
   { id: 'quad_death_star', name: 'Quad-to-Death-Star Jump', x: 62, z: -12, yaw: -Math.PI * 0.24, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.0, boostSpeed: 38 },
   { id: 'shields_plaza', name: 'Shields Plaza Ramp', x: 24, z: 210, yaw: Math.PI, width: 7.5, length: 11.0, height: 2.6, launchVy: 13.5, boostSpeed: 40 },
@@ -261,24 +322,37 @@ const RAMP_SPECS = [
   { id: 'arboretum_north', name: 'Arboretum Creek Mega Jump (North)', x: 42, z: 492, yaw: 0, width: 9.0, length: 14.0, height: 3.8, launchVy: 18.5, boostSpeed: 48 },
   { id: 'silo_circle', name: 'Silo Bike Circle Launch', x: -235, z: 325, yaw: -Math.PI * 0.3, width: 7.0, length: 10.5, height: 2.5, launchVy: 13.5, boostSpeed: 40 },
   { id: 'silo_roof', name: 'Silo Speakeasy Roof Jump', x: -315, z: 340, yaw: Math.PI * 0.5, width: 7.0, length: 11.0, height: 2.8, launchVy: 14.5, boostSpeed: 42 },
-  { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -720, z: 605, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
+  { id: 'tercero_cows', name: 'Tercero Cow Pasture Jump', x: -746, z: 611, yaw: Math.PI * 0.5, width: 7.5, length: 11.0, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'death_star_courtyard', name: 'Death Star Approach Launch', x: 80, z: -51, yaw: 0, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'corridor_highway', name: 'Corridor Highway Jump', x: 480, z: -60, yaw: -Math.PI * 0.4, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
   { id: 'g_street_entry', name: 'Downtown G St. Entry Launch', x: 840, z: -220, yaw: -Math.PI * 0.35, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
   { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990, z: -175, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
 ];
 
-const BOOST_PAD_SPECS = [
+export const BOOST_PAD_SPECS = [
   { id: 'boost_mu_launch', name: 'MU Spawn Turbo Strip', x: 0, z: 28, yaw: Math.PI, width: 4.8, length: 9.5 },
   { id: 'boost_quad_mid', name: 'Main Quad Turbo Strip', x: 0, z: 145, yaw: Math.PI, width: 4.8, length: 9.5 },
   { id: 'boost_quad_east', name: 'Death Star Express Strip', x: 58, z: -8, yaw: -Math.PI * 0.24, width: 4.8, length: 9.5 },
   { id: 'boost_death_star_east', name: 'East Corridor Boost', x: 315, z: 25, yaw: -Math.PI * 0.42, width: 4.8, length: 9.5 },
   { id: 'boost_corridor_mid', name: 'Downtown Highway Boost', x: 640, z: -135, yaw: -Math.PI * 0.38, width: 4.8, length: 9.5 },
   { id: 'boost_g_street', name: 'G Street Getaway Strip', x: 885, z: -240, yaw: -Math.PI * 0.3, width: 4.8, length: 9.5 },
-  { id: 'boost_quad_silo', name: 'Silo Bikeway Boost', x: -135, z: 235, yaw: Math.PI * 0.72, width: 4.8, length: 9.5 },
+  { id: 'boost_quad_silo', name: 'Silo Bikeway Boost', x: -195, z: 295, yaw: Math.PI * 0.72, width: 4.8, length: 9.5 },
   { id: 'boost_silo_circle', name: 'Silo Roundabout Turbo', x: -275, z: 318, yaw: Math.PI * 0.5, width: 4.8, length: 9.5 },
   { id: 'boost_arboretum_run', name: 'Arboretum Jump Run-Up', x: 42, z: 360, yaw: Math.PI, width: 5.2, length: 9.5 },
-  { id: 'boost_arboretum_escape', name: 'Arboretum Escape Strip', x: 65, z: 470, yaw: -Math.PI * 0.12, width: 4.8, length: 9.5 },
+  { id: 'boost_arboretum_escape', name: 'Arboretum Escape Strip', x: 65, z: 505, yaw: -Math.PI * 0.12, width: 4.8, length: 9.5 },
+];
+
+export const LORE_PLAQUE_SPECS = [
+  { id: 'LORE_GUNROCK', title: 'Gunrock the Mustang', x: -10, z: 10 },
+  { id: 'LORE_EGGHEADS', title: 'Shields Egghead Sculptures', x: _shieldsWorld.x + 18, z: _shieldsWorld.z - 6 },
+  { id: 'LORE_DEATH_STAR', title: 'The Death Star Architect Myth', x: _deathStarWorld.x, z: _deathStarWorld.z },
+  { id: 'LORE_CHEETO', title: 'Cheeto the Physics Cat', x: -52, z: 145 },
+  { id: 'LORE_BIKE_CIRCLE', title: 'Silo Bike Circle Survival Rules', x: -245, z: 315 },
+  { id: 'LORE_SPEAKEASY', title: 'The Silo Sub-Basement Speakeasy', x: _siloWorld.x + 12, z: _siloWorld.z + 12 },
+  { id: 'LORE_COW_WIND', title: 'Tercero Cow Wind Forecast', x: _cowsWorld.x, z: _cowsWorld.z + 22 },
+  { id: 'LORE_TURKEY_WAR', title: 'The Great Davis Wild Turkey Turf War', x: _fenceWorld.x - 28, z: _fenceWorld.z - 22 },
+  { id: 'LORE_2AM_HEIST', title: 'The 2026 G Street 30-Second Heist', x: _crazyWorld.x - 14, z: _crazyWorld.z + 8 },
+  { id: 'LORE_UNITRANS', title: '1967 Vintage London Double-Deckers', x: _depotWorld.x - 26, z: _depotWorld.z + 16 },
 ];
 
 // 28 ground-trail coins + 32 midair ramp-arc coins (8 ramps x 4) = 60 Golden Aggie Tokens
@@ -292,9 +366,9 @@ const GROUND_TOKEN_COORDS = [
   // Quad -> Death Star (4 coins)
   [55, -5], [71, -25], [79, -55], [110, -85],
   // Shields -> Silo Bike Circle (5 coins)
-  [-60, 225], [-130, 260], [-200, 295], [-260, 322], [-287, 345],
+  [-60, 225], [-120, 210], [-200, 295], [-260, 322], [-287, 345],
   // Death Star -> Corridor -> Downtown G Street (6 coins)
-  [315, 25], [405, -22], [565, -98], [680, -155], [780, -195], [892, -242],
+  [315, 25], [405, -22], [565, -98], [680, -155], [770, -172], [892, -242],
 ];
 
 const ARC_RAMP_IDS = [
@@ -530,6 +604,108 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   let coinStreakTimer = 0;
 
   // =========================================================================
+  // C2. 10 GLOWING ROTATING BLUE-AND-GOLD UC DAVIS LORE PLAQUES
+  // =========================================================================
+  const lorePedestalGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.56, 0.85, 8));
+  const lorePedestalMat = trackMat(new THREE.MeshStandardMaterial({
+    color: P.aggieNavy,
+    roughness: 0.45,
+    metalness: 0.35,
+  }));
+  const lorePedestalInst = new THREE.InstancedMesh(lorePedestalGeo, lorePedestalMat, LORE_PLAQUE_SPECS.length);
+  lorePedestalInst.castShadow = true;
+  lorePedestalInst.receiveShadow = true;
+
+  const loreHaloGeo = trackGeo(new THREE.RingGeometry(0.75, 1.08, 24));
+  loreHaloGeo.rotateX(-Math.PI / 2);
+  const loreHaloLockedMat = trackMat(new THREE.MeshBasicMaterial({
+    color: 0x32d7ff,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }));
+  const loreHaloUnlockedMat = trackMat(new THREE.MeshBasicMaterial({
+    color: P.aggieGold,
+    transparent: true,
+    opacity: 0.25,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }));
+
+  const lorePlaqueGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.92, 0.14));
+  const loreTexLocked = trackTex(createLorePlaqueTexture(false));
+  const loreTexUnlocked = trackTex(createLorePlaqueTexture(true));
+  const lorePlaqueLockedMat = trackMat(new THREE.MeshStandardMaterial({
+    color: loreTexLocked ? 0xffffff : P.aggieNavy,
+    map: loreTexLocked,
+    emissive: new THREE.Color(P.aggieGold),
+    emissiveMap: loreTexLocked,
+    emissiveIntensity: 0.95,
+    roughness: 0.25,
+    metalness: 0.35,
+  }));
+  const lorePlaqueUnlockedMat = trackMat(new THREE.MeshStandardMaterial({
+    color: loreTexUnlocked ? 0xffffff : P.aggieGold,
+    map: loreTexUnlocked,
+    emissive: new THREE.Color(P.aggieGold),
+    emissiveMap: loreTexUnlocked,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+    metalness: 0.55,
+  }));
+
+  /** @type {Array<{ id: string, x: number, z: number, baseY: number, phase: number, unlocked: boolean, plaqueMesh: any, haloMesh: any }>} */
+  const lorePlaques = [];
+  for (let i = 0; i < LORE_PLAQUE_SPECS.length; i++) {
+    const spec = LORE_PLAQUE_SPECS[i];
+    const gy = safeGroundY(terrain, spec.x, spec.z);
+
+    dummy.position.set(spec.x, gy + 0.425, spec.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    lorePedestalInst.setMatrixAt(i, dummy.matrix);
+
+    const plaqueMesh = new THREE.Mesh(lorePlaqueGeo, lorePlaqueLockedMat);
+    plaqueMesh.name = `LorePlaque_${spec.id}`;
+    plaqueMesh.position.set(spec.x, gy + 1.65, spec.z);
+    plaqueMesh.castShadow = true;
+    root.add(plaqueMesh);
+
+    const haloMesh = new THREE.Mesh(loreHaloGeo, loreHaloLockedMat);
+    haloMesh.position.set(spec.x, gy + 0.08, spec.z);
+    haloMesh.renderOrder = 3;
+    root.add(haloMesh);
+
+    lorePlaques.push({
+      id: spec.id,
+      x: spec.x,
+      z: spec.z,
+      baseY: gy + 1.65,
+      phase: i * 0.72,
+      unlocked: false,
+      plaqueMesh,
+      haloMesh,
+    });
+  }
+  lorePedestalInst.instanceMatrix.needsUpdate = true;
+  lorePedestalInst.frustumCulled = false;
+  root.add(lorePedestalInst);
+
+  function applyUnlockedLore(unlockedIds) {
+    const idSet = new Set(Array.isArray(unlockedIds) ? unlockedIds : []);
+    for (let i = 0; i < lorePlaques.length; i++) {
+      const lp = lorePlaques[i];
+      const nextUnlocked = idSet.has(lp.id);
+      if (lp.unlocked === nextUnlocked) continue;
+      lp.unlocked = nextUnlocked;
+      lp.plaqueMesh.material = nextUnlocked ? lorePlaqueUnlockedMat : lorePlaqueLockedMat;
+      lp.haloMesh.material = nextUnlocked ? loreHaloUnlockedMat : loreHaloLockedMat;
+    }
+  }
+
+  // =========================================================================
   // D. TOWERING VERTICAL DESTINATION SKY-BEAMS (Radius 2.2m, Height 130m)
   // =========================================================================
   const crazyDeedsPos = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
@@ -658,6 +834,11 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     unsubs.push(bus.on('time:tick', (detail) => {
       if (typeof detail?.isRobberyWindow === 'boolean') {
         busRobberyWindow = detail.isRobberyWindow;
+      }
+    }));
+    unsubs.push(bus.on('lore:update', (detail) => {
+      if (detail && Array.isArray(detail.unlockedIds)) {
+        applyUnlockedLore(detail.unlockedIds);
       }
     }));
   }
@@ -930,6 +1111,22 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       tokenInst.setMatrixAt(i, dummy.matrix);
     }
     tokenInst.instanceMatrix.needsUpdate = true;
+
+    // 3b. Animate all 10 UC Davis Lore Plaques (lively spin for uncollected, calm golden glow for unlocked)
+    lorePlaqueLockedMat.emissiveIntensity = 0.85 + Math.sin(clock * 3.8) * 0.35;
+    for (let i = 0; i < lorePlaques.length; i++) {
+      const lp = lorePlaques[i];
+      if (lp.unlocked) {
+        lp.plaqueMesh.position.y = lp.baseY + Math.sin(clock * 1.4 + lp.phase) * 0.08;
+        lp.plaqueMesh.rotation.set(0, clock * 0.65 + lp.phase, 0);
+        lp.haloMesh.scale.set(0.92, 1, 0.92);
+      } else {
+        lp.plaqueMesh.position.y = lp.baseY + Math.sin(clock * 2.8 + lp.phase) * 0.2;
+        lp.plaqueMesh.rotation.set(0.14 * Math.sin(clock * 2.0 + lp.phase), clock * 1.85 + lp.phase, 0);
+        const hs = 0.94 + Math.sin(clock * 3.4 + lp.phase) * 0.1;
+        lp.haloMesh.scale.set(hs, 1, hs);
+      }
+    }
 
     // 4. Resolve active gameplay flags
     const px = Number.isFinite(playerState?.x) ? playerState.x : 0;
