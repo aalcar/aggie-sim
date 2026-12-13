@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { wallDistance } from './footprint.js';
-import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { CAMPUS_LANDMARKS, DavisBus, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
 const P = STYLE_GUIDE.palette;
@@ -32,9 +32,10 @@ function seededRng(seed = 2026) {
 /**
  * @param {any} scene
  * @param {any} terrain
- * @param {{ getColliders?: ((x: number, z: number, radius?: number) => any[]) | null }} [options]
+ * @param {{ getColliders?: ((x: number, z: number, radius?: number) => any[]) | null, bus?: { emit: (name: string, detail?: any) => void } }} [options]
  */
-export function createAmbient(scene, terrain, { getColliders = null } = {}) {
+export function createAmbient(scene, terrain, { getColliders = null, bus = DavisBus } = {}) {
+  let cowEmitT = 0;
   const root = new THREE.Group();
   root.name = 'AggieAmbientLife';
   scene.add(root);
@@ -716,6 +717,11 @@ export function createAmbient(scene, terrain, { getColliders = null } = {}) {
     // -----------------------------------------------------------------------
     // Update 12 Tercero Dairy Cows
     // -----------------------------------------------------------------------
+    cowEmitT -= safeDt;
+    if (cowEmitT <= 0) {
+      cowEmitT = 0.2; // 5 Hz: crime tips these live cows, minimap draws them
+      bus.emit('cows:update', { cows: cows.map((c, id) => ({ id, x: c.x, z: c.z, tipped: c.tipTimer > 0 })) });
+    }
     for (let i = 0; i < COW_COUNT; i++) {
       const c = cows[i];
       c.grazePhase += safeDt * 2.1;

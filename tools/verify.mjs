@@ -302,10 +302,15 @@ section('petty crimes');
   const ev = r.bus.last('crime:done');
   check('counterfeit resolves (cash or 2★)', (ev.kind === 'COUNTERFEIT' && r.wallet.aggieBucks > before) || (ev.kind === 'COUNTERFEIT_CAUGHT' && r.crime.heat.stars >= 2), ev.kind);
 }
+{ // 20th cow tip summons the Herd Enforcer
+  const r = rig({ seed: 5 });
+  for (let i = 0; i < 20; i++) { r.bus.emit('cows:update', { cows: [{ id: i, x: 500, z: 500, tipped: false }] }); r.goto(500, 500); r.tick(0.1); r.holdE(1.6); r.crime.heat.clear(); }
+  check('20th cow tip emits cow:guardian', !!r.bus.last('cow:guardian'));
+}
 { // Cow tip + coffee
   const r = rig({ seed: 2 });
-  const cow = r.spot('TERCERO_COW_0'); r.goto(cow.x, cow.z); r.tick(0.1); r.holdE(1.6);
-  check('cow tip pays $10 + emits cow:tipped', r.wallet.aggieBucks === 30 && !!r.bus.last('cow:tipped'));
+  r.bus.emit('cows:update', { cows: [{ id: 3, x: 500, z: 500, tipped: false }] }); r.goto(500, 500); r.tick(0.1); r.holdE(1.6);
+  check('cow tip pays $10 + tips that live cow', r.wallet.aggieBucks === 30 && r.bus.last('cow:tipped')?.cowIndex === 3);
   r.crime.heat.clear();
   const co = r.spot('COHO_COFFEE'); r.goto(co.x, co.z); r.tick(0.1); r.holdE(0.9);
   check('coffee costs $5 and gives speed', r.wallet.aggieBucks === 25 && r.bus.last('player:speedMultiplier')?.multiplier === 1.25);

@@ -59,6 +59,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   let equippedBikeSpec = null;
   const cooldowns = new Map();
   let cowTips = 0;
+  /** @type {{ id: string, kind: string, x: number, z: number, radius: number, name: string, cowIndex: number }[]} live herd from 'cows:update' */
+  let liveCows = [];
   const camsTripped = new Set();
   const achieved = new Set();
 
@@ -227,7 +229,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   function tipCow(spot) {
     cooldowns.set(spot.id, tuning.cowCooldownS);
     wallet.add(tuning.cowPayout);
-    bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z });
+    bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z, cowIndex: spot.cowIndex });
     toast(`Cow tipped. +$${tuning.cowPayout} (a dairy student paid you to stop).`, 'good');
     done('COW_TIP', { value: tuning.cowPayout });
     if (rng() < tuning.cowWitnessChance) { heat.atLeast(1); toast('An Aggie Host saw that. 1★', 'bad'); }
@@ -291,7 +293,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     /** @type {{ spot: Spot, spec: Spec } | null} */
     let best = null;
     let bestD = Infinity;
-    for (const s of SPOTS) {
+    for (const s of [...SPOTS, ...liveCows]) {
       const d = Math.hypot(player.x - s.x, player.z - s.z);
       if (d <= s.radius && d < bestD) { const spec = specFor(s); if (spec) { best = { spot: s, spec }; bestD = d; } }
     }
@@ -379,6 +381,11 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
 
   const offs = [
     bus.on('player:move', (d) => { if (!bust && Number.isFinite(d?.x) && Number.isFinite(d?.z)) { player.x = d.x; player.z = d.z; } }),
+    bus.on('cows:update', (d) => {
+      liveCows = (Array.isArray(d?.cows) ? d.cows : [])
+        .filter((c) => !c.tipped && Number.isFinite(c.x) && Number.isFinite(c.z))
+        .map((c) => ({ id: `TERCERO_COW_${c.id}`, kind: 'COW', x: c.x, z: c.z, radius: 2.6, name: 'Tercero cow', cowIndex: c.id }));
+    }),
     bus.on('time:tick', (d) => { if (Number.isFinite(d?.hourFloat)) hour = d.hourFloat; }),
     bus.on('input:interact', (d) => { eDown = !!d?.down; }),
     bus.on('input:spray', spray),

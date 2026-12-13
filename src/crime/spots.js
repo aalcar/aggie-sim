@@ -23,10 +23,7 @@ for (const s of Object.values(PARODY_TARGETS)) {
   SPOTS.push({ id: `${s.id}:COUNTER`, kind: 'COUNTERFEIT', storeId: s.id, x: x - 6, z, radius: 3, name: `${s.displayName} counter` });
 }
 
-const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
-[[-16, -8], [-6, 10], [4, -12], [14, 6], [22, -4]].forEach(([dx, dz], i) => SPOTS.push({
-  id: `TERCERO_COW_${i}`, kind: 'COW', x: cows.x + dx, z: cows.z + dz, radius: 3, name: 'Tercero cow',
-}));
+// Cows are not fixed spots: crime tips the live wandering herd from 'cows:update' (src/world/ambient.js).
 
 const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
 SPOTS.push({ id: 'COHO_COFFEE', kind: 'COFFEE', x: mu.x + 10, z: mu.z + 4, radius: 4, name: 'CoHo' });

@@ -324,7 +324,8 @@ export function createWorldInteract({
       const fallback = getPlayerPos();
       const cx = Number.isFinite(d?.x) ? d.x : fallback.x;
       const cz = Number.isFinite(d?.z) ? d.z : fallback.z;
-      if (ambient && typeof ambient.getNearestCow === 'function') {
+      if (Number.isInteger(d?.cowIndex)) ambient?.tipCow?.(d.cowIndex);
+      else if (ambient && typeof ambient.getNearestCow === 'function') {
         const cow = ambient.getNearestCow(cx, cz, 25);
         if (cow) {
           const cowIdx = cow.index ?? cow.idx ?? cow.id;
