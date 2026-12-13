@@ -175,6 +175,23 @@ export function createLore({ bus = DavisBus, wallet = sharedWallet(), storage = 
     return true;
   }
 
+  /** Admin unlock of all UC Davis lore plaques without spamming 10 individual toasts. */
+  function unlockAll() {
+    let added = 0;
+    for (const entry of LORE_ENTRIES) {
+      if (!unlocked.has(entry.id)) {
+        unlocked.add(entry.id);
+        added++;
+      }
+    }
+    if (added > 0) {
+      save();
+      emitUpdate();
+      bus.emit('achievement:unlock', { id: 'DAVIS_HISTORIAN', name: 'UC Davis Lore Historian' });
+    }
+    return unlocked.size;
+  }
+
   const offs = [
     bus.on('player:move', (d) => {
       if (!Number.isFinite(d?.x) || !Number.isFinite(d?.z)) return;
@@ -187,6 +204,15 @@ export function createLore({ bus = DavisBus, wallet = sharedWallet(), storage = 
     bus.on('lore:collect', (d) => {
       if (typeof d?.id === 'string') collect(d.id);
     }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      if (cmd === 'lore') {
+        unlockAll();
+        bus.emit('toast', { text: `[ADMIN] Unlocked all ${total}/${total} UC Davis Lore plaques! 📜`, tone: 'good' });
+      } else if (cmd === 'unlockall' || cmd === 'maxout') {
+        unlockAll();
+      }
+    }),
   ];
 
   emitUpdate();
@@ -194,6 +220,7 @@ export function createLore({ bus = DavisBus, wallet = sharedWallet(), storage = 
   return {
     getState,
     collect,
+    unlockAll,
     dispose() { offs.forEach((f) => f()); },
   };
 }

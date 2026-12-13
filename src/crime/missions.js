@@ -113,11 +113,69 @@ export function createMissions({ bus = DavisBus, wallet = sharedWallet(), storag
     if (changed) emitMissions();
   }
 
+  /** @param {string} [rawQuery] */
+  function resolveRankIndex(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q || q === 'max' || q.includes('kingpin')) return RANKS.length - 1;
+    const asNum = Number(q);
+    if (Number.isFinite(asNum)) {
+      const idx = asNum >= 1 ? Math.round(asNum) - 1 : 0;
+      return Math.max(0, Math.min(RANKS.length - 1, idx));
+    }
+    if (q.includes('fresh')) return 0;
+    if (q.includes('soph')) return 1;
+    if (q.includes('jun')) return 2;
+    if (q.includes('super')) return 4;
+    if (q.includes('sen')) return 3;
+    if (q.includes('grad')) return 5;
+    return RANKS.length - 1;
+  }
+
   const offs = [
     bus.on('crime:done', (d) => record(d?.kind, d)),
     bus.on('slots:result', (r) => {
       if (r?.isJackpot) record('JACKPOT', r);
       if (r?.payout > r?.bet) record('SLOTS_WIN', { value: r.payout - r.bet });
+    }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];
+      if (cmd === 'xp') {
+        const amt = Math.max(1, Math.round(Number(args[0]) || 2500));
+        addXp(amt);
+        save();
+        bus.emit('toast', { text: `[ADMIN] +${amt.toLocaleString()} XP (${RANKS[rankFor(xp)].name})`, tone: 'good' });
+      } else if (cmd === 'rank') {
+        const idx = resolveRankIndex(args.join(' '));
+        xp = RANKS[idx].xp;
+        save();
+        emitRank();
+        bus.emit('rank:up', { rank: idx, name: RANKS[idx].name });
+        bus.emit('toast', {
+          text: `[ADMIN] Rank set to Lv.${idx + 1} ${RANKS[idx].name} (+${Math.round(idx * LOOT_BONUS_PER_RANK * 100)}% loot)!`,
+          tone: 'good',
+        });
+      } else if (cmd === 'missions' || cmd === 'completemissions') {
+        rollDay();
+        for (const m of today) {
+          progress[m.id] = m.goal;
+          if (!claimed.has(m.id)) {
+            claimed.add(m.id);
+            wallet.add(m.reward);
+          }
+        }
+        save();
+        emitMissions();
+        bus.emit('toast', { text: '[ADMIN] Completed all daily missions! 🎯', tone: 'good' });
+      } else if (cmd === 'unlockall' || cmd === 'maxout') {
+        const maxIdx = RANKS.length - 1;
+        if (xp < RANKS[maxIdx].xp) {
+          xp = RANKS[maxIdx].xp;
+          save();
+          emitRank();
+          bus.emit('rank:up', { rank: maxIdx, name: RANKS[maxIdx].name });
+        }
+      }
     }),
   ];
 

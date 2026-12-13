@@ -471,5 +471,75 @@ section('campus heists + arcade chaos');
   check('turkey:splat clamps reward to $60', r3.wallet.aggieBucks === 185);
 }
 
+section('admin commands');
+{
+  const { createMissions, RANKS } = await import('../src/crime/missions.js');
+  const { createGarage, BIKE_CATALOG } = await import('../src/crime/bikes.js');
+  const { createLore, LORE_ENTRIES } = await import('../src/crime/lore.js');
+  const bus = new Bus();
+  const storage = memStorage();
+  const t = fakeTimers();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 50, freeSpins: 0, tools: ['BRICK'] }));
+  const wallet = createWallet({ bus, storage });
+  const crime = createCrime({ bus, rng: seeded(11), wallet });
+  const missions = createMissions({ bus, wallet, storage, now: () => 1700000000000 });
+  const garage = createGarage({ bus, wallet, storage });
+  const lore = createLore({ bus, wallet, storage });
+  const casino = createCasino({ bus, wallet, storage, rng: seeded(12), ...t });
+
+  bus.emit('admin:command', { cmd: 'cash', args: ['25000'] });
+  check('/cash 25000 adds AggieBucks', wallet.aggieBucks === 25050);
+
+  bus.emit('admin:command', { cmd: 'cash', args: ['set', '1234'] });
+  check('/cash set 1234 sets exact wallet balance', wallet.aggieBucks === 1234);
+
+  bus.emit('admin:command', { cmd: 'spins', args: ['15'] });
+  check('/spins 15 adds free spins', wallet.freeSpins === 15);
+
+  bus.emit('admin:command', { cmd: 'heat', args: ['4'] });
+  check('/heat 4 sets 4-star pursuit', crime.heat.stars === 4 && bus.last('heat:change')?.stars === 4);
+
+  bus.emit('admin:command', { cmd: 'god', args: ['on'] });
+  for (let s = 0; s < 20; s += 0.05) crime.update(0.05);
+  check('/god on prevents bust during 4-star pursuit', crime.godMode && !crime.bust && crime.heat.stars === 4);
+
+  bus.emit('admin:command', { cmd: 'clearheat', args: [] });
+  check('/clearheat wipes pursuit', crime.heat.stars === 0);
+
+  bus.emit('admin:command', { cmd: 'bike', args: ['bmx'] });
+  check('/bike bmx grants and equips BMX_TRICKSTER free', garage.getState().equippedBike === 'BMX_TRICKSTER' && wallet.aggieBucks === 1234);
+
+  bus.emit('admin:command', { cmd: 'tools', args: [] });
+  check('/tools unlocks all HEIST_TOOLS', Object.keys(C.HEIST_TOOLS).every((id) => wallet.has(id)));
+
+  bus.emit('admin:command', { cmd: 'lore', args: [] });
+  check('/lore unlocks all 10 plaques', lore.getState().count === LORE_ENTRIES.length);
+
+  bus.emit('admin:command', { cmd: 'rank', args: ['4'] });
+  check('/rank 4 sets Senior rank', missions.rankInfo().rank === 3 && missions.rankInfo().name === 'Senior');
+
+  bus.emit('admin:command', { cmd: 'jackpot', args: ['77777'] });
+  check('/jackpot 77777 updates progressive pot', casino.pot === 77777 && bus.last('jackpot:update')?.pot === 77777);
+
+  // Reset storage/state and verify /unlockall maxes everything in one command
+  const b2 = new Bus();
+  const s2 = memStorage();
+  const w2 = createWallet({ bus: b2, storage: s2 });
+  createCrime({ bus: b2, rng: seeded(1), wallet: w2 });
+  const m2 = createMissions({ bus: b2, wallet: w2, storage: s2 });
+  const g2 = createGarage({ bus: b2, wallet: w2, storage: s2 });
+  const l2 = createLore({ bus: b2, wallet: w2, storage: s2 });
+  b2.emit('admin:command', { cmd: 'unlockall', args: [] });
+  check('/unlockall grants $50k, 50 spins, all bikes/tools/lore & Lv.7 Kingpin',
+    w2.aggieBucks >= 50000 &&
+    w2.freeSpins === 50 &&
+    Object.keys(C.HEIST_TOOLS).every((id) => w2.has(id)) &&
+    g2.getState().ownedBikes.length === Object.keys(BIKE_CATALOG).length &&
+    g2.getState().equippedBike === 'AGGIE_GOLDEN_CRUISER' &&
+    l2.getState().count === LORE_ENTRIES.length &&
+    m2.rankInfo().rank === RANKS.length - 1
+  );
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

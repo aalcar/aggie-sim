@@ -109,6 +109,41 @@ export const CUSTOM_COLORS = Object.freeze({
 /** @param {string} id @returns {BikeSpec | undefined} */
 const getBikeSpec = (id) => BIKE_CATALOG[/** @type {keyof typeof BIKE_CATALOG} */ (id)];
 
+/** @type {Readonly<Record<string, keyof typeof BIKE_CATALOG>>} */
+const BIKE_ALIASES = Object.freeze({
+  '1': 'RUSTY_SINGLE',
+  rusty: 'RUSTY_SINGLE',
+  single: 'RUSTY_SINGLE',
+  rusty_single: 'RUSTY_SINGLE',
+  rustysingle: 'RUSTY_SINGLE',
+  '2': 'FIXIE_RACER',
+  fixie: 'FIXIE_RACER',
+  racer: 'FIXIE_RACER',
+  fixie_racer: 'FIXIE_RACER',
+  fixieracer: 'FIXIE_RACER',
+  '3': 'BMX_TRICKSTER',
+  bmx: 'BMX_TRICKSTER',
+  trickster: 'BMX_TRICKSTER',
+  stunt: 'BMX_TRICKSTER',
+  bmx_trickster: 'BMX_TRICKSTER',
+  bmxtrickster: 'BMX_TRICKSTER',
+  aggie_bmx: 'BMX_TRICKSTER',
+  aggiebmx: 'BMX_TRICKSTER',
+  '4': 'CARGO_EBIKE',
+  cargo: 'CARGO_EBIKE',
+  ebike: 'CARGO_EBIKE',
+  cargo_ebike: 'CARGO_EBIKE',
+  cargoebike: 'CARGO_EBIKE',
+  '5': 'AGGIE_GOLDEN_CRUISER',
+  cruiser: 'AGGIE_GOLDEN_CRUISER',
+  golden: 'AGGIE_GOLDEN_CRUISER',
+  gold: 'AGGIE_GOLDEN_CRUISER',
+  golden_cruiser: 'AGGIE_GOLDEN_CRUISER',
+  goldencruiser: 'AGGIE_GOLDEN_CRUISER',
+  aggie_golden_cruiser: 'AGGIE_GOLDEN_CRUISER',
+  aggiegoldencruiser: 'AGGIE_GOLDEN_CRUISER',
+});
+
 /**
  * @template {{ id: string, cost: number }} T
  * @param {readonly T[]} list
@@ -319,6 +354,38 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
     return changed;
   }
 
+  /**
+   * Free admin grant & equip by ID or alias (e.g. 'cruiser', 'bmx', 'fixie', 'cargo', 'rusty').
+   * @param {string} [query]
+   * @returns {BikeSpec | null}
+   */
+  function grantAndEquip(query = 'cruiser') {
+    const key = String(query || 'cruiser').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const id = BIKE_ALIASES[key] || (getBikeSpec(String(query || '').trim().toUpperCase()) ? /** @type {keyof typeof BIKE_CATALOG} */ (String(query).trim().toUpperCase()) : undefined);
+    const spec = id ? getBikeSpec(id) : undefined;
+    if (!spec) return null;
+    ownedBikes.add(spec.id);
+    equippedBike = spec.id;
+    if (spec.id === 'CARGO_EBIKE' && !wallet.has('CARGO_EBIKE')) {
+      wallet.own('CARGO_EBIKE');
+    }
+    emitUpdate();
+    return spec;
+  }
+
+  /** Free admin unlock of every bike and rider cosmetic, equipping the Golden Cruiser. */
+  function unlockAll() {
+    for (const id of Object.keys(BIKE_CATALOG)) ownedBikes.add(id);
+    if (!wallet.has('CARGO_EBIKE')) wallet.own('CARGO_EBIKE');
+    for (const c of CUSTOM_COLORS.bike) ownedCosmetics.bike.add(c.id);
+    for (const c of CUSTOM_COLORS.hoodie) ownedCosmetics.hoodie.add(c.id);
+    for (const a of CUSTOM_COLORS.accessories) ownedCosmetics.accessories.add(a.id);
+    equippedBike = 'AGGIE_GOLDEN_CRUISER';
+    if (bikeColor === 'rust') bikeColor = 'gold';
+    if (accessory === 'none') accessory = 'crown';
+    emitUpdate();
+  }
+
   const offs = [
     bus.on('garage:buyBike', (d) => { if (d?.bikeId) buyBike(d.bikeId); }),
     bus.on('garage:equipBike', (d) => { if (d?.bikeId) equipBike(d.bikeId); }),
@@ -327,6 +394,17 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
       if (Array.isArray(d?.tools) && d.tools.includes('CARGO_EBIKE') && !ownedBikes.has('CARGO_EBIKE')) {
         ownedBikes.add('CARGO_EBIKE');
         emitUpdate();
+      }
+    }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      const args = Array.isArray(d?.args) ? d.args : [];
+      if (cmd === 'bike') {
+        const spec = grantAndEquip(args[0] ? String(args[0]) : 'cruiser');
+        if (spec) toast(`[ADMIN] Spawned & equipped ${spec.name}! 🚲`, 'good');
+        else toast('Usage: /bike <rusty|fixie|bmx|cargo|cruiser>', 'bad');
+      } else if (cmd === 'unlockall' || cmd === 'maxout') {
+        unlockAll();
       }
     }),
   ];
@@ -338,6 +416,8 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
     buyBike,
     equipBike,
     customize,
+    grantAndEquip,
+    unlockAll,
     dispose() { offs.forEach((f) => f()); },
   };
 }
