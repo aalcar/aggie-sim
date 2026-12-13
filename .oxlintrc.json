@@ -1,0 +1,29 @@
+{
+  "plugins": ["import", "unicorn", "promise", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn"
+  },
+  "env": { "browser": true, "es2024": true },
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "caughtErrors": "none" }],
+    "no-undef": "error",
+    "eqeqeq": ["error", "smart"],
+    "no-var": "error",
+    "prefer-const": "error",
+    "no-implicit-coercion": "warn",
+    "no-param-reassign": "off",
+    "no-console": "off",
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "import/no-duplicates": "error",
+    "promise/no-return-wrap": "error",
+    "unicorn/no-new-array": "error",
+    "unicorn/prefer-node-protocol": "error"
+  },
+  "overrides": [
+    { "files": ["tools/**", ".github/**", "**/*.mjs"], "env": { "node": true, "browser": false } }
+  ],
+  "ignorePatterns": ["data/**", "node_modules/**"]
+}
