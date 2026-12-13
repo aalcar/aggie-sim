@@ -46,7 +46,25 @@ for (const e of elements) {
 }
 // Clip each segment parametrically. Start a new line after leaving the map.
 const min = latLonToWorld(bbox[3],bbox[0]), max = latLonToWorld(bbox[1],bbox[2]);
-function paths(kind,line,name,noBikes) {
+// OSM left/right are relative to the way's original node order.
+function bikeway(t,kind) {
+  const oneWay=t.oneway==='yes' || t.oneway==='1' || t.oneway==='-1';
+  const circle=Boolean(t.junction?.includes('roundabout'));
+  if(kind==='bike') return {oneWay,circle,street:t.cyclestreet==='yes'};
+  if(kind!=='road') return;
+  if(t.highway.startsWith('motorway') || t.bicycle==='no') return false;
+  const side=key=>{
+    const value=t['cycleway:'+key] ?? t['cycleway:both'] ??
+      (oneWay && key===(t.oneway==='-1'?'right':'left') ? undefined : t.cycleway);
+    if(value==='shared_lane') return 'shared';
+    if(value==='lane') return t['cycleway:'+key+':buffer'] || t['cycleway:both:buffer'] ? 'buffered' : 'lane';
+    return undefined;
+  };
+  const left=side('left'),right=side('right');
+  if(oneWay || circle || left || right) return {left,right,oneWay,circle};
+}
+
+function paths(kind,line,name,bikes) {
   let part;
   for (let i=1;i<line.length;i++) {
     const [x,z] = line[i-1], [u,v] = line[i];
@@ -64,7 +82,7 @@ function paths(kind,line,name,noBikes) {
     const at = t => [+(x+t*(u-x)).toFixed(1),+(z+t*(v-z)).toFixed(1)];
     if (!part || start>0) {
       part = [at(start)];
-      map.paths.push(noBikes && kind==='road' ? [kind,part,name||'',false] : name && kind==='road' ? [kind,part,name] : [kind,part]);
+      map.paths.push(bikes!==undefined ? [kind,part,name||'',bikes] : name && kind==='road' ? [kind,part,name] : [kind,part]);
     }
     part.push(at(end));
     if (end<1) part = null;
@@ -81,7 +99,7 @@ for (const {tags:t = {},nodes:ids} of ways.values()) {
     t.highway === 'cycleway' ? 'bike' :
     ['footway','path','steps','pedestrian','platform'].includes(t.highway) ? 'walk' :
     ['service','track'].includes(t.highway) ? 'service' : t.highway ? 'road' : null;
-  if (kind) paths(kind,points(ids),t.name,t.highway?.startsWith('motorway')||t.bicycle==='no');
+  if (kind) paths(kind,points(ids),t.name,bikeway(t,kind));
 }
 if (!map.buildings.length || !map.paths.length) throw Error('Missing map features');
 await writeFile(new URL('../data/davis.json',import.meta.url),JSON.stringify(map));

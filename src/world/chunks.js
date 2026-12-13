@@ -1,3 +1,4 @@
+import {circleApproaches,junctions,markStreet,pavement,ribbonEdges} from './bikeways.js';
 /**
  * 250m Davis corridor chunk streamer + merged low-draw-call building, window, tree,
  * streetlamp, silhouette, road, green bike lane, Silo roundabout, and Amtrak rail renderer.
@@ -665,7 +666,7 @@ function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight,
     }
     const prev = pts[pts.length - 1];
     const dist = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-    if (dist < 0.25) continue;
+    if (dist < .01) continue;
     const steps = Math.max(1, Math.ceil(dist / 14));
     for (let s = 1; s <= steps; s++) {
       const f = s / steps;
@@ -674,28 +675,10 @@ function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight,
   }
   if (pts.length < 2) return;
 
-  const halfW = width * 0.5;
   const baseIdx = b.pos.length / 3;
-
+  const edges=ribbonEdges(pts,width,lateral);
   for (let i = 0; i < pts.length; i++) {
-    const [x, z] = pts[i];
-    const prev = pts[Math.max(0, i - 1)];
-    const next = pts[Math.min(pts.length - 1, i + 1)];
-    let tx = next[0] - prev[0];
-    let tz = next[1] - prev[1];
-    const tlen = Math.hypot(tx, tz) || 1;
-    tx /= tlen;
-    tz /= tlen;
-
-    // Right-hand perpendicular in XZ
-    const rx = -tz;
-    const rz = tx;
-
-    const lx = x + rx * (lateral - halfW);
-    const lz = z + rz * (lateral - halfW);
-    const rxp = x + rx * (lateral + halfW);
-    const rzp = z + rz * (lateral + halfW);
-
+    const [[lx,lz],[rxp,rzp]]=edges[i];
     const yl = (getGroundHeight ? getGroundHeight(lx, lz) : 0) + yOffset;
     const yr = (getGroundHeight ? getGroundHeight(rxp, rzp) : 0) + yOffset;
 
@@ -906,14 +889,17 @@ export function createChunkManager(scene, terrain, lighting) {
     }
 
     const asphaltBuilder = createBuilder();
+    /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
     const bikeBuilder = createBuilder();
     const railBuilder = createBuilder();
 
     const cWalk = new THREE.Color(0xc9bca6);
     const cAsphalt = new THREE.Color(P.asphaltRoad);
-    const cStripe = new THREE.Color(0xd9c27a);
-    const laneEdge = new THREE.Color(0xf5f1db);
-    const cBikeGreen = new THREE.Color(P.bikeLaneGreen);
+    const paint=Object.fromEntries(Object.entries(pavement).map(([key,hex])=>[key,new THREE.Color(hex)]));
+    const junction=junctions(roads.filter(r=>Array.isArray(r.points)));
+    const stroke=(line,w,offset,color,layer)=>{
+      appendRibbonPolyline(bikeBuilder,line,w,.065+.012*layer,paint[color],getGround,offset);
+    };
     const cIsland = new THREE.Color(P.deathStarConcrete);
     const cBallast = new THREE.Color(0x5a554c);
     const cRailSteel = new THREE.Color(0x9ca3ad);
@@ -934,6 +920,16 @@ export function createChunkManager(scene, terrain, lighting) {
     if(roads.length) {
       for(const [x,z] of [[-30,-230],[-20,-184],[-8,-210],[-350,300],[-316,300],[-298,300]]) addAutoLamp(x,z);
     }
+    // Fill only between matched inbound and outbound paths on the same arm.
+    circleApproaches(roads,(...corners)=>{
+      const base=bikeBuilder.pos.length/3;
+      for(const [x,z] of corners) {
+        bikeBuilder.pos.push(x,getGround(x,z)+.053,z);
+        bikeBuilder.norm.push(0,1,0);
+        bikeBuilder.col.push(...paint.street.toArray());
+      }
+      bikeBuilder.idx.push(base,base+2,base+1,base,base+3,base+2);
+    },stroke);
     const normalizedRoads = [];
 
     for (let i = 0; i < roads.length; i++) {
@@ -980,46 +976,22 @@ export function createChunkManager(scene, terrain, lighting) {
       } else if (rawType === 'walk') {
         appendRibbonPolyline(asphaltBuilder, pts, width, 0.04, cWalk, getGround);
       } else if (isBike) {
-        appendRibbonPolyline(bikeBuilder, pts, width, 0.065, cBikeGreen, getGround);
-      } else {
-        appendRibbonPolyline(asphaltBuilder, pts, width, 0.05, cAsphalt, getGround);
-        // Subtle center lane stripe
-        if (rawType !== 'service') appendRibbonPolyline(asphaltBuilder, pts, 0.24, 0.062, cStripe, getGround);
-        // Sample the same cross sections as the asphalt so both shoulders
-        // stay on the road around bends. Narrow streets get shared markings.
-        if (rawType === 'road' && r.bikes!==false) {
-          const separate=width>=7;
-          const offset=separate ? width/2-.85 : width*.27;
-          for(const side of [-1,1]) {
-            if(separate) {
-              appendRibbonPolyline(bikeBuilder,pts,1.52,.068,laneEdge,getGround,side*offset);
-              appendRibbonPolyline(bikeBuilder,pts,1.27,.075,cBikeGreen,getGround,side*offset);
-            }
-            let nextMark=10;
-            for(let k=1;k<pts.length;k++) {
-              const [x,z]=pts[k-1], dx=pts[k][0]-x, dz=pts[k][1]-z;
-              const len=Math.hypot(dx,dz);
-              if(len<.25) continue;
-              const ux=dx/len, uz=dz/len;
-              for(;nextMark<len;nextMark+=36) {
-                if(nextMark<1.4 || nextMark>len-1.4) continue;
-                const point=(along,across)=>[
-                  x+ux*(nextMark+side*along)-uz*(side*offset+across),
-                  z+uz*(nextMark+side*along)+ux*(side*offset+across),
-                ];
-                const color=separate?laneEdge:cBikeGreen;
-                for(const tip of [.15,1]) {
-                  appendRibbonPolyline(bikeBuilder,[point(tip-.6,-.4),point(tip,0),point(tip-.6,.4)],.16,.093,color,getGround);
-                }
-              }
-              nextMark-=len;
-            }
+        const surface=r.bikes?.street || r.bikes?.circle || r.bikes?.oneWay ? paint.street : paint.path;
+        appendRibbonPolyline(bikeBuilder,pts,width,.055,surface,getGround);
+        if(r.bikes?.street) {
+          for(const [x,z] of [pts[0],pts[pts.length-1]]) {
+            appendRing(bikeBuilder,x,z,0,width/2,20,.054,surface,getGround);
           }
         }
+      } else {
+        appendRibbonPolyline(asphaltBuilder, pts, width, 0.05, cAsphalt, getGround);
+      }
+      if(isBike || rawType==='road') {
+        markStreet({points:pts,width,kind:isBike?'bike':'road',bikes:r.bikes},junction,stroke);
       }
 
       // Collect roadside lamp positions spaced ~32m along roads & bike spines
-      if (isBike || rawType === 'road') {
+      if ((isBike && !r.bikes?.circle && !r.bikes?.oneWay) || rawType === 'road') {
         let accum = 20;
         for (let k = 0; k < pts.length - 1; k++) {
           const [x0, z0] = pts[k];
@@ -1055,7 +1027,7 @@ export function createChunkManager(scene, terrain, lighting) {
       const rz = Number(rb.z ?? 0);
       const innerR = Number(rb.innerRadius ?? 5.0);
       const outerR = Number(rb.outerRadius ?? rb.radius ?? 11.0);
-      appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, cBikeGreen, getGround);
+      appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, paint.street, getGround);
       appendRing(asphaltBuilder, rx, rz, Math.max(0.2, innerR - 0.8), innerR, 20, 0.078, cIsland, getGround);
       if (innerR > 1.2) {
         appendRing(asphaltBuilder, rx, rz, 0.1, innerR - 0.8, 20, 0.076, cTurfIsland, getGround);

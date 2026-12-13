@@ -1,3 +1,4 @@
+import {circleApproaches,junctions,markStreet,pavement,ribbonEdges} from './bikeways.js';
 import * as THREE from 'three';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
@@ -5,7 +6,7 @@ const p = STYLE_GUIDE.palette;
 const routes = {
   stream: [9, .045, p.arboretumWater], road: [8, .08, p.asphaltRoad],
   service: [4, .07, p.concreteShadow], walk: [2, .095, p.stuccoTrim],
-  bike: [3, .11, p.bikeLaneGreen], rail: [3, .12, p.cowSpotBlack],
+  bike: [3, .105, pavement.path], rail: [3, .12, p.cowSpotBlack],
 };
 
 // Batch opaque triangles by surface so the overview stays inexpensive.
@@ -50,21 +51,23 @@ export function buildDavis(map) {
     surface(ring,[],height,color);
   }
   flush('Ground and water');
-  for (const [type,line,,bikes] of map.paths) {
-    const [width,y,color] = routes[type];
-    for (let i=1;i<line.length;i++) {
-      const [x,z] = line[i-1], [u,v] = line[i];
-      const length = Math.hypot(u-x,v-z);
-      if (!length) continue;
-      const dx = (v-z)*width/(2*length), dz = (x-u)*width/(2*length);
-      quad([x-dx,y,z-dz],[x+dx,y,z+dz],[u+dx,y,v+dz],[u-dx,y,v-dz],color);
-      if(type==='road' && bikes!==false) {
-        for(const side of [-1,1]) {
-          const edge=(a,b,f)=>[a+side*dx*f,.106,b+side*dz*f];
-          quad(edge(x,z,.63),edge(x,z,.95),edge(u,v,.95),edge(u,v,.63),p.bikeLaneGreen);
-        }
-      }
+  const roads=map.paths.map(([kind,points,,bikes])=>({kind,points,bikes,width:kind==='bike' && (bikes?.street || bikes?.circle)?5.4:routes[kind][0]}));
+  const junction=junctions(roads);
+  function ribbon(points,width,offset,y,color) {
+    const edges=ribbonEdges(points,width,offset);
+    for(let i=1;i<edges.length;i++) {
+      const [[x,z],[u,v]]=edges[i-1], [[a,b],[c,d]]=edges[i];
+      quad([x,y,z],[u,y,v],[c,y,d],[a,y,b],color);
     }
+  }
+  const stroke=(line,w,offset,ink,layer)=>ribbon(line,w,offset,.11+.008*layer,pavement[ink]);
+  const corner=([x,z])=>[x,.102,z];
+  circleApproaches(roads,(a,b,c,d)=>quad(corner(a),corner(b),corner(c),corner(d),pavement.street),stroke);
+  for(const road of roads) {
+    const [,y,color]=routes[road.kind];
+    const campus=road.kind==='bike' && (road.bikes?.street || road.bikes?.circle || road.bikes?.oneWay);
+    ribbon(road.points,road.width,0,y,campus?pavement.street:color);
+    markStreet(road,junction,stroke);
   }
   flush('Transport and streams');
   for (const [h,name,outer,holes] of map.buildings) {

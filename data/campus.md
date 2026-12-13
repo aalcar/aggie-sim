@@ -17,3 +17,9 @@ The G Street, Pizza and Dining room views use the game’s shops and downtown st
 Train ride uses the same station groups, train movement and camera path as gameplay. The [Unitrans feed](https://unitrans.ucdavis.edu/gtfs) supplies route shapes within the survey area. Rides use game timing, with local adjustments for curb access and clearance. Rebuild with `node tools/build-unitrans.mjs /path/to/feed.zip` and run `node tools/check-unitrans.mjs` after changing buildings or routes.
 
 Lake Spafford, Redwood Grove and Boathouse Lake use the shared game terrain. The [Arboretum map](https://www.arboretum.ucdavis.edu/directions) and [waterway photographs](https://arboretum.ucdavis.edu/photo-galleries/arboretum-waterway-habitat-enhancement) informed the scenery. The western shore beyond the survey, grove planting positions and small hills are estimates.
+
+## Bike markings
+
+The [City of Davis bike map announcement](https://www.cityofdavis.org/Home/Components/News/News/9194/2985) distinguishes bike lanes, shared routes and off-street paths. The [UC Davis bike circle photo](https://grad.ucdavis.edu/news/graduate-studies-announces-2019-2020-graduate-education-honors-and-awards) and [Esri World Imagery near the Quad](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/100615/42416) informed the campus paving. No imagery is bundled.
+
+OpenStreetMap cycleway tags determine the side and type of each marked lane. The game estimates widths, stencil spacing, yield marks and short green approaches. Run `node tools/check-bikeways.mjs` after rebuilding the survey and chunks.
