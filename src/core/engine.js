@@ -17,6 +17,9 @@ function shortestAngleDiff(from, to) {
   return d;
 }
 
+/**
+ * @param {{ container?: HTMLElement | null, lighting?: any, terrain?: any }} [opts] lighting/terrain are Three-backed (untyped)
+ */
 export function createEngine({ container = null, lighting = null, terrain = null } = {}) {
   const host = container || (typeof document !== 'undefined' ? document.body : null);
   let activeLighting = lighting;
@@ -65,6 +68,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', onResize);
   }
+  /** @type {ResizeObserver | null} */
   let resizeObserver = null;
   if (typeof ResizeObserver !== 'undefined' && host) {
     resizeObserver = new ResizeObserver(onResize);
@@ -324,6 +328,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
   }
 
   // ---------- Clamped Render Loop ----------
+  /** @type {number | null} */
   let rafId = null;
   let running = false;
   let lastTimeMs = 0;

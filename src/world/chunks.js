@@ -558,9 +558,10 @@ export function createChunkManager(scene, terrain, lighting) {
     polygonOffsetUnits: -1,
   });
 
-  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: THREE.Group, silMesh: THREE.Mesh|null, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
+  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
   let roadSegments = [];
+  /** @type {number} */
   let chunkSize = CHUNK_SIZE;
   let lastPlayerCx = Number.NaN;
   let lastPlayerCz = Number.NaN;
@@ -865,6 +866,7 @@ export function createChunkManager(scene, terrain, lighting) {
       drawCalls++;
     }
 
+    /** @type {any} */ // THREE.Mesh (three is shimmed as any)
     let silMesh = null;
     const silGeo = buildBufferGeometry(silBuilder);
     if (silGeo) {
@@ -907,11 +909,16 @@ export function createChunkManager(scene, terrain, lighting) {
     totalTrees = 0;
   }
 
-  /** Load Davis chunk JSON from URL (falls back cleanly if missing or empty) */
+  /**
+   * Load Davis chunk JSON from URL (falls back cleanly if missing or empty)
+   * @param {string|null} [url]
+   * @param {any[]|null} [campusRecords]
+   */
   async function load(url = './data/davis_chunks.json', campusRecords=null) {
+    /** @type {any} */ // parsed chunk JSON, shape checked below
     let data = null;
     try {
-      const res = campusRecords ? null : await fetch(url);
+      const res = campusRecords ? null : await fetch(/** @type {string} */ (url));
       if (res?.ok) {
         data = await res.json();
       }

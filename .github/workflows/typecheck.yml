@@ -1,6 +1,6 @@
 name: typecheck
 # TypeScript 7 (native Go compiler) type-checks the plain JS via JSDoc: tsconfig.json, strict mode.
-# Ratchet: a PR fails only on type errors in files it touches; the full report prints every run.
+# The repo is at 0 errors: any new type error anywhere fails the check. Fix with JSDoc, never @ts-ignore.
 on:
   pull_request:
   push:
@@ -20,15 +20,5 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm i --no-save --no-package-lock typescript@7.0.2 @types/node@22
-      - name: Full report (non-blocking)
-        run: npx tsc -p . | tee tsc.txt || true
-      - name: Gate changed files
-        if: github.event_name == 'pull_request'
-        run: |
-          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.js' '*.mjs' '*.d.ts')
-          bad=0
-          for f in "${files[@]}"; do
-            if grep -F "$f(" tsc.txt; then bad=1; fi
-          done
-          if [ "$bad" = 1 ]; then echo "::error::Type errors in files this PR touches (above). Fix them: JSDoc types, no @ts-ignore."; exit 1; fi
-          echo "No type errors in the ${#files[@]} changed file(s)."
+      - name: Type-check (whole repo must be clean)
+        run: npx tsc -p .

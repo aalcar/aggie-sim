@@ -312,6 +312,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   root.name = 'AggieArcadeToys';
   scene.add(root);
 
+  /** @type {{ geometries: any[], materials: any[], textures: any[] }} */
   const disposables = { geometries: [], materials: [], textures: [] };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
@@ -536,7 +537,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   const deathStarPos = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
 
   const hideZones = Object.values(CAMPUS_LANDMARKS)
-    .filter((l) => l.clearsHeat)
+    .filter((l) => 'clearsHeat' in l && l.clearsHeat)
     .map((l) => ({
       id: l.id,
       name: l.name,
@@ -605,6 +606,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   // OBJECTIVE & BUS STATE TRACKING
   // =========================================================================
+  /** @type {{ id: string, name: string, x: number, z: number } | null} */
   let pinnedTarget = null;
   let busHeistPhase = 'IDLE';
   let busHeatStars = 0;
@@ -867,6 +869,11 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   let clock = 0;
 
+  /**
+   * @param {number} dt
+   * @param {any} [playerState] player snapshot from the controller (shape varies by caller)
+   * @param {any} [lightingState]
+   */
   function update(dt, playerState = null, lightingState = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     clock += safeDt;
