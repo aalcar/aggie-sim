@@ -1,3 +1,4 @@
+import {matchRoutes} from './match-unitrans.mjs';
 // node tools/build-unitrans.mjs Unitrans_GTFS.zip
 // Obtain the official feed from https://unitrans.ucdavis.edu/gtfs
 import {execFileSync} from 'node:child_process';
@@ -151,6 +152,8 @@ for(const r of unique) {
     r.at=r.at.map(idx=>idx>=i?idx+via.length:idx);
   }
 }
+const streets=JSON.parse(readFileSync(new URL('../data/davis_chunks.json',import.meta.url),'utf8'));
+matchRoutes(unique,streets.roads);
 const version=rows('feed_info')[0].feed_version;
 writeFileSync(new URL('../data/unitrans.json',import.meta.url),JSON.stringify({
   source:'https://unitrans.ucdavis.edu/gtfs',version,lines,stops,routes:unique,

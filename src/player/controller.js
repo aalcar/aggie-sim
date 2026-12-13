@@ -137,9 +137,9 @@ export function createPlayerController({
   let isBusted = false;
   /** @type {{ from: number, elapsed: number, trip?: any } | null} */
   let ride = null;
-  function endRide() {
+  function endRide(arrived=false) {
     if (ride?.trip) bus.emit('unitrans:motion', null);
-    else bus.emit('rail:motion', { active: false });
+    else bus.emit('rail:motion', { active: false, arrived });
     ride = null;
     visuals.root.visible = true;
   }
@@ -930,7 +930,7 @@ export function createPlayerController({
       groundY = sampleGround(phys.x, phys.z);
       phys.y = groundY;
       phys.isGrounded = true;
-      endRide();
+      endRide(true);
       bus.emit('toast', {
         text: destination.name + (destination === STOPS[1] ? ' · Fence on your left, return train behind you.' : ' · Welcome back!'),
         tone: 'good',

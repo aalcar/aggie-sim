@@ -29,6 +29,24 @@ export function service(data) {
   return {routes,stops,byId,nearest};
 }
 
+// Follow the front and rear axle stations through corners instead of
+// snapping the entire 11 m body to each successive line segment.
+export function coachPose(route,d) {
+  function sample(s) {
+    let lo=0,hi=route.points.length-1;
+    while(hi-lo>1) {
+      const mid=(lo+hi)>>1;
+      if(route.distance[mid]<=s) lo=mid;
+      else hi=mid;
+    }
+    const [x,z]=route.points[lo],[a,b]=route.points[hi];
+    const f=(s-route.distance[lo])/(route.distance[hi]-route.distance[lo]);
+    return [x+(a-x)*f,z+(b-z)*f];
+  }
+  const [x,z]=sample(d),[fx,fz]=sample(d+3.5),[rx,rz]=sample(d-3.5);
+  return {x:(2*x+fx+rx)/4,z:(2*z+fz+rz)/4,yaw:Math.atan2(rx-fx,rz-fz)};
+}
+
 // Accelerate and brake over the first and last 15% of each stop interval.
 export function journey(route,from,to) {
   const legs=[];
@@ -44,11 +62,7 @@ export function journey(route,from,to) {
     const t=Math.max(0,Math.min(1,(elapsed-leg.time)/leg.seconds));
     const u=(t<.15?t*t/.3:t>.85?.85-(1-t)**2/.3:t-.075)/.85;
     const d=leg.start+u*(leg.end-leg.start);
-    let j=route.at[leg.i]+1;
-    while(j<route.at[leg.i+1] && route.distance[j]<=d) j++;
-    const [x,z]=route.points[j-1],[a,b]=route.points[j];
-    const f=(d-route.distance[j-1])/(route.distance[j]-route.distance[j-1]||1);
-    return {x:x+(a-x)*f,z:z+(b-z)*f,yaw:Math.atan2(x-a,z-b),
+    return {...coachPose(route,d),
       next:route.stops[leg.i+1],done:elapsed>=duration};
   }
   return {route,origin:route.stops[from],destination:route.stops[to],duration,frame};

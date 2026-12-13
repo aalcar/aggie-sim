@@ -1,3 +1,4 @@
+import {siloBlocks,siloTower,truckOffsets} from '../src/world/silo-layout.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -181,7 +182,6 @@ const allTrees = Object.values(merged.chunks).flatMap((chunk) =>
 );
 
 const lmMu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-const lmSilo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
 const lmCows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
 const lmFence = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
 const lmDepot = latLonToWorld(CAMPUS_LANDMARKS.AMTRAK_DEPOT.lat, CAMPUS_LANDMARKS.AMTRAK_DEPOT.lon);
@@ -194,7 +194,9 @@ const mkBox = (name, cx, cz, w, d) => ({
 });
 const landmarkColliders = [
   mkBox('COHO_KIOSK', lmMu.x + 10, lmMu.z - 4.2, 5.2, 2.6),
-  mkBox('SILO_FOOD_TRUCK', lmSilo.x + 28.19, lmSilo.z + 22.4, 6.68, 2.42),
+  mkBox('SILO_TOWER',siloTower.x,siloTower.z,siloTower.r*2,siloTower.r*2),
+  ...siloBlocks.map(([name,x,z,w,d])=>mkBox(name,x,z,w,d)),
+  ...truckOffsets.map(z=>mkBox('SILO_FOOD_TRUCK',-257.6,361+z,2.4,5.25)),
   mkBox('TERCERO_DAIRY_BARN', lmCows.x, lmCows.z - 22, 22, 12),
   mkBox('TERCERO_PASTURE', lmCows.x, lmCows.z + 1, 44, 30),
   mkBox('ARBORETUM_CULVERT_W', lmFence.x - 7.5, lmFence.z, 2.2, 9.5),

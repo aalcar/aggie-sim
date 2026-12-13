@@ -501,7 +501,7 @@ export function campusChunks(records, base = null) {
       const b = srcBuildings[j];
       const box = buildingBox(b);
       if (!box) continue;
-      if (box.x <= 400 && !KEEP_CAMPUS_EDGE_NAMED.has(b.name)) continue;
+      if (box.x <= 400 && !b.parkingStructure && !KEEP_CAMPUS_EDGE_NAMED.has(b.name)) continue;
       if (!b.name && Math.hypot(box.x - 470.65, box.z + 319.4) < 6) continue;
       if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
       if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
@@ -517,10 +517,12 @@ export function campusChunks(records, base = null) {
     };
   }
 
+  const priority=new Set([618,777,1063,1128,1379,1268,2878]);
   // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero polygon overlaps
   const orderedRecords = records.toSorted(
     (a, b) =>
       (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
+      Number(priority.has(b.id))-Number(priority.has(a.id)) ||
       (b.name ? 1 : 0) - (a.name ? 1 : 0) ||
       (b.measured ? 1 : 0) - (a.measured ? 1 : 0),
   );

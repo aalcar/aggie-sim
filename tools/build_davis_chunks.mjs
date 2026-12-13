@@ -1,3 +1,6 @@
+import {siloBlocks,siloTower,shopFootprint,truckOffsets} from '../src/world/silo-layout.js';
+import {UNITRANS_STOPS,UNITRANS_ROUTES,roundPolylineCorners} from '../src/world/unitrans_routes.js';
+import {terminalIslands} from '../src/world/transit.js';
 import { storeFootprint } from '../src/world/storefronts.js';
 // Rebuild the live world offline from the same survey used by cartography.
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -74,7 +77,11 @@ const L=CAMPUS_LANDMARKS;
 reserve(L.MU_SPAWN,0,-24,34,16);
 reserve(L.MU_SPAWN,10,-4.2,5.2,2.6);
 reserve(L.SHIELDS_LIBRARY,0,16,38,16);
-reserve(L.SILO_CASINO,22,-16,20,11);
+const center=position(L.SILO_CASINO);
+for(const [,x,z,w,d] of siloBlocks) reserve(L.SILO_CASINO,x-center.x,z-center.z,w,d);
+reserve(L.SILO_CASINO,siloTower.x-center.x,siloTower.z-center.z,siloTower.r*2,siloTower.r*2);
+for(const z of truckOffsets) reserve(L.SILO_CASINO,-257.6-center.x,361+z-center.z,2.4,5.25);
+index({footprint:shopFootprint});
 reserve(L.TERCERO_COWS,0,-22,22,12);
 reserve(L.AMTRAK_DEPOT,0,-16,30,15.4);
 reserve(L.AMTRAK_DEPOT,7.7,10,1.6,6.4);
@@ -106,6 +113,11 @@ const orderedSurvey=survey.buildings.toSorted((a,b)=>(b[1]?1:0)-(a[1]?1:0));
 for(const [height,name,footprint,holes] of orderedSurvey) {
   const b={height,name,footprint,holes};
   const {x,z,left,right,top,bottom}=bounds(b);
+  if(['Gateway Parking Structure','Quad Parking Structure','Pavilion Parking Structure'].includes(name)) {
+    chunk(x,z).buildings.push({...b,parkingStructure:true,height:16});
+    index(b);
+    continue;
+  }
   if(x<=400 && !NAMED_WEST.has(name)) continue;
   if(!name && Math.hypot(x-470.65,z+319.4)<6) continue;
   if(overlapsIndexed(b,x<=400?-1.0:0.18)) continue;
@@ -120,13 +132,14 @@ for(const [x,z] of survey.trees) if(!blocked(x,z,1)) chunk(x,z).trees.push([x,z]
 
 const roads=[];
 const widths={road:8,service:4,walk:2,bike:3,rail:3};
-for(const [kind,line,name,bikes] of survey.paths) {
+for(const [kind,line,name,bikes,traffic] of survey.paths) {
   let width=widths[kind];
   if(!width) continue;
   if(kind==='bike' && (bikes?.street || bikes?.circle)) width=5.4;
+  if(traffic?.bus) width=kind==='bike' && bikes?.oneWay?5.6:8;
   // Keep the centerline continuous on narrow streets with tight setbacks.
   const minimum=kind==='bike'?3:4;
-  if(kind==='road' || (kind==='bike' && width>minimum)) {
+  if(kind==='road' || (width>minimum && (kind==='bike'||traffic?.bus))) {
     for(let i=1;i<line.length;i++) {
       const [x,z]=line[i-1], [u,v]=line[i];
       const n=Math.ceil(Math.hypot(u-x,v-z)*2);
@@ -154,11 +167,46 @@ for(const [kind,line,name,bikes] of survey.paths) {
         run=null;
       } else if(!run) {
         run=[point(k)];
-        roads.push({kind,width,name,bikes,points:run});
+        roads.push({kind,width,name,bikes,traffic,points:run});
       }
     }
     if(run) run.push(line[i]);
   }
+}
+// Keep trunks off paths, paved shoulders and doors. Index all path types,
+// including walks that the runtime asphalt filter deliberately skips.
+const paths=new Map();
+function cover(x,z,r) {
+  for(let i=cell(x-r);i<=cell(x+r);i++) for(let j=cell(z-r);j<=cell(z+r);j++){
+    const key=i+','+j;
+    if(!paths.has(key)) paths.set(key,[]);
+    paths.get(key).push([x,z,r]);
+  }
+}
+for(const {points,width,traffic,kind} of roads) {
+  const margin=traffic?.bus?3:kind==='road'?2:1;
+  for(let i=1;i<points.length;i++) {
+    const [x,z]=points[i-1],[u,v]=points[i],n=Math.ceil(Math.hypot(u-x,v-z));
+    for(let k=0;k<=n;k++) cover(x+(u-x)*k/(n||1),z+(v-z)*k/(n||1),width/2+margin);
+  }
+}
+for(const stop of UNITRANS_STOPS) cover(stop.shelterX,stop.shelterZ,5.7);
+for(const {x,z,length,yaw} of terminalIslands) {
+  for(let d=-length/2;d<=length/2;d++) cover(x+Math.sin(yaw)*d,z+Math.cos(yaw)*d,4);
+}
+for(const route of UNITRANS_ROUTES) {
+  const points=roundPolylineCorners(route.points,5.5,4);
+  points.forEach(([x,z],i)=>{
+    const [u,v]=points[(i+1)%points.length],n=Math.ceil(Math.hypot(u-x,v-z));
+    for(let k=0;k<n;k++) cover(x+(u-x)*k/n,z+(v-z)*k/n,4.5);
+  });
+}
+cover(-269,391,5); // Market forecourt
+for(const [x,z] of survey.trees) cover(x,z,4);
+for(const [x,z,h,redwood] of read('campus-trees')) {
+  if(blocked(x,z,2) || paths.get(cell(x)+','+cell(z))?.some(([u,v,r])=>Math.hypot(x-u,z-v)<r)) continue;
+  chunk(x,z).trees.push({x,z,h,kind:redwood?'redwood':'oak'});
+  cover(x,z,3.5);
 }
 const result=JSON.stringify({credit:survey.credit,chunkSizeMeters,chunks,roads,roundabouts:[]});
 if(process.argv.includes('--check')) {

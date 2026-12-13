@@ -9,7 +9,8 @@ canvas { display:block }
 nav,footer { position:fixed; left:12px; right:12px; width:fit-content; background:#0d1321db; padding:12px; border-radius:14px; backdrop-filter:blur(12px) }
 nav { top:12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px }
 strong { margin:0 8px; color:#ffbf00 }
-button { border:1px solid #ffffff40; border-radius:8px; padding:8px; background:transparent; color:white; cursor:pointer }
+select { background:#213547 }
+button,select { border:1px solid #ffffff40; border-radius:8px; padding:8px; background:transparent; color:white; cursor:pointer }
 button:hover,button:focus-visible { background:#ffffff25 }
 footer { bottom:12px; font-size:12px }
 a { color:inherit }
@@ -19,6 +20,8 @@ a { color:inherit }
 </script>
 <nav>
 <strong>Aggie Simulator</strong>
+<select id="tour" aria-label="Campus tour"><option value="">Campus tour</option></select>
+<button id="fifth">5th &amp; G</button>
 <button id="plaza">G Street</button>
 <button id="pizza">Pizza</button>
 <button id="dining">Dining room</button>

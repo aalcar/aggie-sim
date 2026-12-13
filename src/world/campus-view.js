@@ -1,3 +1,4 @@
+import {createUnitrans} from './unitrans.js';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {loadCampus,bounds} from './campus.js';
@@ -6,7 +7,7 @@ import {createTerrain} from './terrain.js';
 import {createLandmarks} from './landmarks.js';
 import {createBuildings} from './buildings/index.js';
 import {storeWorldPoint} from './storefronts.js';
-import {rideFrame,railCamera} from './rail.js';
+import {rideFrame,railCamera,liveries} from './rail.js';
 import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
 
 const $=s=>document.querySelector(s);
@@ -64,33 +65,82 @@ function show(label,target,eye,detail=true) {
   render();
 }
 try {
-  createLandmarks(models,terrain,null);
+  const landmarks=createLandmarks(models,terrain,null);
+  let trainIndex=0;
   detailedBuildings=createBuildings(models,terrain,null);
   const station=CAMPUS_LANDMARKS.AMTRAK_DEPOT;
   const {x,z}=latLonToWorld(station.lat,station.lon);
-  async function downtown(label,target,eye) {
+  async function worldView(label,target,eye) {
     show(label,target,eye);
     streetScene.visible=true;
     if(!streetLoad) {
       const city=createChunkManager(streetScene,terrain,null);
-      streetLoad=city.load('../../data/davis_chunks.json').then(()=>city.update(900,-289));
+      streetLoad=Promise.all([city.load('../../data/davis_chunks.json'),createUnitrans(streetScene,terrain)]).then(([,transit])=>({city,transit}));
     }
-    await streetLoad;
+    const {city,transit}=await streetLoad;
+    city.update(target[0],target[2]);
+    transit.update(0,{x:eye[0],z:eye[2]});
     render();
   }
+  /** @type {Array<[string,number[],number[]]>} */
+  const views=[
+    ['Silo district',[-275,1,369],[-265,93,300]],
+    ['Silo',[-292,6,339],[-275,7,305]],
+    ['Silo truck court',[-259,2.2,363],[-268,3,348]],
+    ["Shah’s Halal",[-259,2,372],[-266,2,372]],
+    ['Bike Barn',[-240,3,341],[-238,3,323]],
+    ['Silo Market',[-269,3,399],[-269,2.8,385]],
+    ['Bainer Hall • ESDC',[-284,3.1,475],[-286,3.4,465.5]],
+    ['ESDC machine shop',[-293,1.44,479],[-295,1.95,474.8]],
+    ['Peter A. Rock Hall',[-177,5,335],[-186,4,310]],
+    ['Chemistry',[-185,4,386],[-201,4,394]],
+    ['Bainer Hall',[-344,6,455],[-350,14,403]],
+    ['Kemper Hall',[-467,7,555],[-449,15,605]],
+    ['Ghausi Hall',[-350,6,602],[-315,12,571]],
+    ['Physics Building',[-157,10,562],[-153,16,504]],
+    ['Latitude Dining Commons',[-600,4,414],[-540,14,403]],
+    ['Pavilion Parking Structure',[-746,8,243],[-695,37,330]],
+    ['Gateway Parking Structure',[34,5,958],[94,34,1040]],
+    ['Quad Parking Structure',[6,7,-286],[67,31,-215]],
+    ['Segundo EV Garage',[-840,2,-345],[-818,9,-346]],
+    ['Hutchison & Dairy gate',[-629,2,314],[-654,4,309]],
+  ];
+  for(const [label] of views) $('#tour').append(new Option(label,label));
+  $('#tour').addEventListener('change',()=>{
+    const view=views.find(([name])=>name===$('#tour').value);
+    if(view) worldView(view[0],view[1],view[2]);
+    const train=liveries.indexOf($('#tour').value);
+    if(train>=0) previewTrain(train);
+  });
+  for(const name of liveries) $('#tour').append(new Option(name,name));
+  function previewTrain(index){
+    trainIndex=index;
+    landmarks.previewTrain(index);
+    const stop=rideFrame(0,0);
+    show(liveries[index],[stop.x+11,2.65,stop.z],[stop.x+32,7,stop.z-33]);
+  }
+  const initial=views.find(([name])=>name===new URLSearchParams(location.search).get('tour'));
+  if(initial){
+    $('#tour').value=initial[0];
+    await worldView(...initial);
+  }
+  $('#fifth').addEventListener('click',()=>worldView('5th & G · P line',[854,3,-618],[835,4,-626]));
   const pizzaTarget=storeWorldPoint('WOODCHUCKS_PIZZA',1.5,0);
   const pizzaEye=storeWorldPoint('WOODCHUCKS_PIZZA',-9,2);
   const diningTarget=storeWorldPoint('WOODCHUCKS_PIZZA',2.8,-2);
   const diningEye=storeWorldPoint('WOODCHUCKS_PIZZA',-0.8,1.2);
-  $('#plaza').addEventListener('click', ()=>downtown('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]));
-  $('#pizza').addEventListener('click', ()=>downtown("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]));
-  $('#dining').addEventListener('click', ()=>downtown('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]));
+  $('#plaza').addEventListener('click', ()=>worldView('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]));
+  $('#pizza').addEventListener('click', ()=>worldView("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]));
+  $('#dining').addEventListener('click', ()=>worldView('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]));
   $('#depot').addEventListener('click', ()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]));
   $('#rail').addEventListener('click', ()=>{
     const start=performance.now();
     const departure=rideFrame(0,0);
     const first=railCamera(departure.x,departure.z);
-    show('Capitol Corridor · Davis to Sacramento',first.target,first.eye);
+    if(animation) trainIndex=(trainIndex+1)%liveries.length;
+    landmarks.previewTrain(trainIndex);
+    $('#tour').value=liveries[trainIndex];
+    show(liveries[trainIndex]+' · Davis to Sacramento',first.target,first.eye);
     orbit.enabled=false;
     function tick(now) {
       const frame=rideFrame(0,(now-start)/1000);
@@ -116,7 +166,11 @@ try {
   $('#library').addEventListener('click', ()=>show('Shields Library',[30,8,226],[16,14,174]));
   $('#reading').addEventListener('click', ()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]));
   resize();
-  $('#depot').click();
+  const initialTrain=liveries.indexOf(new URLSearchParams(location.search).get('tour')??'');
+  if(initialTrain>=0) {
+    $('#tour').value=liveries[initialTrain];
+    previewTrain(initialTrain);
+  } else if(!initial) $('#depot').click();
   const records=await loadCampus();
   const manager=createChunkManager(catalog,terrain,null);
   await manager.load(null,records);
@@ -133,6 +187,7 @@ try {
     const label=name+' · '+b.id;
     if(!options.has(label)) options.set(label,b);
   }
+  for(const [name] of views) if(![...options.keys()].some(k=>k.startsWith(name))) options.set(name,null);
   for(const name of [...options.keys()].toSorted()) $('#places').append(new Option(name,name));
   $('form').addEventListener('submit', e=>{
     e.preventDefault();
@@ -140,6 +195,8 @@ try {
     const match=[...options].find(([key])=>key.toLowerCase().startsWith(q));
     if(!match){$('output').textContent='No matching campus name';return;}
     const [label,b]=match;
+    const view=views.find(([name])=>label.split(' · ')[0]===name);
+    if(view) return worldView(view[0],view[1],view[2]);
     const {x:bx,z:bz,left,right,top,bottom}=bounds(b);
     const distance=Math.max(right-left,bottom-top,b.height,18);
     manager.update(bx,bz);

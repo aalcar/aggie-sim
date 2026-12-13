@@ -1,3 +1,8 @@
+import {buildTrains} from './trains.js';
+import {shopFootprint} from './silo-layout.js';
+import {siloDistrict} from './silo.js';
+import {gates} from './gates.js';
+import { fifthG } from './fifth-g.js';
 /**
  * Procedural 3D Landmarks, Parody Storefronts, Spot Rings & Sweeping Security Cameras
  * for Aggie Simulator.
@@ -9,7 +14,7 @@ import * as THREE from 'three';
 import { shop, plaza } from './downtown.js';
 import { STORE_PLACEMENTS } from './storefronts.js';
 import { buildSacramento } from './sacramento.js';
-import { SAC, STOPS, stationServices } from './rail.js';
+import { SAC, STOPS, stationServices, trainRotation } from './rail.js';
 import { station, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
@@ -549,6 +554,17 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     batchArchitecture(dsGroup, disposables);
     registerCulled(dsGroup, ds.x, ds.z, 280);
   }
+  {
+    const site=siloDistrict(root,{box:addBox,cyl:addCyl,mats,geo:trackGeo,mat:trackMat,sign:createSignCanvas,
+      collide:addCollider,circle:addCircleCollider,disposables,
+      shopCollider(){
+        const xs=shopFootprint.map(p=>p[0]),zs=shopFootprint.map(p=>p[1]);
+        const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs);
+        addCollider((left+right)/2,(top+bottom)/2,right-left,bottom-top,'ESDC',6.7);
+        colliders.at(-1).footprint=shopFootprint;
+      }});
+    registerCulled(site,-267,395,410);
+  }
 
   // =========================================================================
   // 5. TERCERO_COWS (Dairy Cattle Barn, Split-Rail Fence, Hay Bales, Trough)
@@ -750,6 +766,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   /** @type {any} */ // THREE.Group
   let trainGroup = null;
+  const rotation=trainRotation();
+  let paintTrain;
   let trainTrackCenterX = 0;
   let trainTrackZ = 0;
   {
@@ -877,33 +895,12 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     batchArchitecture(trackGroup, disposables);
     registerCulled(trackGroup, trainTrackCenterX, trainTrackZ, 420);
 
-    // Capitol Corridor Train (blue/gold low-poly engine + 3 bi-level cars)
-    trainGroup = new THREE.Group();
-    trainGroup.position.set(trainTrackCenterX, trY, trainTrackZ);
+    trainGroup=new THREE.Group();
+    trainGroup.name='Amtrak';
+    trainGroup.position.set(trainTrackCenterX,trY,trainTrackZ);
     root.add(trainGroup);
-
-    // Locomotive at front (+X)
-    addBox(trainGroup, 14, 3.9, 3.1, 24, 2.35, 0, mats.navy);
-    addBox(trainGroup, 14.2, 0.55, 3.18, 24, 2.1, 0, mats.gold); // Capitol Corridor gold stripe
-    addBox(trainGroup, 2.2, 2.2, 2.9, 31.4, 1.9, 0, mats.navy); // nose
-    addBox(trainGroup, 0.3, 0.55, 1.8, 32.55, 2.4, 0, mats.neonGold, false, false); // headlights
-    addBox(trainGroup, 2.4, 1.0, 2.6, 29.8, 3.4, 0, mats.windowWarm, false, false); // cab windshield
-
-    // 3 Bi-Level Commuter Cars trailing behind
-    for (let c = 0; c < 3; c++) {
-      const cx = 8 - c * 16.5;
-      addBox(trainGroup, 15.2, 4.3, 3.1, cx, 2.55, 0, mats.steel);
-      addBox(trainGroup, 15.3, 0.9, 3.16, cx, 3.9, 0, mats.navy);
-      addBox(trainGroup, 15.3, 0.45, 3.18, cx, 2.2, 0, mats.gold);
-      // Glowing upper & lower deck windows
-      addBox(trainGroup, 12.8, 0.75, 3.18, cx, 3.2, 0, mats.windowWarm, false, false);
-      addBox(trainGroup, 11.4, 0.75, 3.18, cx, 1.35, 0, mats.windowWarm, false, false);
-      // Bogies / couplers
-      addBox(trainGroup, 2.0, 0.65, 2.2, cx + 4.8, 0.38, 0, mats.darkMetal);
-      addBox(trainGroup, 2.0, 0.65, 2.2, cx - 4.8, 0.38, 0, mats.darkMetal);
-      addBox(trainGroup, 1.4, 1.2, 1.6, cx + 8.2, 1.6, 0, mats.darkMetal);
-    }
-    batchArchitecture(trainGroup, disposables);
+    paintTrain=buildTrains(trainGroup,{box:addBox,cyl:addCyl,geo:trackGeo,mat:trackMat,sign:createSignCanvas,disposables});
+    paintTrain(rotation.index);
   }
 
   // =========================================================================
@@ -939,6 +936,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     if(inSac) services.load();
     else services.unload();
   }),bus.on('rail:motion',frame=>{
+    if(riding && !frame.active && frame.arrived){
+      rotation.next();
+      paintTrain(rotation.index);
+    }
     riding=frame.active;
     if(riding) {
       trainGroup.position.set(frame.x,0,frame.z);
@@ -991,6 +992,37 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   const shopGlass=trackMat(new THREE.MeshStandardMaterial({
     color:0x92c6d0,roughness:.18,transparent:true,opacity:.24,depthWrite:false,side:THREE.DoubleSide,
   }));
+  const moveGates=gates(root,{box:addBox,cyl:addCyl,mats,bus,unsubs,disposables,
+    stopSign(){
+      const board=createSignCanvas(128,128,ctx=>{
+        ctx.beginPath();
+        for(let i=0;i<8;i++){
+          const a=(i+.5)*Math.PI/4;
+          ctx.lineTo(64+62*Math.cos(a),64+62*Math.sin(a));
+        }
+        ctx.closePath();
+        ctx.fillStyle='#bd1826';ctx.fill();
+        ctx.strokeStyle='#ffffff';ctx.lineWidth=5;ctx.stroke();
+        ctx.fillStyle='#ffffff';ctx.font='bold 34px sans-serif';ctx.textAlign='center';
+        ctx.fillText('STOP',64,76);
+      },disposables,{emissive:false,transparent:true});
+      return new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(.87,.87)),board.material);
+    },
+    collide:addCollider,ground:(x,z)=>safeGroundY(terrain,x,z)});
+  const fifthBlock=fifthG(root,{
+    box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
+    ground:(x,z)=>safeGroundY(terrain,x,z),
+    sign(text) {
+      const board=createSignCanvas(384,96,(ctx,w,h)=>{
+        ctx.fillStyle='#146045';ctx.fillRect(0,0,w,h);
+        ctx.strokeStyle='#faf8e8';ctx.lineWidth=5;ctx.strokeRect(5,5,w-10,h-10);
+        ctx.fillStyle='#faf8e8';ctx.font='bold 68px sans-serif';ctx.textAlign='center';
+        ctx.fillText(text,w/2,71);
+      },disposables,{emissive:false});
+      return new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.1,.525)),board.material);
+    },
+  });
+  registerCulled(fifthBlock,827,-621,360);
   const plazaGroup = plaza(root,{
     box:addBox,cyl:addCyl,mats,geo:trackGeo,collide:addCollider,disposables,
     ground:(x,z)=>safeGroundY(terrain,x,z),
@@ -1125,7 +1157,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   {
     const mu = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-    const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
 
     const tapsYellowMat = trackMat(new THREE.MeshStandardMaterial({
       color: 0xffe600,
@@ -1319,110 +1350,6 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
 
     addCollider(tapsX, tapsZ, 2.2, 4.4, 'TAPS_CITATION_VAULT', 3.8);
 
-    // 4. Silo Food Truck behind (silo.x + 28, silo.z + 18)
-    const truckX = silo.x + 28;
-    const truckZ = silo.z + 22.4; // 4.4m south/behind the spot so serving plaza stays wide open!
-    const truckY = safeGroundY(terrain, truckX, truckZ);
-    const truckGroup = new THREE.Group();
-    truckGroup.position.set(truckX, truckY, truckZ);
-    root.add(truckGroup);
-
-    // 4 low-poly tires with steel hubs
-    for (const wx of [-2.1, 2.1]) {
-      for (const wz of [-1.18, 1.18]) {
-        const wheel = addCyl(truckGroup, 0.44, 0.44, 0.26, wx, 0.44, wz, mats.darkMetal, 10);
-        wheel.rotation.x = Math.PI / 2;
-        const rim = addCyl(truckGroup, 0.22, 0.22, 0.29, wx, 0.44, wz, mats.steel, 8);
-        rim.rotation.x = Math.PI / 2;
-      }
-    }
-    // Main kitchen box + gold/crimson body stripe + front cab (+X)
-    addBox(truckGroup, 5.2, 2.65, 2.38, -0.55, 1.78, 0, truckTealMat);
-    addBox(truckGroup, 5.26, 0.42, 2.42, -0.55, 1.05, 0, mats.gold);
-    addBox(truckGroup, 5.26, 0.16, 2.43, -0.55, 0.8, 0, mats.hotRed);
-    // Front cab & windshield (+X)
-    addBox(truckGroup, 1.55, 2.2, 2.24, 2.75, 1.56, 0, mats.white);
-    addBox(truckGroup, 0.16, 0.9, 1.92, 3.52, 2.02, 0, mats.windowWarm, false, false);
-    addBox(truckGroup, 0.18, 0.26, 0.42, 3.54, 0.98, -0.72, mats.neonGold, false, false);
-    addBox(truckGroup, 0.18, 0.26, 0.42, 3.54, 0.98, 0.72, mats.neonGold, false, false);
-    // Roof AC / exhaust hood
-    addBox(truckGroup, 1.3, 0.36, 1.1, -1.2, 3.28, 0, mats.steel);
-    // Glowing north (-Z) serving window + fold-down counter facing (silo.x + 28, silo.z + 18)
-    addBox(truckGroup, 3.1, 1.08, 0.16, -0.6, 2.02, -1.19, mats.windowWarm, false, false);
-    addBox(truckGroup, 3.25, 0.14, 0.55, -0.6, 1.44, -1.42, mats.steel);
-    // Pop-up striped food truck awning over serving window
-    const truckAwning = new THREE.Group();
-    truckAwning.position.set(-0.6, 2.72, -1.55);
-    truckAwning.rotation.x = -0.35;
-    for (let i = 0; i < 6; i++) {
-      addBox(truckAwning, 0.58, 0.08, 1.18, -1.45 + i * 0.58, 0, 0, i % 2 === 0 ? mats.hotRed : mats.gold);
-    }
-    truckGroup.add(truckAwning);
-
-    const truckSign = createSignCanvas(512, 112, (ctx, w, h) => {
-      ctx.fillStyle = '#022851';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 7;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 38px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText("SHAH'S / SILO TRUCK", w / 2, h * 0.42);
-      ctx.fillStyle = '#32D7FF';
-      ctx.font = '600 20px Inter, sans-serif';
-      ctx.fillText('HALAL • TACOS • BOBA • CASH ONLY', w / 2, h * 0.78);
-    }, disposables, { doubleSide: true });
-    nightNeonMaterials.push(truckSign.material);
-    const truckSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.6, 1.0)), truckSign.material);
-    truckSignMesh.position.set(-0.55, 3.65, -1.16);
-    truckSignMesh.rotation.y = Math.PI; // Face north (-Z) toward serving spot!
-    truckGroup.add(truckSignMesh);
-
-    // Non-solid A-frame chalkboard menu sign & stainless condiment counter beside truck (serving plaza clear)
-    const aFrame = new THREE.Group();
-    aFrame.position.set(-3.65, 0, -1.65);
-    aFrame.rotation.y = 0.35;
-    const legF = addBox(aFrame, 0.86, 1.12, 0.08, 0, 0.54, 0.2, mats.espresso, false, true);
-    legF.rotation.x = -0.22;
-    const legB = addBox(aFrame, 0.86, 1.12, 0.08, 0, 0.54, -0.2, mats.espresso, false, true);
-    legB.rotation.x = 0.22;
-    const menuSign = createSignCanvas(256, 256, (ctx, w, h) => {
-      ctx.fillStyle = '#1C2229';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#C99700';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(8, 8, w - 16, h - 16);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 28px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText("SHAH'S MENU", w / 2, 52);
-      ctx.fillStyle = '#F4EFE4';
-      ctx.font = '600 21px Inter, sans-serif';
-      ctx.fillText('CHICKEN OVER RICE', w / 2, 108);
-      ctx.fillText('FALAFEL WRAP', w / 2, 150);
-      ctx.fillStyle = '#32D7FF';
-      ctx.fillText('WHITE SAUCE + BOBA', w / 2, 198);
-    }, disposables, { emissive: false, doubleSide: true });
-    const menuFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.74, 0.88)), menuSign.material);
-    menuFace.position.set(0, 0.6, 0.24);
-    menuFace.rotation.x = -0.22;
-    aFrame.add(menuFace);
-    truckGroup.add(aFrame);
-
-    // Stainless condiment counter beside cab (-Z flank at +2.05)
-    addBox(truckGroup, 1.35, 0.92, 0.62, 2.05, 0.46, -1.55, mats.steel, false, true);
-    addBox(truckGroup, 1.42, 0.08, 0.68, 2.05, 0.95, -1.55, mats.darkMetal, false, true);
-    addCyl(truckGroup, 0.055, 0.055, 0.24, 1.72, 1.11, -1.55, mats.hotRed, 8);
-    addCyl(truckGroup, 0.055, 0.055, 0.24, 1.92, 1.11, -1.55, mats.gold, 8);
-    addCyl(truckGroup, 0.055, 0.055, 0.24, 2.12, 1.11, -1.55, mats.white, 8);
-    addBox(truckGroup, 0.26, 0.22, 0.2, 2.42, 1.1, -1.55, mats.steel, false, true);
-    batchArchitecture(truckGroup, disposables);
-    registerCulled(truckGroup, truckX, truckZ, 240);
-
-    // Exact kitchen + cab bounds: visual spans x in [-3.15, +3.525] (center +0.19, width 6.68) x depth 2.42 x height 3.3
-    addCollider(truckX + 0.19, truckZ, 6.68, 2.42, 'SILO_FOOD_TRUCK', 3.3);
   }
 
   // =========================================================================
@@ -1568,6 +1495,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
    */
   function update(dt, clockT, lightingState, playerPos = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
+    moveGates(safeDt);
     internalTime += safeDt;
     const t = typeof clockT === 'number' && Number.isFinite(clockT) ? clockT : internalTime;
 
@@ -1642,7 +1570,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     // Trains wait on the platform when the player approaches.
     if (!riding) {
       const stop = STOPS[inSac ? 1 : 0];
-      const offset = inSac || nearDepot ? 0 : ((t % 35) / 35 - 0.5) * 310;
+      const before=rotation.index;
+      const offset=rotation.pass(safeDt,inSac || nearDepot);
+      if(rotation.index!==before) paintTrain(rotation.index);
       const nearRailStop = !hasPlayer || inSac || ((px - STOPS[0].x) * (px - STOPS[0].x) + (pz - STOPS[0].z) * (pz - STOPS[0].z) <= 420 * 420);
       trainGroup.position.set(stop.x + offset, 0, stop.track);
       trainGroup.rotation.y = inSac ? Math.PI : 0;
@@ -1701,6 +1631,10 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   return {
     colliders,
     interactiveZones,
+    previewTrain(index) {
+      rotation.select(index);
+      paintTrain(rotation.index);
+    },
     update,
     dispose,
   };
