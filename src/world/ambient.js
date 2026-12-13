@@ -476,6 +476,9 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c];
       if (!col) continue;
+      const entY = Number.isFinite(ent.y) ? ent.y : 0;
+      if (Number.isFinite(col.baseY) && col.baseY > entY + 1.85) continue;
+      if (Number.isFinite(col.topY) && entY >= col.topY - 0.22) continue;
       let nx = 0;
       let nz = 0;
       let pen = 0;

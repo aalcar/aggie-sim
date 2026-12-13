@@ -31,10 +31,19 @@ for (const s of Object.values(PARODY_TARGETS)) {
 const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
 SPOTS.push({ id: 'COHO_COFFEE', kind: 'COFFEE', x: mu.x + 9.2, z: mu.z - 1.2, radius: 2.4, name: 'CoHo' });
 
-const shields = at(CAMPUS_LANDMARKS.SHIELDS_LIBRARY);
-[-12, 0, 12].forEach((dx, i) => SPOTS.push({
-  id: `SHIELDS_RACK_${i}`, kind: 'BIKE_RACK', x: shields.x + dx, z: shields.z - 12, radius: 3, name: 'Shields bike rack',
-}));
+// Distribute bike-stealing racks across 10 UC Davis campus hubs (SHIELDS_RACK_1 ID preserved for verify.mjs compatibility).
+[
+  { id: 'SHIELDS_RACK_1', x: -116, z: 46, name: 'Wellman Hall bike plaza' },
+  { id: 'DEATH_STAR_RACK', x: 84, z: -48, name: 'Social Sciences bike court' },
+  { id: 'HICKEY_NORTH_RACK', x: 48, z: -154, name: 'Hickey Gym & Quad Ave rack' },
+  { id: 'SCC_CALIFORNIA_RACK', x: -184, z: 214, name: 'Student Community Center rack' },
+  { id: 'SILO_BIKE_BARN_RACK', x: -278, z: 298, name: 'Silo & Bike Barn rack' },
+  { id: 'TLC_ESPLANADE_RACK', x: -342, z: 326, name: 'TLC & Hutchison bike plaza' },
+  { id: 'CHEMISTRY_PLAZA_RACK', x: -148, z: 354, name: 'Chemistry & Rock Hall rack' },
+  { id: 'BAINER_ENGR_RACK', x: -310, z: 444, name: 'Bainer Engineering bike rack' },
+  { id: 'MRAK_MALL_RACK', x: 14, z: 496, name: 'Mrak Hall & Arboretum rack' },
+  { id: 'ARC_PAVILION_RACK', x: -818, z: -72, name: 'ARC & Pavilion bike plaza' },
+].forEach((r) => SPOTS.push({ ...r, kind: 'BIKE_RACK', radius: 3 }));
 
 const fence = at(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
 SPOTS.push({ id: 'ARBORETUM_FENCE', kind: 'FENCE', x: fence.x, z: fence.z, radius: 6, name: 'Arboretum Culvert Fence' });

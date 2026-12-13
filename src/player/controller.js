@@ -1849,6 +1849,8 @@ export function createPlayerController({
     let hitNx = 0;
     let hitNz = 0;
 
+    const clearanceH = isBiking ? 1.95 : 1.8;
+
     // Two slide passes so corner intersections resolve cleanly without snagging
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < raw.length; i++) {
@@ -1856,6 +1858,8 @@ export function createPlayerController({
         if (!col) continue;
         // True 3D roof height check: never collide horizontally with buildings/curbs/benches below the player's feet!
         if (Number.isFinite(col.topY) && y >= col.topY - 0.22) continue;
+        // True 3D overhead clearance check: walk & bike freely underneath upper-story slabs, portals, lintels & bridges!
+        if (Number.isFinite(col.baseY) && y + clearanceH <= col.baseY + 0.05) continue;
 
         let nx = 0;
         let nz = 0;
@@ -1971,6 +1975,43 @@ export function createPlayerController({
       if (inside && col.topY > bestTop) bestTop = col.topY;
     }
     return bestTop;
+  }
+
+  /**
+   * Prevent jumping up through 2nd-floor ceilings, portals & bridges when standing indoors below baseY
+   * @param {number} px
+   * @param {number} pz
+   * @param {number} refFootY
+   * @param {number} clearanceH
+   * @param {any[] | null} [preloadedCols]
+   */
+  function getColliderCeilingY(px, pz, refFootY, clearanceH, preloadedCols = null) {
+    if (noclipActive || typeof getColliders !== 'function') return Infinity;
+    const raw = preloadedCols || getColliders(px, pz, TUNING.colliderQueryRadius, frameColliders);
+    if (!Array.isArray(raw) || raw.length === 0) return Infinity;
+    let bestCeil = Infinity;
+    for (let i = 0; i < raw.length; i++) {
+      const col = normalizeCollider(raw[i]);
+      if (!col || !Number.isFinite(col.baseY) || col.baseY < refFootY + clearanceH - 0.15) continue;
+      let inside = false;
+      if (raw[i].footprint) {
+        if (
+          col.kind === 'aabb' &&
+          (px < col.minX - 0.1 || px > col.maxX + 0.1 || pz < col.minZ - 0.1 || pz > col.maxZ + 0.1)
+        ) {
+          continue;
+        }
+        inside = wallDistance(raw[i], px, pz).distance <= 0.05;
+      } else if (col.kind === 'aabb') {
+        inside = px >= col.minX && px <= col.maxX && pz >= col.minZ && pz <= col.maxZ;
+      } else if (col.kind === 'circle') {
+        const dx = px - col.x;
+        const dz = pz - col.z;
+        inside = dx * dx + dz * dz <= col.radius * col.radius;
+      }
+      if (inside && col.baseY < bestCeil) bestCeil = col.baseY;
+    }
+    return bestCeil;
   }
 
   function updateVisuals(dt, speed, steerInput, heightAboveGround = 0) {
@@ -2659,6 +2700,13 @@ export function createPlayerController({
     if (!isGrounded || y > floorY + groundSnapTol) {
       vy -= TUNING.gravity * dt;
       y += vy * dt;
+
+      const clearanceH = isBiking ? 1.95 : 1.8;
+      const ceilY = getColliderCeilingY(x, z, prevY, clearanceH, frameCols);
+      if (Number.isFinite(ceilY) && y + clearanceH > ceilY) {
+        y = Math.max(floorY, ceilY - clearanceH);
+        if (vy > 0) vy = 0;
+      }
 
       // Track big natural hops & midair spin/flip tricks while airborne
       if (y > floorY) {
