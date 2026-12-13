@@ -624,22 +624,124 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     siloGroup.position.set(towerX, towerY, towerZ);
     root.add(siloGroup);
 
-    addCyl(siloGroup, 5.2, 5.4, 17, 0, 8.5, 0, mats.brick, 16);
-    addCyl(siloGroup, 5.55, 5.55, 0.5, 0, 5.5, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.55, 5.55, 0.5, 0, 11.5, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.55, 5.55, 0.8, 0, 16.8, 0, mats.navy, 16);
+    // 1911 University Farm Cream-Stucco Dairy Silo Tower + 1916 Pavilion Annex at (x + 18, z - 16)
+    addCyl(siloGroup, 5.65, 5.8, 1.4, 0, 0.7, 0, mats.concreteDark, 16);
+    addCyl(siloGroup, 5.2, 5.4, 15.8, 0, 9.2, 0, mats.stucco, 16);
+    // Molded limestone/stucco cornice bands & terracotta/brick top collar
+    addCyl(siloGroup, 5.62, 5.68, 0.36, 0, 1.48, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.55, 5.55, 0.45, 0, 5.5, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.52, 5.52, 0.45, 0, 11.5, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.5, 5.42, 0.38, 0, 16.25, 0, mats.stuccoTrim, 16);
+    addCyl(siloGroup, 5.58, 5.52, 0.85, 0, 16.9, 0, mats.brick, 16);
+
+    // Standing-seam terracotta conical roof dome + louvered ventilator cupola lantern
     const siloDome = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(5.8, 4.2, 16)),
-      mats.stuccoTrim,
+      trackGeo(new THREE.ConeGeometry(5.85, 4.2, 16)),
+      mats.terracotta,
     );
     siloDome.position.set(0, 19.2, 0);
     siloDome.castShadow = true;
     siloGroup.add(siloDome);
 
-    // Attached Craft Pavilion wing
-    addBox(siloGroup, 11, 5.2, 8.5, 8.5, 2.6, 1.5, mats.stucco);
-    addBox(siloGroup, 11.8, 0.6, 9.2, 8.5, 5.4, 1.5, mats.navy);
-    addBox(siloGroup, 7.5, 2.4, 0.25, 8.5, 2.6, 5.82, mats.windowWarm, false, false);
+    addCyl(siloGroup, 1.15, 1.24, 0.65, 0, 20.85, 0, mats.stuccoTrim, 12);
+    addCyl(siloGroup, 1.08, 1.08, 0.36, 0, 20.88, 0, mats.espresso, 12);
+    const siloCupolaCap = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(1.42, 0.68, 12)),
+      mats.terracotta,
+    );
+    siloCupolaCap.position.set(0, 21.35, 0);
+    siloCupolaCap.castShadow = true;
+    siloGroup.add(siloCupolaCap);
+
+    // 4 high vertical timber-framed dairy lookout windows around upper drum (y = 13.4m)
+    for (let i = 0; i < 4; i++) {
+      const ang = Math.PI * 0.25 + i * (Math.PI * 0.5);
+      const winGrp = new THREE.Group();
+      winGrp.position.set(Math.sin(ang) * 5.24, 13.4, Math.cos(ang) * 5.24);
+      winGrp.rotation.y = ang;
+      addBox(winGrp, 0.92, 1.65, 0.24, 0, 0, 0, mats.espresso, false, true);
+      addBox(winGrp, 0.68, 1.38, 0.28, 0, 0, 0.02, mats.windowWarm, false, false);
+      addBox(winGrp, 0.72, 0.08, 0.32, 0, 0, 0.03, mats.espresso, false, false);
+      addBox(winGrp, 0.08, 1.42, 0.32, 0, 0, 0.03, mats.espresso, false, false);
+      siloGroup.add(winGrp);
+    }
+
+    // Attached 1916 Silo Craft Pavilion wing (11.0m x 8.5m at local x = +8.5, z = +1.5)
+    addBox(siloGroup, 11.24, 0.44, 8.74, 8.5, 0.22, 1.5, mats.concreteDark);
+    addBox(siloGroup, 11, 5.0, 8.5, 8.5, 2.5, 1.5, mats.stucco);
+    addBox(siloGroup, 11.2, 0.34, 8.7, 8.5, 4.92, 1.5, mats.espresso);
+    for (const px of [3.1, 13.9]) {
+      for (const pz of [-2.65, 5.65]) {
+        addBox(siloGroup, 0.38, 5.05, 0.38, px, 2.52, pz, mats.stuccoTrim);
+      }
+    }
+
+    // Pitched terracotta gable roof slopes (rx = ±0.42) + dark espresso eaves & fascia trim
+    const pavRoofN = addBox(siloGroup, 11.8, 0.3, 5.2, 8.5, 6.2, 1.5 - 2.35, mats.terracotta);
+    pavRoofN.rotation.x = -0.42;
+    const pavRoofS = addBox(siloGroup, 11.8, 0.3, 5.2, 8.5, 6.2, 1.5 + 2.35, mats.terracotta);
+    pavRoofS.rotation.x = 0.42;
+    addBox(siloGroup, 11.95, 0.24, 0.32, 8.5, 7.28, 1.5, mats.espresso);
+    addBox(siloGroup, 11.95, 0.24, 0.22, 8.5, 5.15, 1.5 - 4.55, mats.espresso);
+    addBox(siloGroup, 11.95, 0.24, 0.22, 8.5, 5.15, 1.5 + 4.55, mats.espresso);
+
+    const pavGableShape = new THREE.Shape();
+    pavGableShape.moveTo(-4.25, 0);
+    pavGableShape.lineTo(4.25, 0);
+    pavGableShape.lineTo(0, 2.15);
+    pavGableShape.closePath();
+    const pavGableGeo = trackGeo(
+      new THREE.ExtrudeGeometry(pavGableShape, { depth: 0.24, bevelEnabled: false }),
+    );
+    pavGableGeo.translate(0, 0, -0.12);
+    for (const gx of [3.12, 13.88]) {
+      const gableMesh = new THREE.Mesh(pavGableGeo, mats.stucco);
+      gableMesh.position.set(gx, 5.0, 1.5);
+      gableMesh.rotation.y = Math.PI / 2;
+      gableMesh.castShadow = true;
+      siloGroup.add(gableMesh);
+    }
+
+    // Multi-pane warm glowing windows with mullions on south (+Z), north (-Z), and east (+X) faces
+    for (const wx of [5.4, 8.5, 11.6]) {
+      for (const [wz, dir] of [[5.77, 1], [-2.77, -1]]) {
+        addBox(siloGroup, 2.15, 2.35, 0.14, wx, 2.65, wz, mats.espresso, false, true);
+        addBox(siloGroup, 1.9, 2.1, 0.18, wx, 2.65, wz + dir * 0.02, mats.windowWarm, false, false);
+        addBox(siloGroup, 1.94, 0.08, 0.22, wx, 2.65, wz + dir * 0.03, mats.espresso, false, false);
+        addBox(siloGroup, 0.08, 2.14, 0.22, wx, 2.65, wz + dir * 0.03, mats.espresso, false, false);
+      }
+    }
+    for (const wz of [-0.5, 3.5]) {
+      addBox(siloGroup, 0.14, 2.35, 2.15, 14.02, 2.65, wz, mats.espresso, false, true);
+      addBox(siloGroup, 0.18, 2.1, 1.9, 14.04, 2.65, wz, mats.windowWarm, false, false);
+      addBox(siloGroup, 0.22, 0.08, 1.94, 14.05, 2.65, wz, mats.espresso, false, false);
+      addBox(siloGroup, 0.22, 2.14, 0.08, 14.05, 2.65, wz, mats.espresso, false, false);
+    }
+
+    // Crisp "SILO UNION • EST. 1909" canvas sign on north & south fascia
+    const pavilionSign = createSignCanvas(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#2B1B12';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SILO UNION • EST. 1909', w / 2, h * 0.44);
+      ctx.fillStyle = '#F4EFE4';
+      ctx.font = '600 17px Inter, sans-serif';
+      ctx.fillText('UNIVERSITY FARM CRAFT PAVILION', w / 2, h * 0.78);
+    }, disposables, { doubleSide: true });
+    nightNeonMaterials.push(pavilionSign.material);
+    const pavSignS = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 0.88)), pavilionSign.material);
+    pavSignS.position.set(8.5, 4.92, 1.5 + 4.42);
+    siloGroup.add(pavSignS);
+    const pavSignN = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 0.88)), pavilionSign.material);
+    pavSignN.position.set(8.5, 4.92, 1.5 - 4.42);
+    pavSignN.rotation.y = Math.PI;
+    siloGroup.add(pavSignN);
 
     // Exact cylindrical collider for Silo Tower (zero invisible square corners!) + tight Craft Pavilion box
     addCircleCollider(towerX, towerZ, 5.4, 'SILO_TOWER', 21.0);
@@ -656,10 +758,21 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     archGroup.position.set(archX, archY, archZ);
     root.add(archGroup);
 
-    // Archway pillars well clear of walking center
+    // Archway pillars well clear of walking center + heritage brick/sandstone piers & marquee struts
+    addBox(archGroup, 1.15, 1.6, 1.15, -5.8, 0.8, 0, mats.brick);
+    addBox(archGroup, 1.15, 1.6, 1.15, 5.8, 0.8, 0, mats.brick);
+    addBox(archGroup, 1.28, 0.18, 1.28, -5.8, 1.68, 0, mats.stuccoTrim);
+    addBox(archGroup, 1.28, 0.18, 1.28, 5.8, 1.68, 0, mats.stuccoTrim);
     addBox(archGroup, 0.65, 5.6, 0.65, -5.8, 2.8, 0, mats.darkMetal);
     addBox(archGroup, 0.65, 5.6, 0.65, 5.8, 2.8, 0, mats.darkMetal);
     addBox(archGroup, 12.4, 0.45, 0.7, 0, 5.7, 0, mats.navy);
+    for (const sx of [-4.2, -1.6, 1.6, 4.2]) {
+      addBox(archGroup, 0.16, 1.1, 0.16, sx, 6.25, 0, mats.darkMetal);
+    }
+    for (const gx of [-5.0, 5.0]) {
+      const gusset = addBox(archGroup, 0.16, 1.35, 0.24, gx, 5.2, 0, mats.darkMetal);
+      gusset.rotation.z = gx < 0 ? -0.78 : 0.78;
+    }
     // Neon accent strips
     addBox(archGroup, 0.16, 5.2, 0.16, -5.4, 2.7, 0.35, mats.neonMagenta, false, false);
     addBox(archGroup, 0.16, 5.2, 0.16, 5.4, 2.7, 0.35, mats.neonMagenta, false, false);
@@ -1678,6 +1791,45 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     truckSignMesh.position.set(-0.55, 3.65, -1.16);
     truckSignMesh.rotation.y = Math.PI; // Face north (-Z) toward serving spot!
     truckGroup.add(truckSignMesh);
+
+    // Non-solid A-frame chalkboard menu sign & stainless condiment counter beside truck (serving plaza clear)
+    const aFrame = new THREE.Group();
+    aFrame.position.set(-3.65, 0, -1.65);
+    aFrame.rotation.y = 0.35;
+    const legF = addBox(aFrame, 0.86, 1.12, 0.08, 0, 0.54, 0.2, mats.espresso, false, true);
+    legF.rotation.x = -0.22;
+    const legB = addBox(aFrame, 0.86, 1.12, 0.08, 0, 0.54, -0.2, mats.espresso, false, true);
+    legB.rotation.x = 0.22;
+    const menuSign = createSignCanvas(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#1C2229';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#C99700';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#FFBF00';
+      ctx.font = 'bold 28px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText("SHAH'S MENU", w / 2, 52);
+      ctx.fillStyle = '#F4EFE4';
+      ctx.font = '600 21px Inter, sans-serif';
+      ctx.fillText('CHICKEN OVER RICE', w / 2, 108);
+      ctx.fillText('FALAFEL WRAP', w / 2, 150);
+      ctx.fillStyle = '#32D7FF';
+      ctx.fillText('WHITE SAUCE + BOBA', w / 2, 198);
+    }, disposables, { emissive: false, doubleSide: true });
+    const menuFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.74, 0.88)), menuSign.material);
+    menuFace.position.set(0, 0.6, 0.24);
+    menuFace.rotation.x = -0.22;
+    aFrame.add(menuFace);
+    truckGroup.add(aFrame);
+
+    // Stainless condiment counter beside cab (-Z flank at +2.05)
+    addBox(truckGroup, 1.35, 0.92, 0.62, 2.05, 0.46, -1.55, mats.steel, false, true);
+    addBox(truckGroup, 1.42, 0.08, 0.68, 2.05, 0.95, -1.55, mats.darkMetal, false, true);
+    addCyl(truckGroup, 0.055, 0.055, 0.24, 1.72, 1.11, -1.55, mats.hotRed, 8);
+    addCyl(truckGroup, 0.055, 0.055, 0.24, 1.92, 1.11, -1.55, mats.gold, 8);
+    addCyl(truckGroup, 0.055, 0.055, 0.24, 2.12, 1.11, -1.55, mats.white, 8);
+    addBox(truckGroup, 0.26, 0.22, 0.2, 2.42, 1.1, -1.55, mats.steel, false, true);
 
     // Exact kitchen + cab bounds: visual spans x in [-3.15, +3.525] (center +0.19, width 6.68) x depth 2.42 x height 3.3
     addCollider(truckX + 0.19, truckZ, 6.68, 2.42, 'SILO_FOOD_TRUCK', 3.3);
