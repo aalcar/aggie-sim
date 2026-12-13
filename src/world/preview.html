@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aggie Simulator</title>
+<style>
+body { margin:0; background:#022851; color:white; font:300 14px system-ui }
+canvas { display:block }
+nav,footer { position:fixed; left:12px; right:12px; width:fit-content; background:#0d1321db; padding:12px; border-radius:14px; backdrop-filter:blur(12px) }
+nav { top:12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+strong { margin:0 8px; color:#ffbf00 }
+button { border:1px solid #ffffff40; border-radius:8px; padding:8px; background:transparent; color:white; cursor:pointer }
+button:hover,button:focus-visible { background:#ffffff25 }
+footer { bottom:12px; font-size:12px }
+a { color:inherit }
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}
+</script>
+<nav><strong>Loading Davis…</strong></nav>
+<footer>Drag to orbit · Right-drag or two fingers to pan · Scroll or pinch to zoom<br>
+<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · Copernicus Sentinel-2 via Esri · Heights estimated where unavailable</footer>
+<script type="module" src="./preview.js"></script>
+</html>

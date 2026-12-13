@@ -24,8 +24,8 @@ jobs:
     env:
       URL: https://aggie-sim.vercel.app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm i --no-save --no-package-lock playwright@1.49.1
       - run: npx playwright install --with-deps chromium
@@ -47,7 +47,7 @@ jobs:
           npx --yes vercel@latest rollback "$PREV" --yes --token "$VERCEL_TOKEN" --scope aalcars-projects
           echo "::error::Production smoke failed: rolled back to the previous production deployment."
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: prod-smoke-screenshots
