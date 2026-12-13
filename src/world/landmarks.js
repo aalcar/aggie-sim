@@ -42,7 +42,7 @@ function createSignCanvas(width, height, drawFn, disposables, {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   drawFn(ctx, width, height);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -163,6 +163,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
 
   const colliders = [];
   const interactiveZones = [];
+  /** @type {{ geometries: any[], materials: any[], textures: any[], instances?: any[] }} */ // architecture.js adds instances
   const disposables = { geometries: [], materials: [], textures: [] };
   const nightNeonMaterials = [];
   const nightWindowMaterials = [];
@@ -279,7 +280,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   // 1. MU_SPAWN (Memorial Union, Animated Flagpole & CoHo Espresso Kiosk)
   // =========================================================================
+  /** @type {any} */ // THREE.PlaneGeometry (three is shimmed as any)
   let flagGeo = null;
+  /** @type {Float32Array|null} */
   let flagBasePositions = null;
   {
     const muOrigin = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
@@ -581,7 +584,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   // 4. SILO_CASINO (Silo Tower, Craft Pavilion, Speakeasy & Live Jackpot Sign)
   // =========================================================================
+  /** @type {any} */ // sign canvas bundle holding Three objects (three is shimmed as any)
   let jackpotSignObj = null;
+  /** @type {any} */ // THREE.Mesh
   let jackpotSignMesh = null;
   let jackpotCurrentPot = 25000;
   {
@@ -947,7 +952,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   // 6. ARBORETUM_FENCE (Putah Creek Culvert Arch, Graffiti, Crates & Lantern)
   // =========================================================================
+  /** @type {any} */ // THREE.PointLight
   let fenceLanternLight = null;
+  /** @type {any} */ // THREE.MeshStandardMaterial
   let fenceLanternMat = null;
   {
     const f = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
@@ -1024,6 +1031,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   // 7. AMTRAK_DEPOT (Mission-Revival Station, Chop Shop & Animated Train)
   // =========================================================================
+  /** @type {any} */ // THREE.Group
   let trainGroup = null;
   let trainTrackCenterX = 0;
   let trainTrackZ = 0;

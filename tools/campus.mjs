@@ -6,7 +6,7 @@ import {latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 
 async function layer(path,service) {
   const query='/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson';
-  const data=path ? JSON.parse(await readFile(path)) : await (await fetch(service+query)).json();
+  const data=path ? JSON.parse(await readFile(path, 'utf8')) : await (await fetch(service+query)).json();
   if(!data.features?.length || data.properties?.exceededTransferLimit) throw Error('Incomplete campus layer');
   return data.features;
 }
@@ -14,7 +14,7 @@ const buildings=await layer(process.argv[2],'https://services6.arcgis.com/KsqDFc
 const measurements=await layer(process.argv[3],'https://services9.arcgis.com/mt4kvYhNXSa5AqLG/arcgis/rest/services/UC_Davis_Building_Footprints');
 const heights=new Map(measurements.map(({properties:p})=>[Number(p.arcgisDB_1),p]));
 // Visual classifications from campus map photo_link images keyed by AllBuildings OBJECTID.
-const appearance=JSON.parse(await readFile(new URL('./campus-appearance.json',import.meta.url)));
+const appearance=JSON.parse(await readFile(new URL('./campus-appearance.json',import.meta.url), 'utf8'));
 const records=[];
 for (const {properties:p,geometry:g} of buildings) {
   const name=p.loc_name?.trim() || '';

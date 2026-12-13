@@ -412,7 +412,7 @@ function buildPlayerVisuals() {
 }
 
 /**
- * @param {{ scene?: any, terrain?: any, engine?: any, getColliders?: (x: number, z: number, radius?: number) => any[], ambient?: any, bus?: any }} [options]
+ * @param {{ scene?: any, terrain?: any, engine?: any, getColliders?: (x: number, z: number, radius?: number) => any[], ambient?: any, toys?: any, bus?: any }} [options]
  */
 export function createPlayerController({
   scene,
@@ -502,7 +502,7 @@ export function createPlayerController({
     airTime: 0,
     spinRad: 0,
     flipRad: 0,
-    rampName: null,
+    rampName: /** @type {string | null} */ (null),
     startX: spawn.x,
     startZ: spawn.z,
     isRamp: false,
