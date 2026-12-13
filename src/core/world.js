@@ -5,6 +5,7 @@
  * billboards, ambient Davis life, world entities, player controller, and
  * non-crime world interactions, exposing frame hooks for external UI/Net layers.
  */
+import * as THREE from 'three';
 import { DavisBus, GAME_TITLE } from '../../contracts/WORLD_CONTRACT.js';
 import { createEngine } from './engine.js';
 import { createLighting } from './lighting.js';
@@ -94,6 +95,116 @@ export async function createWorld({
     toys?.setPinnedTarget?.(d ?? null);
   });
 
+  // ---- Real-time 3D Hitbox Wireframe Debug Visualizer (/hitboxes admin command) ----
+  const hitboxDebugGroup = new THREE.Group();
+  hitboxDebugGroup.name = 'AdminHitboxDebugOverlay';
+  hitboxDebugGroup.visible = false;
+  engine.scene.add(hitboxDebugGroup);
+
+  const hitboxBldgMat = new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.92 });
+  const hitboxLandmarkMat = new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.95 });
+  let showHitboxes = false;
+  let lastHitboxBuildX = Infinity;
+  let lastHitboxBuildZ = Infinity;
+
+  function clearHitboxMeshes() {
+    while (hitboxDebugGroup.children.length > 0) {
+      const ch = hitboxDebugGroup.children.pop();
+      ch?.geometry?.dispose?.();
+    }
+  }
+
+  function rebuildHitboxOverlay(px, pz) {
+    clearHitboxMeshes();
+    lastHitboxBuildX = px;
+    lastHitboxBuildZ = pz;
+    const cols = getColliders(px, pz, 95);
+    const bldgVerts = [];
+    const lmVerts = [];
+
+    const pushRingPrism = (out, ring, y0, y1) => {
+      const n = ring.length;
+      if (n < 3) return;
+      for (let i = 0; i < n; i++) {
+        const [x0, z0] = ring[i];
+        const [x1, z1] = ring[(i + 1) % n];
+        // Bottom edge, top edge, vertical corner post
+        out.push(x0, y0, z0, x1, y0, z1);
+        out.push(x0, y1, z0, x1, y1, z1);
+        out.push(x0, y0, z0, x0, y1, z0);
+      }
+    };
+
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c) continue;
+      const isLandmark = Boolean(c.label);
+      const out = isLandmark ? lmVerts : bldgVerts;
+      const y0 = (Number.isFinite(c.baseY) ? c.baseY : terrain.getGroundHeight(c.x ?? c.minX ?? px, c.z ?? c.minZ ?? pz)) + 0.04;
+      const y1 = Number.isFinite(c.topY) ? c.topY : y0 + (Number(c.height) || 8);
+
+      if (Array.isArray(c.footprint) && c.footprint.length >= 3) {
+        pushRingPrism(out, c.footprint, y0, y1);
+        if (Array.isArray(c.holes)) {
+          for (let h = 0; h < c.holes.length; h++) {
+            if (Array.isArray(c.holes[h]) && c.holes[h].length >= 3) {
+              pushRingPrism(out, c.holes[h], y0, y1);
+            }
+          }
+        }
+      } else if (c.kind === 'circle' && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius)) {
+        const segs = 20;
+        const ring = [];
+        for (let s = 0; s < segs; s++) {
+          const a = (s / segs) * Math.PI * 2;
+          ring.push([c.x + Math.cos(a) * c.radius, c.z + Math.sin(a) * c.radius]);
+        }
+        pushRingPrism(out, ring, y0, y1);
+      } else if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
+        pushRingPrism(
+          out,
+          [
+            [c.minX, c.minZ],
+            [c.maxX, c.minZ],
+            [c.maxX, c.maxZ],
+            [c.minX, c.maxZ],
+          ],
+          y0,
+          y1,
+        );
+      }
+    }
+
+    if (bldgVerts.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(bldgVerts, 3));
+      hitboxDebugGroup.add(new THREE.LineSegments(geo, hitboxBldgMat));
+    }
+    if (lmVerts.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(lmVerts, 3));
+      hitboxDebugGroup.add(new THREE.LineSegments(geo, hitboxLandmarkMat));
+    }
+  }
+
+  const unsubAdminWorld = bus.on('admin:command', (d) => {
+    const cmd = String(d?.cmd || '').toLowerCase();
+    if (cmd !== 'hitboxes' && cmd !== 'colliders' && cmd !== 'hitbox') return;
+    const arg = String(d?.args?.[0] || '').toLowerCase();
+    showHitboxes = arg === 'on' || arg === '1' ? true : arg === 'off' || arg === '0' ? false : !showHitboxes;
+    hitboxDebugGroup.visible = showHitboxes;
+    if (showHitboxes) {
+      const st = player.getState();
+      rebuildHitboxOverlay(st.x, st.z);
+    } else {
+      clearHitboxMeshes();
+    }
+    bus.emit('toast', {
+      text: `[ADMIN] 3D Building Hitbox Wireframes ${showHitboxes ? 'VISIBLE 📦 (green=buildings, cyan=landmarks)' : 'HIDDEN'}`,
+      tone: 'info',
+    });
+  });
+
   const worldInteract = createWorldInteract({
     bus,
     player,
@@ -144,6 +255,9 @@ export async function createWorld({
     lighting.update(dt, p);
     terrain.update(dt);
     chunks.update(p.x, p.z);
+    if (showHitboxes && Math.hypot(p.x - lastHitboxBuildX, p.z - lastHitboxBuildZ) > 12) {
+      rebuildHitboxOverlay(p.x, p.z);
+    }
 
     const lightState = lighting.getState();
     const camClock = resolveClockT();
@@ -182,6 +296,11 @@ export async function createWorld({
     getDrawCalls: () => engine.getDrawCalls(),
     dispose() {
       unsubGpsPin?.();
+      unsubAdminWorld?.();
+      clearHitboxMeshes();
+      hitboxBldgMat.dispose();
+      hitboxLandmarkMat.dispose();
+      engine.scene.remove(hitboxDebugGroup);
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
       worldInteract.dispose();

@@ -6,8 +6,8 @@ import { wallDistance } from '../world/footprint.js';
  * AABB slide collisions, boosts, and DavisBus synchronization.
  */
 import * as THREE from 'three';
-import { STOPS, rideFrame } from '../world/rail.js';
-import { DavisBus, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { SAC, STOPS, rideFrame } from '../world/rail.js';
+import { DavisBus, CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
 const P = STYLE_GUIDE.palette;
@@ -28,8 +28,8 @@ const TUNING = Object.freeze({
   bikeEbikeAccel: 42,
   bikeCoastDecel: 16,
   bikeBrakeDecel: 48,
-  footRadius: 0.38,
-  bikeRadius: 0.48,
+  footRadius: 0.32,
+  bikeRadius: 0.42,
   footJumpVel: 6.4,
   bikeHopVel: 6.9,
   gravity: 20.0,
@@ -168,23 +168,27 @@ function isCowColor(val) {
 
 function normalizeCollider(c) {
   if (!c) return null;
+  const topY = Number.isFinite(c.topY)
+    ? c.topY
+    : (Number.isFinite(c.height) ? (Number(c.baseY) || 0) + c.height : Infinity);
+  const baseY = Number.isFinite(c.baseY) ? c.baseY : -Infinity;
   if (c.kind === 'circle' && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius) && c.radius > 0) {
-    return { kind: 'circle', x: c.x, z: c.z, radius: c.radius };
+    return { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
   }
   if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
-    return { kind: 'aabb', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ };
+    return { kind: 'aabb', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, baseY, topY };
   }
   if (c.min && c.max && Number.isFinite(c.min.x) && Number.isFinite(c.max.x)) {
-    return { kind: 'aabb', minX: c.min.x, maxX: c.max.x, minZ: c.min.z, maxZ: c.max.z };
+    return { kind: 'aabb', minX: c.min.x, maxX: c.max.x, minZ: c.min.z, maxZ: c.max.z, baseY, topY };
   }
   if (Number.isFinite(c.x) && Number.isFinite(c.z)) {
     const hw = c.hw ?? c.halfW ?? (Number.isFinite(c.w) ? c.w * 0.5 : Number.isFinite(c.width) ? c.width * 0.5 : null);
     const hd = c.hd ?? c.halfD ?? (Number.isFinite(c.d) ? c.d * 0.5 : Number.isFinite(c.depth) ? c.depth * 0.5 : null);
     if (Number.isFinite(hw) && Number.isFinite(hd)) {
-      return { kind: 'aabb', minX: c.x - hw, maxX: c.x + hw, minZ: c.z - hd, maxZ: c.z + hd };
+      return { kind: 'aabb', minX: c.x - hw, maxX: c.x + hw, minZ: c.z - hd, maxZ: c.z + hd, baseY, topY };
     }
     if (Number.isFinite(c.radius) && c.radius > 0) {
-      return { kind: 'circle', x: c.x, z: c.z, radius: c.radius };
+      return { kind: 'circle', x: c.x, z: c.z, radius: c.radius, baseY, topY };
     }
   }
   return null;
@@ -959,6 +963,93 @@ export function createPlayerController({
   let lightsOn = false;
   let manualLightsOverride = false;
 
+  // Admin Console modifiers
+  let noclipActive = false;
+  let godModeActive = false;
+  let adminSpeedMult = 1.0;
+  let adminJumpMult = 1.0;
+
+  // Named admin teleport destinations
+  const ADMIN_LOCATIONS = (() => {
+    const at = (loc) => latLonToWorld(loc.lat, loc.lon);
+    const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
+    const sh = at(CAMPUS_LANDMARKS.SHIELDS_LIBRARY);
+    const ds = at(CAMPUS_LANDMARKS.DEATH_STAR);
+    const silo = at(CAMPUS_LANDMARKS.SILO_CASINO);
+    const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
+    const fence = at(CAMPUS_LANDMARKS.ARBORETUM_FENCE);
+    const dep = at(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
+    const crazy = at(PARODY_TARGETS.CRAZY_DEEDS);
+    const wood = at(PARODY_TARGETS.WOODCHUCKS_PIZZA);
+    const pub = at(PARODY_TARGETS.WUNDERPUB);
+    const mush = at(PARODY_TARGETS.MUSHKAS_CAFE);
+    /** @type {Record<string, { name: string, x: number, z: number }>} */
+    const map = {
+      mu: { name: 'Memorial Union', x: mu.x, z: mu.z },
+      spawn: { name: 'Memorial Union', x: mu.x, z: mu.z },
+      quad: { name: 'Main Quad', x: 0, z: 95 },
+      shields: { name: 'Shields Library', x: sh.x, z: sh.z - 6 },
+      library: { name: 'Shields Library', x: sh.x, z: sh.z - 6 },
+      deathstar: { name: 'The Death Star', x: ds.x, z: ds.z },
+      ds: { name: 'The Death Star', x: ds.x, z: ds.z },
+      silo: { name: 'The Silo & Speakeasy', x: silo.x, z: silo.z },
+      casino: { name: 'Silo Speakeasy', x: -290, z: 360 },
+      cows: { name: 'Tercero Dairy Cows', x: cows.x, z: cows.z },
+      tercero: { name: 'Tercero Dairy Cows', x: cows.x, z: cows.z },
+      fence: { name: 'Arboretum Culvert Fence', x: fence.x, z: fence.z },
+      arboretum: { name: 'Arboretum Culvert Fence', x: fence.x, z: fence.z },
+      depot: { name: 'Davis Amtrak Depot', x: dep.x, z: dep.z },
+      amtrak: { name: 'Davis Amtrak Depot', x: dep.x, z: dep.z },
+      gstreet: { name: 'Crazy Deeds (G St.)', x: crazy.x - 4, z: crazy.z },
+      crazy: { name: 'Crazy Deeds (G St.)', x: crazy.x - 4, z: crazy.z },
+      woodchucks: { name: "Woodchuck's Pizza", x: wood.x - 4, z: wood.z },
+      wunderpub: { name: 'WunderPub', x: pub.x - 4, z: pub.z },
+      mushkas: { name: "Mushka's Cafe", x: mush.x - 4, z: mush.z },
+      taps: { name: 'TAPS Citation Vault', x: 135, z: 236 },
+      sac: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
+      sacramento: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
+    };
+    return map;
+  })();
+
+  function adminTeleportTo(tx, tz, label = 'Coordinates') {
+    if (ride) endRide();
+    x = tx;
+    z = tz;
+    groundY = sampleGround(x, z);
+    y = groundY + 0.35;
+    vx = 0;
+    vy = 0;
+    vz = 0;
+    isGrounded = false;
+    isDrifting = false;
+    resetDriftState(true);
+    resetAirStunt();
+    visualSpin = 0;
+    visualFlip = 0;
+    ragdollTimer = 0;
+    ragdollCooldown = 0;
+    ragdollAngleX = 0;
+    ragdollAngleZ = 0;
+    currentLean = 0;
+    wheeliePitch = 0;
+    visuals.root.position.set(x, y, z);
+    spawnBurst(
+      x,
+      y + 0.9,
+      z,
+      16,
+      [P.aggieGold, 0x00e5ff, 0xffffff],
+      [2.5, 6.2],
+      [1.4, 4.2],
+      [0.5, 0.95],
+      [0.35, 0.65],
+      true,
+    );
+    engine?.addShake?.(0.22, 0.2);
+    bus.emit('toast', { text: `[ADMIN] Teleported to ${label} (${Math.round(tx)}, ${Math.round(tz)})`, tone: 'good' });
+  }
+
   // Inputs
   const keys = new Set();
   let virtualDx = 0;
@@ -1272,10 +1363,10 @@ export function createPlayerController({
     jumpStartX = x;
     jumpStartZ = z;
     if (isBiking) {
-      vy = TUNING.bikeHopVel * bikeSpec.stuntPop;
+      vy = TUNING.bikeHopVel * bikeSpec.stuntPop * adminJumpMult;
       wheeliePitch = 0.36;
     } else {
-      vy = TUNING.footJumpVel;
+      vy = TUNING.footJumpVel * adminJumpMult;
     }
   }
 
@@ -1496,6 +1587,91 @@ export function createPlayerController({
       adShowing = !!d?.showing;
       if (adShowing) keys.clear();
     }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];
+      const parseToggle = (cur) => {
+        const a0 = (args[0] || '').toLowerCase();
+        if (a0 === 'on' || a0 === '1' || a0 === 'true') return true;
+        if (a0 === 'off' || a0 === '0' || a0 === 'false') return false;
+        return !cur;
+      };
+
+      if (cmd === 'noclip' || cmd === 'ghost') {
+        noclipActive = parseToggle(noclipActive);
+        bus.emit('toast', {
+          text: `[ADMIN] Noclip ${noclipActive ? 'ENABLED 👻 (walk/bike through walls)' : 'DISABLED'}`,
+          tone: 'info',
+        });
+      } else if (cmd === 'god' || cmd === 'godmode') {
+        godModeActive = parseToggle(godModeActive);
+        if (godModeActive) {
+          isBusted = false;
+          ragdollTimer = 0;
+        }
+        bus.emit('toast', {
+          text: `[ADMIN] God Mode ${godModeActive ? 'ENABLED 🛡️ (immune to busts & crashes)' : 'DISABLED'}`,
+          tone: 'good',
+        });
+      } else if (cmd === 'speed') {
+        const a0 = (args[0] || '').toLowerCase();
+        if (!a0 || a0 === 'reset' || a0 === 'normal') {
+          adminSpeedMult = 1.0;
+        } else {
+          const val = Number(a0.replace(/x$/i, ''));
+          adminSpeedMult = Number.isFinite(val) ? clamp(val, 0.25, 5.0) : (adminSpeedMult === 1.0 ? 2.0 : 1.0);
+        }
+        bus.emit('toast', { text: `[ADMIN] Speed multiplier set to ${adminSpeedMult}x ⚡`, tone: 'good' });
+      } else if (cmd === 'jump' || cmd === 'superjump') {
+        const a0 = (args[0] || '').toLowerCase();
+        if (cmd === 'superjump' && !a0) {
+          adminJumpMult = adminJumpMult > 1.05 ? 1.0 : 2.5;
+        } else if (!a0 || a0 === 'reset' || a0 === 'normal') {
+          adminJumpMult = 1.0;
+        } else {
+          const val = Number(a0.replace(/x$/i, ''));
+          adminJumpMult = Number.isFinite(val) ? clamp(val, 0.5, 5.0) : 2.2;
+        }
+        bus.emit('toast', { text: `[ADMIN] Jump multiplier set to ${adminJumpMult}x 🚀`, tone: 'good' });
+      } else if (cmd === 'nitro') {
+        nitroActive = true;
+        nitroSecondsLeft = 300;
+        applyGarageVisuals();
+        bus.emit('buff:nitro', { active: true, secondsLeft: 300 });
+        bus.emit('toast', { text: '[ADMIN] Activated 5-minute Turbo Nitro! ⚡', tone: 'good' });
+      } else if (cmd === 'caffeine' || cmd === 'coffee') {
+        applyCaffeineBoost();
+        bus.emit('toast', { text: '[ADMIN] Activated CoHo Cold Brew Speed Boost! ☕', tone: 'good' });
+      } else if (cmd === 'methane' || cmd === 'cowboost') {
+        applyMethaneBoost();
+        bus.emit('toast', { text: '[ADMIN] Activated Tercero Methane Flame Boost! 🐄🔥', tone: 'good' });
+      } else if (cmd === 'bike' || cmd === 'unlockall' || cmd === 'maxout') {
+        if (!isBiking && !ride && !isBusted) {
+          isBiking = true;
+          mountBounce = 0.16;
+        }
+      } else if (cmd === 'tp' || cmd === 'teleport' || cmd === 'warp') {
+        if (args.length >= 2 && Number.isFinite(Number(args[0])) && Number.isFinite(Number(args[1]))) {
+          adminTeleportTo(Number(args[0]), Number(args[1]), 'Custom Coords');
+        } else {
+          const key = args.join('').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const dest = ADMIN_LOCATIONS[key];
+          if (dest) {
+            adminTeleportTo(dest.x, dest.z, dest.name);
+          } else {
+            bus.emit('toast', {
+              text: 'Usage: /tp <mu|shields|silo|deathstar|cows|fence|gstreet|depot|sac> or /tp <x> <z>',
+              tone: 'bad',
+            });
+          }
+        }
+      } else if (cmd === 'pos' || cmd === 'coords' || cmd === 'where') {
+        bus.emit('toast', {
+          text: `[POS] x=${x.toFixed(1)}, y=${y.toFixed(1)}, z=${z.toFixed(1)} (${isBiking ? bikeSpec.name : 'On Foot'})`,
+          tone: 'info',
+        });
+      }
+    }),
   ];
 
   function getCameraBasis() {
@@ -1517,7 +1693,7 @@ export function createPlayerController({
   }
 
   function resolveWorldCollisions(radius) {
-    if (typeof getColliders !== 'function') return { maxImpact: 0, nx: 0, nz: 0 };
+    if (noclipActive || typeof getColliders !== 'function') return { maxImpact: 0, nx: 0, nz: 0 };
     const raw = getColliders(x, z, TUNING.colliderQueryRadius);
     if (!Array.isArray(raw) || raw.length === 0) return { maxImpact: 0, nx: 0, nz: 0 };
 
@@ -1530,6 +1706,8 @@ export function createPlayerController({
       for (let i = 0; i < raw.length; i++) {
         const col = normalizeCollider(raw[i]);
         if (!col) continue;
+        // True 3D roof height check: never collide horizontally with buildings/curbs/benches below the player's feet!
+        if (Number.isFinite(col.topY) && y >= col.topY - 0.22) continue;
 
         let nx = 0;
         let nz = 0;
@@ -1606,6 +1784,36 @@ export function createPlayerController({
     }
 
     return { maxImpact, nx: hitNx, nz: hitNz };
+  }
+
+  /** Support landing & riding on top of 3D building roofs, benches, and planters when above their topY */
+  function getColliderRoofFloorY(px, pz, refY) {
+    if (noclipActive || typeof getColliders !== 'function') return -Infinity;
+    const raw = getColliders(px, pz, TUNING.colliderQueryRadius);
+    if (!Array.isArray(raw) || raw.length === 0) return -Infinity;
+    let bestTop = -Infinity;
+    for (let i = 0; i < raw.length; i++) {
+      const col = normalizeCollider(raw[i]);
+      if (!col || !Number.isFinite(col.topY) || col.topY > refY + 0.35) continue;
+      let inside = false;
+      if (raw[i].footprint) {
+        if (
+          col.kind === 'aabb' &&
+          (px < col.minX - 0.1 || px > col.maxX + 0.1 || pz < col.minZ - 0.1 || pz > col.maxZ + 0.1)
+        ) {
+          continue;
+        }
+        inside = wallDistance(raw[i], px, pz).distance <= 0.05;
+      } else if (col.kind === 'aabb') {
+        inside = px >= col.minX && px <= col.maxX && pz >= col.minZ && pz <= col.maxZ;
+      } else if (col.kind === 'circle') {
+        const dx = px - col.x;
+        const dz = pz - col.z;
+        inside = dx * dx + dz * dz <= col.radius * col.radius;
+      }
+      if (inside && col.topY > bestTop) bestTop = col.topY;
+    }
+    return bestTop;
   }
 
   function updateVisuals(dt, speed, steerInput, heightAboveGround = 0) {
@@ -1945,7 +2153,7 @@ export function createPlayerController({
         (driftBoostTimer > 0 ? driftBoostMult : 1);
       const waterMult = isInWater ? TUNING.waterSpeedMult : 1;
       const padBonus = boostPadTimer > 0 ? 16.0 : 0;
-      const maxSpeed = (baseSpeed * crimeSpeedMult * localBoostMult + padBonus) * waterMult;
+      const maxSpeed = (baseSpeed * crimeSpeedMult * localBoostMult * adminSpeedMult + padBonus) * waterMult;
 
       if (isBiking) {
         const curSpeed = Math.hypot(vx, vz);
@@ -2079,15 +2287,20 @@ export function createPlayerController({
       }
     }
 
-    // Integrate horizontal motion
+    // Sub-stepped horizontal motion + 3D collider resolution (prevents tunneling through thin walls at 45+ m/s!)
     const speedBeforeCollision = Math.hypot(vx, vz);
-    x += vx * dt;
-    z += vz * dt;
-
-    // Resolve world AABB/circle colliders
     const radius = isBiking ? TUNING.bikeRadius : TUNING.footRadius;
-    const wallHit = resolveWorldCollisions(radius);
-    if (wallHit.maxImpact > TUNING.ragdollSpeedThreshold && !isBusted) {
+    const stepDist = speedBeforeCollision * dt;
+    const subSteps = noclipActive ? 1 : Math.max(1, Math.min(6, Math.ceil(stepDist / 0.32)));
+    const subDt = dt / subSteps;
+    let wallHit = { maxImpact: 0, nx: 0, nz: 0 };
+    for (let s = 0; s < subSteps; s++) {
+      x += vx * subDt;
+      z += vz * subDt;
+      const hit = resolveWorldCollisions(radius);
+      if (hit.maxImpact > wallHit.maxImpact) wallHit = hit;
+    }
+    if (!godModeActive && wallHit.maxImpact > TUNING.ragdollSpeedThreshold && !isBusted) {
       triggerRagdoll(wallHit.nx, wallHit.nz, 'Slammed into a wall at full bike speed! 💥');
     }
 
@@ -2160,7 +2373,7 @@ export function createPlayerController({
         const busSpeed = Number.isFinite(busRes.busSpeed)
           ? busRes.busSpeed
           : Math.hypot(busRes.vx || 0, busRes.vz || 0);
-        if (speedBeforeCollision > 16 || busSpeed > 6) {
+        if (!godModeActive && (speedBeforeCollision > 16 || busSpeed > 6)) {
           const lineLabel = busRes.line || 'A';
           triggerRagdoll(bnx, bnz, `WATCH OUT FOR UNITRANS LINE ${lineLabel}! 🚌`);
         }
@@ -2241,14 +2454,17 @@ export function createPlayerController({
       }
     }
 
-    // Vertical physics + terrain height + Arboretum water check + Unitrans roof surface
+    // Vertical physics + terrain height + Arboretum water check + Unitrans roof + 3D building roof surface
+    const prevY = y;
     groundY = sampleGround(x, z);
     isInWater = checkWater(x, z, groundY);
     const waterSurfaceY = Number.isFinite(terrain?.waterLevel) ? terrain.waterLevel : -1.6;
     const baseFloorY = isInWater ? Math.max(groundY, waterSurfaceY - 0.75) : groundY;
-    const floorY = busRoofY !== null ? Math.max(baseFloorY, busRoofY) : baseFloorY;
+    const roofFloorY = getColliderRoofFloorY(x, z, prevY);
+    let floorY = roofFloorY > baseFloorY ? roofFloorY : baseFloorY;
+    if (busRoofY !== null && busRoofY > floorY) floorY = busRoofY;
     const wasAirborne = !isGrounded;
-    const groundSnapTol = busRoofY !== null ? 0.28 : 0.02;
+    const groundSnapTol = (busRoofY !== null || roofFloorY > baseFloorY) ? 0.28 : 0.02;
 
     if (!isGrounded || y > floorY + groundSnapTol) {
       vy -= TUNING.gravity * dt;
