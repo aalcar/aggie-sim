@@ -381,15 +381,6 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.on('ads:failed', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = false; }),
     bus.on('rank:update', (d) => { if (Number.isFinite(d?.lootMultiplier)) lootBonus = d.lootMultiplier; }),
     bus.on('garage:update', (d) => { equippedBikeSpec = d?.bikeSpec ?? null; refreshSpeed(); }),
-    bus.on('scooter:ko', (d) => {
-      const bonus = Math.min(100, Math.max(10, Math.round(Number(d?.bonus) || 35)));
-      wallet.add(bonus);
-      done('SCOOTER_KO', { value: bonus });
-    }),
-    bus.on('scooter:mugged', (d) => {
-      const fine = Math.min(wallet.aggieBucks, Math.min(50, Math.max(0, Math.round(Number(d?.loss) || 20))));
-      if (fine > 0) wallet.spend(fine);
-    }),
     bus.on('turkey:splat', (d) => {
       const reward = Math.min(60, 10 + Math.max(1, Math.round(Number(d?.combo) || 1)) * 5);
       wallet.add(reward);

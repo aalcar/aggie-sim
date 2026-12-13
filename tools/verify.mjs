@@ -463,20 +463,12 @@ section('campus heists + arcade chaos');
     check('equipped Golden Cruiser negates register slowdown', r2.crime.heist?.phase === 'CARRYING' && r2.bus.last('player:speedMultiplier') === undefined);
   }
 
-  // Arcade chaos wallet events: scooter:ko, scooter:mugged, turkey:splat
+  // Arcade chaos wallet events: turkey:splat
   const r3 = rig({ bucks: 100 });
-  r3.bus.emit('scooter:ko', { bonus: 45 });
-  check('scooter:ko pays clamped bonus & emits crime:done', r3.wallet.aggieBucks === 145 && r3.bus.last('crime:done')?.kind === 'SCOOTER_KO');
-  r3.bus.emit('scooter:ko', { bonus: 999 });
-  check('scooter:ko clamps to $100 max', r3.wallet.aggieBucks === 245);
-  r3.bus.emit('scooter:mugged', { loss: 30 });
-  check('scooter:mugged deducts fine', r3.wallet.aggieBucks === 215);
-  r3.bus.emit('scooter:mugged', { loss: 999 });
-  check('scooter:mugged clamps fine to $50', r3.wallet.aggieBucks === 165);
   r3.bus.emit('turkey:splat', { combo: 3 });
-  check('turkey:splat pays 10 + combo*5', r3.wallet.aggieBucks === 190);
+  check('turkey:splat pays 10 + combo*5', r3.wallet.aggieBucks === 125);
   r3.bus.emit('turkey:splat', { combo: 99 });
-  check('turkey:splat clamps reward to $60', r3.wallet.aggieBucks === 250);
+  check('turkey:splat clamps reward to $60', r3.wallet.aggieBucks === 185);
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);
