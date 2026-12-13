@@ -82,6 +82,17 @@ function createSkyDome() {
         return fract((p.x + p.y) * p.z);
       }
 
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash31(vec3(i, 0.37));
+        float b = hash31(vec3(i + vec2(1.0, 0.0), 0.37));
+        float c = hash31(vec3(i + vec2(0.0, 1.0), 0.37));
+        float d = hash31(vec3(i + vec2(1.0, 1.0), 0.37));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
@@ -102,14 +113,35 @@ function createSkyDome() {
           col += vec3(0.55, 0.34, 0.16) * cityBand * uNightFactor * 0.28;
         }
 
-        // Sun / cool silver-blue moon halo & crisp disc
+        // Sun / cool silver-blue moon halo, sunset scatter lobe & crisp disc
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-        float halo = pow(sunDot, 10.0) * (0.28 + 0.35 * uGoldenFactor) * (1.0 - 0.55 * uNightFactor);
+        float halo = pow(sunDot, 10.0) * (0.28 + 0.38 * uGoldenFactor) * (1.0 - 0.55 * uNightFactor);
+        float sunsetScatter = pow(sunDot, 2.8) * (0.14 + 0.36 * uGoldenFactor) * (1.0 - 0.8 * uNightFactor) * smoothstep(-0.08, 0.36, h);
         float moonHalo = pow(sunDot, 16.0) * 0.24 * max(0.0, (uNightFactor - 0.2) / 0.8);
         float core = smoothstep(0.9975, 0.9992, sunDot);
         vec3 haloColor = mix(uSunColor, vec3(0.72, 0.84, 1.0), uNightFactor * 0.65);
+        vec3 scatterColor = mix(uSunColor, vec3(1.0, 0.48, 0.26), clamp(uGoldenFactor, 0.0, 1.0) * 0.65);
         vec3 discColor = mix(uSunColor * 1.45, vec3(0.86, 0.92, 1.0), uNightFactor * 0.85);
-        col += haloColor * (halo + moonHalo);
+        col += haloColor * (halo + moonHalo) + scatterColor * sunsetScatter;
+
+        // High-altitude drifting Yolo Valley cirrus wisps (2-octave procedural noise)
+        if (h > 0.06) {
+          vec2 skyUv = d.xz / (h + 0.18) + vec2(uTime * 0.012, uTime * 0.005);
+          vec2 cirrusP = vec2(skyUv.x * 1.35 + sin(skyUv.y * 1.6) * 0.35, skyUv.y * 2.15);
+          float n1 = vnoise(cirrusP * 1.4);
+          float n2 = vnoise(cirrusP * 3.1 + vec2(cos(skyUv.x * 0.8) * 0.25 + uTime * 0.006, 2.7));
+          float cirrus = smoothstep(0.54, 0.88, n1 * 0.65 + n2 * 0.35);
+          float wispFade = smoothstep(0.06, 0.28, h) * (1.0 - smoothstep(0.72, 0.98, h) * 0.35);
+          vec3 dayWisp = vec3(0.98, 0.96, 0.91);
+          vec3 goldenWisp = mix(vec3(1.0, 0.78, 0.45), vec3(0.98, 0.56, 0.42), 0.45 + 0.35 * (1.0 - smoothstep(0.06, 0.45, h)));
+          vec3 nightWisp = vec3(0.48, 0.62, 0.84);
+          vec3 wispColor = mix(dayWisp, goldenWisp, clamp(uGoldenFactor, 0.0, 1.0));
+          wispColor = mix(wispColor, nightWisp, clamp(uNightFactor, 0.0, 1.0));
+          wispColor += scatterColor * pow(sunDot, 4.0) * 0.35 * (1.0 - uNightFactor);
+          float wispAlpha = cirrus * wispFade * mix(0.28, 0.14, uNightFactor) * (1.0 + 0.35 * uGoldenFactor);
+          col = mix(col, wispColor, clamp(wispAlpha, 0.0, 0.55));
+        }
+
         col = mix(col, discColor, core * 0.92);
 
         // Subtle animated starfield twinkling at dusk/night in the upper hemisphere
@@ -181,14 +213,14 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   const sunLight = new THREE.DirectionalLight(0xff9e44, 1.45);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(maxShadow, maxShadow);
-  sunLight.shadow.camera.left = -85;
-  sunLight.shadow.camera.right = 85;
-  sunLight.shadow.camera.top = 85;
-  sunLight.shadow.camera.bottom = -85;
+  sunLight.shadow.camera.left = -78;
+  sunLight.shadow.camera.right = 78;
+  sunLight.shadow.camera.top = 78;
+  sunLight.shadow.camera.bottom = -78;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 360;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.00038;
+  sunLight.shadow.normalBias = 0.032;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -306,7 +338,19 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     return outVec;
   }
 
-  function applyMaterialEmissives() {
+  let lastAppliedWin = NaN;
+  let lastAppliedLamp = NaN;
+
+  function applyMaterialEmissives(force = false) {
+    if (
+      !force &&
+      Math.abs(state.windowEmissive - lastAppliedWin) <= 0.0015 &&
+      Math.abs(state.streetlampIntensity - lastAppliedLamp) <= 0.0015
+    ) {
+      return;
+    }
+    lastAppliedWin = state.windowEmissive;
+    lastAppliedLamp = state.streetlampIntensity;
     for (const [mat, cfg] of trackedMaterials) {
       if (!mat) continue;
       if (cfg.kind === 'glow') {
@@ -479,7 +523,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
       kind = mat.userData.lightingRole;
     }
     trackedMaterials.set(mat, { kind: /** @type {'window'|'streetlamp'|'neon'|'glow'|'headlight'} */ (kind), scale });
-    applyMaterialEmissives();
+    applyMaterialEmissives(true);
     return mat;
   }
 

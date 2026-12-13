@@ -17,7 +17,7 @@ export const META = Object.freeze({
   name: 'Student Community Center (LEED Platinum Terrace)',
   district: 'CENTRAL_CAMPUS',
   campusId: 1256,
-  origin: Object.freeze({ x: -208.9, z: 241.77, yaw: -2.921 }),
+  origin: Object.freeze({ x: -208.90, z: 241.78, yaw: -2.9213 }),
   detailRadius: 240,
   architecturalStyle: 'Leddy Maytum Stacy LEED Platinum Sustainable Modernism',
   references: Object.freeze([
@@ -28,8 +28,9 @@ export const META = Object.freeze({
 });
 
 /**
- * Builds the Student Community Center LEED Platinum Terrace strictly within
- * lx in [-3.5 .. 3.5], lz in [0.1 .. 2.4].
+ * Builds the Student Community Center LEED Platinum Terrace with plinth, curtain-wall
+ * backing, terracotta return wing walls, brise-soleil edge beams, and parapet returns
+ * socketed to `lz = -1.2m` inside the parent building (zero air gaps, zero colliders at `lz <= 0`).
  *
  * @param {import('./types.js').BuildingKit} kit
  */
@@ -38,10 +39,14 @@ export function build(kit) {
   const nonSolid = { solid: false };
 
   // ---------------------------------------------------------------------------
-  // 1. Terrace Plinth & Glazed Sustainable Curtain-Wall Backdrop (1..6)
+  // 1. Terrace Plinth, Side Wing Walls & Glazed Curtain-Wall Backdrop
   // ---------------------------------------------------------------------------
-  kit.box(6.8, 0.12, 2.25, 0, 0.06, 1.25, m.concrete, nonSolid);
-  kit.box(5.8, 0.02, 1.70, 0, 0.13, 1.25, m.wood, nonSolid);
+  kit.box(6.8, 0.12, 3.575, 0, 0.06, 0.5875, m.concrete, nonSolid);
+  kit.box(5.8, 0.02, 3.30, 0, 0.13, 0.45, m.wood, nonSolid);
+  kit.box(6.32, 3.32, 1.37, 0, 1.78, -0.515, m.darkMetal, nonSolid);
+  for (const sx of [-1, 1]) {
+    kit.box(0.36, 3.32, 1.64, sx * 3.18, 1.78, -0.38, m.terracotta, nonSolid);
+  }
   kit.box(6.2, 3.30, 0.14, 0, 1.77, 0.22, m.windowWarm, nonSolid);
   for (const mx of [-1.9, 0, 1.9]) {
     kit.box(0.10, 3.30, 0.18, mx, 1.77, 0.28, m.darkMetal, nonSolid);
@@ -49,18 +54,22 @@ export function build(kit) {
   kit.collide(0, 0.26, 6.4, 0.28, 3.6);
 
   // ---------------------------------------------------------------------------
-  // 2. Terracotta & Aluminum Solar Brise-Soleil Shade Canopy & PV Array (7..23)
+  // 2. Terracotta & Aluminum Solar Brise-Soleil Shade Canopy & PV Array
   // ---------------------------------------------------------------------------
   for (const px of [-3.15, 3.15]) {
     kit.cyl(0.09, 0.09, 3.20, px, 1.72, 0.35, m.steel, { segs: 12, solid: false });
     kit.cyl(0.09, 0.09, 3.20, px, 1.72, 2.05, m.steel, { segs: 12, solid: false });
     kit.collide(px, 2.05, 0.26, 0.26, 3.3);
-    kit.box(0.16, 0.20, 2.04, px, 3.30, 1.22, m.steel, nonSolid);
+    kit.box(0.16, 0.20, 3.44, px, 3.30, 0.52, m.steel, nonSolid);
+    kit.box(0.16, 0.98, 3.38, px, 3.88, 0.49, m.darkMetal, nonSolid);
+    kit.box(0.20, 0.16, 3.40, px, 4.30, 0.49, m.terracotta, nonSolid);
   }
 
-  // Rear steel ledger beam & front sign parapet fascia (front face at lz = 2.18)
-  kit.box(6.46, 0.20, 0.16, 0, 3.30, 0.35, m.steel, nonSolid);
-  kit.box(5.40, 1.04, 0.14, 0, 3.85, 2.11, m.darkMetal, nonSolid);
+  // Rear steel ledger & terracotta parapet return socketed to lz = -1.20; front sign parapet fascia
+  kit.box(6.46, 0.20, 1.63, 0, 3.30, -0.385, m.steel, nonSolid);
+  kit.box(6.46, 0.98, 1.63, 0, 3.88, -0.385, m.terracotta, nonSolid);
+  kit.box(6.54, 0.12, 1.68, 0, 4.42, -0.36, m.darkMetal, nonSolid);
+  kit.box(6.46, 1.04, 0.14, 0, 3.85, 2.11, m.darkMetal, nonSolid);
 
   // Horizontal terracotta solar brise-soleil blades
   for (const lz of [0.62, 0.98, 1.34, 1.70]) {

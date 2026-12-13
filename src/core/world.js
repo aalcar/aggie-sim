@@ -21,6 +21,52 @@ import { createUnitrans } from '../world/unitrans.js';
 import { createPlayerController } from '../player/controller.js';
 import { createWorldInteract } from '../player/world_interact.js';
 
+const STATIC_COL_CELL = 32;
+
+/**
+ * Spatial hash key for 32m static collider grid cells.
+ * @param {number} gx
+ * @param {number} gz
+ */
+function staticCellKey(gx, gz) {
+  return gx * 65536 + gz;
+}
+
+/**
+ * Index static colliders into a 32m spatial hash grid once at boot.
+ * @param {Map<number, any[]>} grid
+ * @param {any[]} list
+ */
+function indexStaticColliders(grid, list) {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (
+      !c ||
+      !Number.isFinite(c.minX) ||
+      !Number.isFinite(c.maxX) ||
+      !Number.isFinite(c.minZ) ||
+      !Number.isFinite(c.maxZ)
+    ) {
+      continue;
+    }
+    const gx0 = Math.floor(c.minX / STATIC_COL_CELL);
+    const gx1 = Math.floor(c.maxX / STATIC_COL_CELL);
+    const gz0 = Math.floor(c.minZ / STATIC_COL_CELL);
+    const gz1 = Math.floor(c.maxZ / STATIC_COL_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const k = staticCellKey(gx, gz);
+        let cell = grid.get(k);
+        if (!cell) {
+          cell = [];
+          grid.set(k, cell);
+        }
+        cell.push(c);
+      }
+    }
+  }
+}
+
 function findBillboardId(obj) {
   let cur = obj;
   while (cur) {
@@ -71,6 +117,12 @@ export async function createWorld({
 
   const landmarkColliders = landmarks.colliders || [];
   const buildingColliders = buildings.colliders || [];
+  /** @type {Map<number, any[]>} */
+  const staticColGrid = new Map();
+  let staticQueryStamp = 0;
+  indexStaticColliders(staticColGrid, landmarkColliders);
+  indexStaticColliders(staticColGrid, buildingColliders);
+
   /**
    * @param {number} x
    * @param {number} z
@@ -80,17 +132,28 @@ export async function createWorld({
   function getColliders(x, z, radius = 25, out = null) {
     const target = Array.isArray(out) ? out : [];
     const chunkCols = chunks.getCollidersNear(x, z, radius, target) || target;
-    const r = radius + 24;
-    for (let i = 0; i < landmarkColliders.length; i++) {
-      const c = landmarkColliders[i];
-      if (c.minX <= x + r && c.maxX >= x - r && c.minZ <= z + r && c.maxZ >= z - r) {
-        chunkCols.push(c);
-      }
-    }
-    for (let i = 0; i < buildingColliders.length; i++) {
-      const c = buildingColliders[i];
-      if (c.minX <= x + r && c.maxX >= x - r && c.minZ <= z + r && c.maxZ >= z - r) {
-        chunkCols.push(c);
+    const r = radius + 2;
+    const minX = x - r;
+    const maxX = x + r;
+    const minZ = z - r;
+    const maxZ = z + r;
+    const gx0 = Math.floor(minX / STATIC_COL_CELL);
+    const gx1 = Math.floor(maxX / STATIC_COL_CELL);
+    const gz0 = Math.floor(minZ / STATIC_COL_CELL);
+    const gz1 = Math.floor(maxZ / STATIC_COL_CELL);
+    const stamp = ++staticQueryStamp;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const cell = staticColGrid.get(staticCellKey(gx, gz));
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const c = cell[i];
+          if (c._wStamp === stamp) continue;
+          c._wStamp = stamp;
+          if (c.minX <= maxX && c.maxX >= minX && c.minZ <= maxZ && c.maxZ >= minZ) {
+            chunkCols.push(c);
+          }
+        }
       }
     }
     return chunkCols;
@@ -277,15 +340,16 @@ export async function createWorld({
     const p = player.getState();
 
     lighting.update(dt, p);
-    terrain.update(dt);
+    const lightState = lighting.getState();
+    // any: terrain.update and landmarks.update accept extra args once terrain.js / landmarks.js update their JSDoc/params.
+    (/** @type {any} */ (terrain)).update(dt, lightState);
     chunks.update(p.x, p.z);
     if (showHitboxes && Math.hypot(p.x - lastHitboxBuildX, p.z - lastHitboxBuildZ) > 12) {
       rebuildHitboxOverlay(p.x, p.z);
     }
 
-    const lightState = lighting.getState();
     const camClock = resolveClockT();
-    landmarks.update(dt, camClock, lightState);
+    (/** @type {any} */ (landmarks)).update(dt, camClock, lightState, p);
     buildings.update(dt, p, lightState);
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
@@ -329,6 +393,7 @@ export async function createWorld({
       engine.scene.remove(hitboxDebugGroup);
       engine.canvas.removeEventListener('click', onCanvasClick);
       frameListeners.clear();
+      staticColGrid.clear();
       worldInteract.dispose();
       transit?.dispose();
       player.dispose();

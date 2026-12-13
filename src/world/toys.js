@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { FENCER, SAC, STOPS } from './rail.js';
+import { STORE_PLACEMENTS } from './storefronts.js';
 import {
   CAMPUS_LANDMARKS,
   PARODY_TARGETS,
@@ -708,7 +709,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   // D. TOWERING VERTICAL DESTINATION SKY-BEAMS (Radius 2.2m, Height 130m)
   // =========================================================================
-  const crazyDeedsPos = latLonToWorld(PARODY_TARGETS.CRAZY_DEEDS.lat, PARODY_TARGETS.CRAZY_DEEDS.lon);
+  const crazyDeedsPos = STORE_PLACEMENTS.CRAZY_DEEDS;
   const fencePos = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
   const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
   const deathStarPos = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);

@@ -10,10 +10,11 @@ export function shop(group,id,theme,{box,mats:m,collide,glass}) {
   const half=frontage[id]/2;
   const top=pub?10.2:pizza?6.6:cafe?8.8:5.9;
   const wall=theme.wallMat, trim=theme.trimMat;
+  const yaw=group.rotation.y || 0, cy=Math.cos(yaw), sy=Math.sin(yaw);
   const part=(x,y,z,w,h,d,mat)=>box(group,w,h,d,x,y,z,mat);
   function solid(x,z,w,d,h,mat) {
     part(x,h/2,z,w,h,d,mat);
-    collide(group.position.x+x,group.position.z+z,w,d,'STORE_'+id);
+    collide(group.position.x+cy*x+sy*z,group.position.z-sy*x+cy*z,w,d,'STORE_'+id,h,yaw);
   }
   part(2.35,.06,0,7.7,.12,half*2,m.stuccoTrim);
   solid(6.05,0,.3,half*2,4,wall);
@@ -84,8 +85,8 @@ export function plaza(root,{box,cyl,geo,mats:m,collide,disposables,label,ground}
   part(0,.024,0,24,.1,65,m.concrete);
   for(const x of [-10,-4,4,10]) part(x,.083,0,.32,.014,65,m.terracotta);
   for(let z=-32;z<=32;z+=2) part(0,.082,z,20,.012,.042,m.concreteDark);
-  const names=['PAPER MOON','THE RECORD ROOM','OLIVE & FIG','CYCLE WORKS','SWEET PEA'];
-  for(let i=0;i<5;i++) {
+  const names=['PAPER MOON','THE RECORD ROOM','OLIVE & FIG','CYCLE WORKS'];
+  for(let i=0;i<4;i++) {
     const z=i*12-24, h=[9,5.4,10,6,8.6][i];
     const facade=[m.stucco,m.brick,m.terracotta,m.stuccoTrim,m.brick][i];
     const trim=[m.pubGreen,m.espresso,m.navy,m.hotRed,m.wood][i];

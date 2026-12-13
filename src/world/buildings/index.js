@@ -1,6 +1,6 @@
 /**
  * Registry, Distance Culling, Pooled Lights, Animation Clock & Interactive Dispatch
- * for Aggie Simulator's 30 Detailed Buildings.
+ * for Aggie Simulator's 60 Detailed Buildings, Plazas & Landmarks.
  */
 import * as THREE from 'three';
 import { DavisBus } from '../../../contracts/WORLD_CONTRACT.js';
@@ -36,6 +36,36 @@ import * as b27 from './b27_old_city_hall.js';
 import * as b28 from './b28_pence_gallery.js';
 import * as b29 from './b29_us_bicycling_hall_of_fame.js';
 import * as b30 from './b30_hattie_weber_museum.js';
+import * as b31 from './b31_varsity_theatre.js';
+import * as b32 from './b32_farmers_market_pavilion.js';
+import * as b33 from './b33_uc_davis_water_tower.js';
+import * as b34 from './b34_egghead_shields_quad.js';
+import * as b35 from './b35_egghead_mrak_mall.js';
+import * as b36 from './b36_quad_centennial_pergola.js';
+import * as b37 from './b37_lake_spafford_gazebo.js';
+import * as b38 from './b38_redwood_grove_amphitheater.js';
+import * as b39 from './b39_putah_creek_lodge_dock.js';
+import * as b40 from './b40_king_hall_law.js';
+import * as b41 from './b41_bainer_engineering.js';
+import * as b42 from './b42_roessler_physics.js';
+import * as b43 from './b43_chemistry_courtyard.js';
+import * as b44 from './b44_freeborn_plaza.js';
+import * as b45 from './b45_young_hall_courtyard.js';
+import * as b46 from './b46_voorhies_literary_court.js';
+import * as b47 from './b47_olson_hall_plaza.js';
+import * as b48 from './b48_clark_kerr_tower.js';
+import * as b49 from './b49_pitzer_recital_hall.js';
+import * as b50 from './b50_ucu_pavilion_arena.js';
+import * as b51 from './b51_quad_parking_beacon.js';
+import * as b52 from './b52_gateway_welcome_arch.js';
+import * as b53 from './b53_hallmark_inn_clock.js';
+import * as b54 from './b54_e_street_plaza.js';
+import * as b55 from './b55_wyatt_pavilion_theater.js';
+import * as b56 from './b56_everson_hall_arcade.js';
+import * as b57 from './b57_california_hall_rotunda.js';
+import * as b58 from './b58_latitude_dining_market.js';
+import * as b59 from './b59_buehler_alumni_rotunda.js';
+import * as b60 from './b60_mondavi_wine_food_institute.js';
 
 export const ALL_BUILDINGS = Object.freeze([
   b01,
@@ -68,10 +98,61 @@ export const ALL_BUILDINGS = Object.freeze([
   b28,
   b29,
   b30,
+  b31,
+  b32,
+  b33,
+  b34,
+  b35,
+  b36,
+  b37,
+  b38,
+  b39,
+  b40,
+  b41,
+  b42,
+  b43,
+  b44,
+  b45,
+  b46,
+  b47,
+  b48,
+  b49,
+  b50,
+  b51,
+  b52,
+  b53,
+  b54,
+  b55,
+  b56,
+  b57,
+  b58,
+  b59,
+  b60,
 ]);
 
 /**
- * Mount all 30 detailed interactive buildings into the Three.js scene.
+ * @param {any} light
+ * @param {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} desc
+ * @param {ReturnType<typeof instantiateBuildingModule> | null} rec
+ * @param {number} distSq
+ * @param {number} nightFactor
+ */
+function applyPooledLight(light, desc, rec, distSq, nightFactor) {
+  if (!desc || !rec) {
+    light.intensity = 0;
+    return;
+  }
+  const d = Math.sqrt(distSq);
+  const fade = d < 26 ? 1 : (42 - d) / 16;
+  const mult = Math.max(nightFactor, rec.activeBoost * 0.85) * Math.max(0, fade);
+  light.color.setHex(desc.colorHex);
+  light.distance = Math.min(24, desc.distance || 22);
+  light.position.set(desc.x, desc.y, desc.z);
+  light.intensity = mult > 0.02 ? desc.intensity * mult : 0;
+}
+
+/**
+ * Mount all 60 detailed interactive buildings and landmarks into the Three.js scene.
  * @param {any} scene
  * @param {any} [terrain]
  * @param {any} [lighting]
@@ -104,8 +185,8 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     }
   }
 
-  // Fixed pool of 2 distance-culled accent PointLights to stay lightweight at night
-  const pooledLights = [0, 1].map(() => {
+  // Fixed pool of 3 distance-culled accent PointLights to stay lightweight at night
+  const pooledLights = [0, 1, 2].map(() => {
     const light = new THREE.PointLight(0xffcf87, 0, 22, 1.5);
     light.castShadow = false;
     root.add(light);
@@ -115,6 +196,8 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   const interactedBuildingIds = new Set();
   const unlockedTiers = new Set();
   let elapsedTime = 0;
+  /** @type {import('./types.js').AnimState} */
+  const animState = { time: 0, dt: 0.016, nightFactor: 0, activeBoost: 0 };
 
   /**
    * Execute an interactive building zone effect (caffeine, speed surge, milk, elevator, bell, chime, showcase).
@@ -201,7 +284,14 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
         unlockedTiers.add(30);
         bus.emit('achievement:unlock', {
           id: 'CAMPUS_ARCHITECT_30',
-          name: 'Master Campus Architect (All 30 Buildings)',
+          name: 'Master Campus Architect (30 Landmarks)',
+        });
+      }
+      if (count >= 60 && !unlockedTiers.has(60)) {
+        unlockedTiers.add(60);
+        bus.emit('achievement:unlock', {
+          id: 'CAMPUS_ARCHITECT_60',
+          name: 'Grand Master of Davis (All 60 Landmarks)',
         });
       }
     }
@@ -225,10 +315,27 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       : 0.2;
     const nightFactor = Math.max(0, Math.min(1, (rawLamp - 0.1) / 1.0));
 
-    /** @type {any} */
-    let best0 = null;
-    /** @type {any} */
-    let best1 = null;
+    animState.time = elapsedTime;
+    animState.dt = safeDt;
+    animState.nightFactor = nightFactor;
+
+    /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
+    let best0Desc = null;
+    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
+    let best0Rec = null;
+    let best0DistSq = Infinity;
+    /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
+    let best1Desc = null;
+    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
+    let best1Rec = null;
+    let best1DistSq = Infinity;
+    /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
+    let best2Desc = null;
+    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
+    let best2Rec = null;
+    let best2DistSq = Infinity;
+
+    const maxLightDistSq = 42 * 42;
 
     for (let i = 0; i < records.length; i++) {
       const rec = records[i];
@@ -236,19 +343,18 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
         rec.activeBoost = Math.max(0, rec.activeBoost - safeDt / 4.5);
       }
 
-      const dist = Math.hypot(px - rec.meta.origin.x, pz - rec.meta.origin.z);
-      const visible = dist <= (rec.meta.detailRadius || 60);
+      const dx = px - rec.meta.origin.x;
+      const dz = pz - rec.meta.origin.z;
+      const dSq = dx * dx + dz * dz;
+      const r = rec.meta.detailRadius || 60;
+      const thresh = rec.group.visible ? r + 6 : r;
+      const visible = dSq <= thresh * thresh;
       rec.group.visible = visible;
 
       if (!visible) continue;
 
-      if (rec.animFns.length > 0) {
-        const animState = {
-          time: elapsedTime,
-          dt: safeDt,
-          nightFactor,
-          activeBoost: rec.activeBoost,
-        };
+      if (rec.animFns.length > 0 && (dSq <= 115 * 115 || rec.activeBoost > 0 || r >= 210)) {
+        animState.activeBoost = rec.activeBoost;
         for (let a = 0; a < rec.animFns.length; a++) {
           rec.animFns[a](animState);
         }
@@ -256,33 +362,38 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
 
       for (let l = 0; l < rec.lightDescs.length; l++) {
         const desc = rec.lightDescs[l];
-        const lDist = Math.hypot(px - desc.x, pz - desc.z);
-        if (lDist > 42) continue;
-        const cand = { desc, rec, dist: lDist };
-        if (!best0 || cand.dist < best0.dist) {
-          best1 = best0;
-          best0 = cand;
-        } else if (!best1 || cand.dist < best1.dist) {
-          best1 = cand;
+        const ldx = px - desc.x;
+        const ldz = pz - desc.z;
+        const lDistSq = ldx * ldx + ldz * ldz;
+        if (lDistSq > maxLightDistSq) continue;
+        if (lDistSq < best0DistSq) {
+          best2Desc = best1Desc;
+          best2Rec = best1Rec;
+          best2DistSq = best1DistSq;
+          best1Desc = best0Desc;
+          best1Rec = best0Rec;
+          best1DistSq = best0DistSq;
+          best0Desc = desc;
+          best0Rec = rec;
+          best0DistSq = lDistSq;
+        } else if (lDistSq < best1DistSq) {
+          best2Desc = best1Desc;
+          best2Rec = best1Rec;
+          best2DistSq = best1DistSq;
+          best1Desc = desc;
+          best1Rec = rec;
+          best1DistSq = lDistSq;
+        } else if (lDistSq < best2DistSq) {
+          best2Desc = desc;
+          best2Rec = rec;
+          best2DistSq = lDistSq;
         }
       }
     }
 
-    const chosen = [best0, best1];
-    for (let i = 0; i < pooledLights.length; i++) {
-      const light = pooledLights[i];
-      const slot = chosen[i];
-      if (!slot) {
-        light.intensity = 0;
-        continue;
-      }
-      const { desc, rec } = slot;
-      const mult = Math.max(nightFactor, rec.activeBoost * 0.85);
-      light.color.setHex(desc.colorHex);
-      light.distance = Math.min(24, desc.distance || 22);
-      light.position.set(desc.x, desc.y, desc.z);
-      light.intensity = mult > 0.02 ? desc.intensity * mult : 0;
-    }
+    applyPooledLight(pooledLights[0], best0Desc, best0Rec, best0DistSq, nightFactor);
+    applyPooledLight(pooledLights[1], best1Desc, best1Rec, best1DistSq, nightFactor);
+    applyPooledLight(pooledLights[2], best2Desc, best2Rec, best2DistSq, nightFactor);
   }
 
   function getInteractiveZones() {

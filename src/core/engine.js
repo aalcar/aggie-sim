@@ -39,6 +39,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
     antialias: true,
     powerPreference: 'high-performance',
   });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -87,9 +88,11 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let baseDistance = 10.5;  // User-controlled zoom distance in [6, 18]
   let currentDist = 10.5;
 
-  // Dynamic speed FOV & micro camera shake
+  // Dynamic speed FOV, bike-turn bank & micro camera shake
   let targetFov = 60;
   let currentFov = 60;
+  let prevCamYaw = 0;
+  let currentBank = 0;
   let shakeIntensity = 0;
   let shakeTimeLeft = 0;
   let shakeDuration = 0;
@@ -197,6 +200,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       camera.position.set(tx+Math.sin(targetYaw)*16,ty+10,tz+Math.cos(targetYaw)*16);
       camera.lookAt(tx,ty+1,tz);
       cameraInitialized=false;
+      prevCamYaw = camYaw;
+      currentBank = 0;
       return;
     }
     if (targetPos?.ridingTrain) {
@@ -204,6 +209,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       camera.position.set(eye[0],eye[1],eye[2]);
       camera.lookAt(target[0],target[1],target[2]);
       cameraInitialized=false;
+      prevCamYaw = camYaw;
+      currentBank = 0;
       return;
     }
     if (!cameraInitialized || Math.hypot(tx-lastTargetX,tz-lastTargetZ)>500) {
@@ -213,6 +220,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
       lastTargetX = tx;
       lastTargetZ = tz;
       if (typeof targetYaw === 'number') camYaw = targetYaw;
+      prevCamYaw = camYaw;
+      currentBank = 0;
     }
 
     const moveDist = Math.hypot(tx - lastTargetX, tz - lastTargetZ);
@@ -228,6 +237,13 @@ export function createEngine({ container = null, lighting = null, terrain = null
         camYaw += shortestAngleDiff(camYaw, targetYaw) * alpha;
       }
     }
+
+    // Subtle buttery bike-turn camera bank
+    const camYawDelta = shortestAngleDiff(prevCamYaw, camYaw);
+    prevCamYaw = camYaw;
+    const yawRate = isBiking && moveDist > 0.05 ? camYawDelta / safeDt : 0;
+    const targetBank = THREE.MathUtils.clamp(-yawRate * 0.014, -0.026, 0.026);
+    currentBank += (targetBank - currentBank) * (1 - Math.exp(-8.5 * safeDt));
 
     // Pull back slightly when biking for better speed awareness
     const targetDist = THREE.MathUtils.clamp(baseDistance + (isBiking ? 1.8 : 0), MIN_CAM_DIST, MAX_CAM_DIST + 2);
@@ -319,6 +335,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
     }
 
     camera.lookAt(smoothLookAt);
+    if (Math.abs(currentBank) > 0.0004) camera.rotateZ(currentBank);
   }
 
   function getCameraYaw() {

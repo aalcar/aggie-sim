@@ -57,6 +57,20 @@ function buildDiscoveryZones() {
       radius: 42,
       toast: 'Discovered: Davis Train Depot — chop stolen bikes & shake pursuers!',
     },
+    {
+      id: 'MAIN_QUAD_CENTENNIAL',
+      x: 12.6,
+      z: 87.3,
+      radius: 42,
+      toast: 'Discovered: UC Davis Main Quad & Centennial Walk — ring the Centennial Chime & rub the Eggheads for luck!',
+    },
+    {
+      id: 'CENTRAL_PARK_MARKET',
+      x: 470.65,
+      z: -319.4,
+      radius: 44,
+      toast: 'Discovered: Central Park Farmers Market Pavilion — grab hot spiced cider for a speed boost!',
+    },
   ];
 }
 
@@ -165,6 +179,7 @@ export function createWorldInteract({
   }
 
   function findNearestWorldTarget(px, py, pz) {
+    const now = Date.now();
     /** @type {WorldTarget | null} */
     let best = null;
     let bestDist = Infinity;
@@ -200,6 +215,7 @@ export function createWorldInteract({
         const pos = getZonePos(zone);
         if (!pos) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 4.5;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
         if (dist > radius) continue;
 
@@ -253,6 +269,7 @@ export function createWorldInteract({
         const pos = getZonePos(zone);
         if (!pos) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 10;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
         if (dist > radius) continue;
 
@@ -278,7 +295,6 @@ export function createWorldInteract({
           : [];
 
     if (Array.isArray(buildingZones)) {
-      const now = Date.now();
       for (let i = 0; i < buildingZones.length; i++) {
         const zone = buildingZones[i];
         if (!zone) continue;
@@ -289,6 +305,7 @@ export function createWorldInteract({
         const yRad = Number.isFinite(zone.yRadius) ? zone.yRadius : 3.2;
         if (Math.abs(py - zy) > yRad) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 3.4;
+        if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
         if (dist > radius) continue;
 

@@ -18,7 +18,7 @@ export const META = Object.freeze({
   name: 'Hickey Gymnasium (1938 Streamline Moderne Hall)',
   district: 'CENTRAL_CAMPUS',
   campusId: 232,
-  origin: Object.freeze({ x: 13.8, z: -181.72, yaw: -1.355 }),
+  origin: Object.freeze({ x: 13.80, z: -181.72, yaw: -1.3546 }),
   detailRadius: 250,
   architecturalStyle: '1938 WPA Streamline Moderne / Art Deco Concrete',
   references: Object.freeze([
@@ -32,7 +32,8 @@ export const META = Object.freeze({
  * championship banners, rotating golden athletics trophy globe, and
  * interactive Aggie victory bass drum.
  *
- * All solid structures and colliders stay strictly inside
+ * All structural returns socket to `lz = -1.2m` inside the parent building
+ * (`{ solid: false }`), with all colliders strictly at `lz > 0` within
  * `lx in [-6.5 .. 6.5]`, `lz in [0.1 .. 2.4]`.
  *
  * @param {import('./types.js').BuildingKit} kit
@@ -40,12 +41,13 @@ export const META = Object.freeze({
 export function build(kit) {
   const m = kit.mats;
 
-  // 1-2. Stepped concrete entrance plinth & upper threshold step (walkable)
-  kit.box(12.6, 0.14, 2.1, 0, 0.07, 1.25, m.concrete, { solid: false });
-  kit.box(5.8, 0.1, 1.0, 0, 0.19, 0.72, m.concreteDark, { solid: false });
+  // 1-2. Stepped concrete entrance plinth & upper threshold step (walkable, socketed to lz = -1.2)
+  kit.box(12.6, 0.14, 3.5, 0, 0.07, 0.55, m.concrete, { solid: false });
+  kit.box(5.8, 0.1, 2.42, 0, 0.19, 0.01, m.concreteDark, { solid: false });
 
-  // 3. Recessed WPA concrete facade wall
-  kit.box(12.2, 5.2, 0.24, 0, 2.74, 0.24, m.stucco, { solid: true });
+  // 3. Recessed WPA concrete facade wall (mesh socketed to lz = -1.2; collider strictly at lz > 0)
+  kit.box(12.2, 5.2, 1.56, 0, 2.74, -0.42, m.stucco, { solid: false });
+  kit.collide(0, 0.24, 12.2, 0.24, 5.2, { baseOffset: 0.14 });
 
   // 4-9. Glazed Art Deco lobby doors, bronze lintel & radial transom grille
   kit.box(3.4, 3.2, 0.08, 0, 1.84, 0.39, m.windowWarm, { solid: false });
@@ -55,29 +57,36 @@ export function build(kit) {
   kit.box(2.74, 0.08, 0.12, 0, 3.44, 0.46, m.goldMetal, { solid: false });
   kit.box(0.1, 0.64, 0.1, 0, 3.1, 0.47, m.goldMetal, { solid: false });
 
-  // 10-19. Stepped concrete portal piers, corner fins & vertical fluted pilasters
+  // 10-19. Stepped concrete portal piers, corner fins & vertical fluted pilasters (socketed to lz = -1.2)
   for (const sx of [-1, 1]) {
     // Inner stepped portal pilasters
-    kit.box(0.92, 4.95, 0.86, sx * 2.05, 2.61, 0.65, m.concrete, { solid: true });
+    kit.box(0.92, 4.95, 2.28, sx * 2.05, 2.61, -0.06, m.concrete, { solid: false });
+    kit.collide(sx * 2.05, 0.65, 0.92, 0.86, 4.95, { baseOffset: 0.135 });
     // Outer stepped portal wing piers
-    kit.box(1.15, 4.55, 0.72, sx * 3.95, 2.41, 0.56, m.concrete, { solid: true });
+    kit.box(1.15, 4.55, 2.12, sx * 3.95, 2.41, -0.14, m.concrete, { solid: false });
+    kit.collide(sx * 3.95, 0.56, 1.15, 0.72, 4.55, { baseOffset: 0.135 });
     // Vertical fluted pilaster ribs
     kit.box(0.22, 4.75, 0.12, sx * 2.05, 2.62, 1.11, m.stuccoTrim, { solid: false });
     kit.box(0.22, 4.35, 0.12, sx * 3.95, 2.42, 0.95, m.stuccoTrim, { solid: false });
     // Corner Streamline Moderne dark-concrete end fins
-    kit.box(0.66, 4.15, 0.56, sx * 5.85, 2.21, 0.45, m.concreteDark, { solid: true });
+    kit.box(0.66, 4.15, 1.93, sx * 5.85, 2.21, -0.235, m.concreteDark, { solid: false });
+    kit.collide(sx * 5.85, 0.45, 0.66, 0.56, 4.15, { baseOffset: 0.135 });
   }
 
   // 20-24. Cantilevered Streamline Moderne canopy & horizontal speed-stripe moldings
-  kit.box(7.8, 0.26, 1.68, 0, 3.68, 1.25, m.concrete, { solid: false });
+  kit.box(7.8, 0.26, 3.29, 0, 3.68, 0.445, m.concrete, { solid: false });
   kit.box(8.0, 0.08, 0.1, 0, 3.6, 2.11, m.goldMetal, { solid: false });
   kit.box(8.0, 0.08, 0.1, 0, 3.78, 2.11, m.navy, { solid: false });
-  kit.box(12.2, 0.14, 0.28, 0, 5.1, 0.42, m.concreteDark, { solid: false });
-  kit.box(12.3, 0.08, 0.32, 0, 5.28, 0.44, m.goldMetal, { solid: false });
+  for (const sx of [-1, 1]) {
+    kit.box(0.1, 0.08, 3.36, sx * 3.95, 3.6, 0.48, m.goldMetal, { solid: false });
+    kit.box(0.1, 0.08, 3.36, sx * 3.95, 3.78, 0.48, m.navy, { solid: false });
+  }
+  kit.box(12.2, 0.14, 1.76, 0, 5.1, -0.32, m.concreteDark, { solid: false });
+  kit.box(12.3, 0.08, 1.8, 0, 5.28, -0.3, m.goldMetal, { solid: false });
 
-  // 25-31. Stepped Art Deco central crown parapet & chevron frieze
-  kit.box(6.4, 0.86, 0.46, 0, 5.72, 0.45, m.concrete, { solid: false });
-  kit.box(3.2, 0.44, 0.5, 0, 6.32, 0.46, m.stuccoTrim, { solid: false });
+  // 25-31. Stepped Art Deco central crown parapet & chevron frieze (socketed to lz = -1.2)
+  kit.box(6.4, 0.86, 1.88, 0, 5.72, -0.26, m.concrete, { solid: false });
+  kit.box(3.2, 0.44, 1.91, 0, 6.32, -0.245, m.stuccoTrim, { solid: false });
   kit.box(0.42, 0.42, 0.08, 0, 5.76, 0.71, m.goldMetal, { rz: Math.PI / 4, solid: false });
   for (const sx of [-1, 1]) {
     kit.box(1.55, 0.12, 0.08, sx * 1.05, 5.76, 0.71, m.goldMetal, {
@@ -129,7 +138,10 @@ export function build(kit) {
     solid: false,
   });
 
-  // 47-48. Streamline Moderne marquee sign housing & Hickey Gymnasium plaque
+  // 47-48. Streamline Moderne marquee sign housing, support struts & Hickey Gymnasium plaque
+  for (const sx of [-1, 1]) {
+    kit.box(0.18, 0.68, 1.74, sx * 2.25, 4.15, 1.12, m.darkMetal, { solid: false });
+  }
   kit.box(6.0, 1.06, 0.2, 0, 4.4, 1.98, m.darkMetal, { solid: false });
   kit.sign('HICKEY GYMNASIUM', 'WPA STREAMLINE MODERNE • 1938', 5.8, 0.95, 0, 4.4, 2.1);
 

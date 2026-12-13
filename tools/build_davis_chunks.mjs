@@ -1,9 +1,9 @@
-import { frontage } from '../src/world/storefronts.js';
+import { storeFootprint } from '../src/world/storefronts.js';
 // Rebuild the live world offline from the same survey used by cartography.
 import {readFileSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {WORLD_ORIGIN,CAMPUS_LANDMARKS,PARODY_TARGETS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
-import {bounds,campusChunks} from '../src/world/campus.js';
+import {bounds,campusChunks,polysInteriorOverlap} from '../src/world/campus.js';
 import {wallDistance} from '../src/world/footprint.js';
 import {SPOTS} from '../src/crime/spots.js';
 
@@ -21,12 +21,13 @@ function chunk(x,z) {
 const grid=new Map();
 const cell=n=>Math.floor(n/32);
 function index(b) {
-  const {left,right,top,bottom}=bounds(b);
+  const {left,right,top,bottom,x,z}=bounds(b);
+  const rec={...b,holes:b.holes??[],left,right,top,bottom,x,z};
   for(let i=cell(left-6);i<=cell(right+6);i++) {
     for(let j=cell(top-6);j<=cell(bottom+6);j++) {
       const key=i+','+j;
       if(!grid.has(key)) grid.set(key,[]);
-      grid.get(key).push({...b,left,right,top,bottom});
+      grid.get(key).push(rec);
     }
   }
 }
@@ -35,8 +36,28 @@ function blocked(x,z,r) {
   return nearby.some(b=>x>=b.left-r && x<=b.right+r && z>=b.top-r && z<=b.bottom+r &&
     wallDistance(b,x,z).distance<=r);
 }
+function overlapsIndexed(b,eps=0.18) {
+  const bd=bounds(b);
+  const poly={...b,holes:b.holes??[],...bd};
+  const seen=new Set();
+  for(let i=cell(bd.left-2);i<=cell(bd.right+2);i++) {
+    for(let j=cell(bd.top-2);j<=cell(bd.bottom+2);j++) {
+      for(const o of grid.get(i+','+j)||[]) {
+        if(seen.has(o)) continue;
+        seen.add(o);
+        if(bd.right<=o.left || bd.left>=o.right || bd.bottom<=o.top || bd.top>=o.bottom) continue;
+        if(polysInteriorOverlap(poly,o,eps)) return true;
+      }
+    }
+  }
+  return false;
+}
 const mapped=Object.values(campus.chunks).flatMap(c=>c.buildings);
-for(const b of mapped) index(b);
+for(const b of mapped) {
+  const bd=bounds(b);
+  if(bd.x>400 && !b.name) continue;
+  index(b);
+}
 const position=l=>latLonToWorld(l.lat,l.lon);
 const landmarks=Object.values(CAMPUS_LANDMARKS).map(position);
 const anchors=[...SPOTS,...landmarks];
@@ -62,7 +83,7 @@ for(const side of [-1,1]) {
   reserve(L.AMTRAK_DEPOT,side*9,-5.4,10,1.4);
   reserve(L.AMTRAK_DEPOT,side*18,-9,.45,.45);
 }
-for(const store of Object.values(PARODY_TARGETS)) reserve(store,2.35,0,7.7,frontage[store.id]);
+for(const store of Object.values(PARODY_TARGETS)) index({footprint:storeFootprint(store.id).footprint});
 
 // In the flat world an overhanging footprint cannot span a street. Reserve
 // at least a 4 m carriageway before accepting supplementary downtown buildings.
@@ -78,12 +99,18 @@ for(const [kind,line] of survey.paths) {
   }
 }
 
-// Official campus geometry takes priority where the two datasets meet.
-for(const [height,name,footprint,holes] of survey.buildings) {
+// Official campus geometry takes priority where the two datasets meet, while
+// named downtown & campus-edge structures (e.g. Varsity Theatre, Quad/Gateway Parking) are retained.
+const NAMED_WEST=new Set(['Quad Parking Structure','Gateway Parking Structure']);
+const orderedSurvey=[...survey.buildings].sort((a,b)=>(b[1]?1:0)-(a[1]?1:0));
+for(const [height,name,footprint,holes] of orderedSurvey) {
   const b={height,name,footprint,holes};
   const {x,z,left,right,top,bottom}=bounds(b);
-  if(x<=400 || footprint.some(([u,v])=>blocked(u,v,1)) || blocked(x,z,1)) continue;
-  if(anchors.some(p=>p.x>=left-3 && p.x<=right+3 && p.z>=top-3 && p.z<=bottom+3)) continue;
+  if(x<=400 && !NAMED_WEST.has(name)) continue;
+  if(!name && Math.hypot(x-470.65,z+319.4)<6) continue;
+  if(overlapsIndexed(b,x<=400?-1.0:0.18)) continue;
+  if(anchors.some(p=>p.x>=left-3 && p.x<=right+3 && p.z>=top-3 && p.z<=bottom+3 &&
+    wallDistance(b,p.x,p.z).distance<=2.5)) continue;
   if(streetSamples.some(([u,v])=>u>=left-3 && u<=right+3 && v>=top-3 && v<=bottom+3 &&
     wallDistance(b,u,v).distance<=2.25)) continue;
   chunk(x,z).buildings.push(b);

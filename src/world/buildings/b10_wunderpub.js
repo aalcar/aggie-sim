@@ -8,13 +8,15 @@
  * Biergarten toast bell & rotating windmill/stein emblem.
  */
 
+import { STORE_PLACEMENTS } from '../storefronts.js';
+
 export const META = Object.freeze({
   id: 'B10_WUNDERPUB',
   slug: 'b10_wunderpub',
   name: 'G St. Wunderpub Biergarten & Copper Tap Hall',
   district: 'DOWNTOWN_DAVIS',
   campusId: null,
-  origin: { x: 904.64, z: -255.31, yaw: 0 },
+  origin: STORE_PLACEMENTS.WUNDERPUB,
   detailRadius: 240,
   architecturalStyle: 'Davis Bavarian Biergarten & Two-Story Stucco Pub',
   references: Object.freeze([

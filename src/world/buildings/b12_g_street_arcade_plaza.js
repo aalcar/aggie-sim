@@ -323,41 +323,6 @@ function buildWestWindowDisplays(kit) {
     });
   }
 
-  // 5. Sweet Pea (lz = +24): Flower planter box & botanical trellis
-  {
-    const z = 24;
-    kit.box(0.58, 0.64, 2.04, x, 0.32, z, 'wood', noSolid);
-    kit.box(0.62, 0.08, 2.1, x, 0.66, z, 'woodLight', noSolid);
-    kit.box(0.5, 0.06, 1.94, x, 0.71, z, 'espresso', noSolid);
-    for (const bz of [-0.98, 0, 0.98]) {
-      kit.box(0.62, 0.62, 0.05, x, 0.32, z + bz, 'darkMetal', noSolid);
-    }
-    // Trellis screen behind the planter
-    for (const tz of [-0.8, 0, 0.8]) {
-      kit.box(0.04, 1.75, 0.05, x - 0.22, 1.52, z + tz, 'woodLight', noSolid);
-    }
-    for (const ty of [1.15, 1.65, 2.15]) {
-      kit.box(0.04, 0.045, 1.72, x - 0.22, ty, z, 'woodLight', noSolid);
-    }
-    // Lush greenery & flower blooms
-    const flowerMats = /** @type {const} */ (['neonMagenta', 'gold', 'white', 'hotRed', 'neonMagenta']);
-    for (let i = 0; i < 5; i++) {
-      const fz = z - 0.74 + i * 0.37;
-      kit.sphere(0.24, x + 0.04, 0.86 + (i % 2) * 0.06, fz, i % 2 ? 'canopyGreen' : 'pubGreen', {
-        ...noSolid,
-        segs: 9,
-      });
-      kit.sphere(0.11, x + 0.14, 1.04 + (i % 2) * 0.07, fz, flowerMats[i], {
-        ...noSolid,
-        segs: 8,
-      });
-      kit.sphere(0.085, x - 0.06, 1.0 + ((i + 1) % 2) * 0.08, fz + 0.08, flowerMats[(i + 2) % 5], {
-        ...noSolid,
-        segs: 8,
-      });
-    }
-  }
-
   return { spinMeshes };
 }
 

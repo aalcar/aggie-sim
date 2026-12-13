@@ -5,6 +5,7 @@ import {createChunkManager} from './chunks.js';
 import {createTerrain} from './terrain.js';
 import {createLandmarks} from './landmarks.js';
 import {createBuildings} from './buildings/index.js';
+import {storeWorldPoint} from './storefronts.js';
 import {rideFrame,railCamera} from './rail.js';
 import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
 
@@ -77,9 +78,13 @@ try {
     await streetLoad;
     render();
   }
+  const pizzaTarget=storeWorldPoint('WOODCHUCKS_PIZZA',1.5,0);
+  const pizzaEye=storeWorldPoint('WOODCHUCKS_PIZZA',-9,2);
+  const diningTarget=storeWorldPoint('WOODCHUCKS_PIZZA',2.8,-2);
+  const diningEye=storeWorldPoint('WOODCHUCKS_PIZZA',-0.8,1.2);
   $('#plaza').onclick=()=>downtown('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]);
-  $('#pizza').onclick=()=>downtown("Woodchuck’s Pizza",[915,2,-278],[904,2.4,-274]);
-  $('#dining').onclick=()=>downtown('Woodchuck’s · Dining room',[916,1.6,-282],[913.6,2.1,-277.5]);
+  $('#pizza').onclick=()=>downtown("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]);
+  $('#dining').onclick=()=>downtown('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]);
   $('#depot').onclick=()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]);
   $('#rail').onclick=()=>{
     const start=performance.now();

@@ -10,6 +10,52 @@ import { batchArchitecture } from '../architecture.js';
 
 const P = STYLE_GUIDE.palette;
 
+/**
+ * @param {any} bumpMap
+ * @param {number} bumpScale
+ */
+const bumpOpt = (bumpMap, bumpScale) => (bumpMap ? { bumpMap, bumpScale } : {});
+
+/**
+ * @param {number} x
+ * @param {number} y
+ * @param {number} seed
+ */
+const hash2d = (x, y, seed) => {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+};
+
+/**
+ * Seamless periodic 2D value noise over [0, 1)^2.
+ * @param {number} u
+ * @param {number} v
+ * @param {number} period
+ * @param {number} seed
+ */
+const tileNoise = (u, v, period, seed) => {
+  const x = u * period;
+  const y = v * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const ix0 = ((x0 % period) + period) % period;
+  const iy0 = ((y0 % period) + period) % period;
+  const ix1 = (ix0 + 1) % period;
+  const iy1 = (iy0 + 1) % period;
+  const n00 = hash2d(ix0, iy0, seed);
+  const n10 = hash2d(ix1, iy0, seed);
+  const n01 = hash2d(ix0, iy1, seed);
+  const n11 = hash2d(ix1, iy1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+};
+
 /** @type {Readonly<Record<import('./types.js').MaterialKey, import('./types.js').MaterialKey>>} */
 export const MAT_KEYS = Object.freeze({
   stucco: 'stucco',
@@ -130,16 +176,126 @@ export function createSharedBuildingResources(lighting = null) {
     lighting.registerWindowMaterial(ember, { kind: 'neon', scale: 1.15 });
   }
 
+  /** @param {(data: Uint8ClampedArray, size: number) => void} fillFn */
+  const makeBumpTex = (fillFn) => {
+    if (typeof document === 'undefined') return null;
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const img = ctx.createImageData(size, size);
+    fillFn(img.data, size);
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.needsUpdate = true;
+    textures.push(tex);
+    return tex;
+  };
+
+  const brickBump = makeBumpTex((data, size) => {
+    for (let py = 0; py < size; py++) {
+      const row = Math.floor(py / 16);
+      const ry = py & 15;
+      const stagger = (row & 1) * 16;
+      for (let px = 0; px < size; px++) {
+        const sx = (px + stagger) & 127;
+        const col = Math.floor(sx / 32);
+        const rx = sx & 31;
+        const grain = hash2d(px, py, 13);
+        let v;
+        if (ry < 2 || rx < 2) {
+          v = 52 + grain * 18;
+        } else {
+          const brickTone = (hash2d(col, row, 11) - 0.5) * 44;
+          const bevel = ry === 2 || ry === 15 || rx === 2 || rx === 31 ? -20 : 0;
+          v = 186 + brickTone + bevel + (grain - 0.5) * 26;
+        }
+        const idx = (py * size + px) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = v;
+        data[idx + 3] = 255;
+      }
+    }
+  });
+
+  const stuccoBump = makeBumpTex((data, size) => {
+    for (let py = 0; py < size; py++) {
+      const nv = py / size;
+      for (let px = 0; px < size; px++) {
+        const nu = px / size;
+        const trowel = tileNoise(nu, nv, 6, 21) * 0.45 + tileNoise(nu, nv, 16, 22) * 0.3;
+        const sand = hash2d(px, py, 23) * 0.25;
+        const val = 92 + (trowel + sand) * 136;
+        const idx = (py * size + px) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = val;
+        data[idx + 3] = 255;
+      }
+    }
+  });
+
+  const concreteBump = makeBumpTex((data, size) => {
+    for (let py = 0; py < size; py++) {
+      const nv = py / size;
+      const boardIdx = Math.floor(py / 32);
+      const by = py & 31;
+      const boardTone = (hash2d(boardIdx, 0, 31) - 0.5) * 18;
+      for (let px = 0; px < size; px++) {
+        const nu = px / size;
+        const grain = hash2d(px, py, 34);
+        let val;
+        if (by <= 1) {
+          val = 58 + grain * 18;
+        } else {
+          const formGrain = tileNoise(nu, nv * 2, 8, 32) * 26;
+          const agg = tileNoise(nu, nv, 32, 33) * 32;
+          val = 132 + boardTone + formGrain + agg + (grain - 0.5) * 24;
+        }
+        const idx = (py * size + px) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = val;
+        data[idx + 3] = 255;
+      }
+    }
+  });
+
+  const woodBump = makeBumpTex((data, size) => {
+    for (let py = 0; py < size; py++) {
+      const nv = py / size;
+      const plankIdx = Math.floor(py / 32);
+      const by = py & 31;
+      const plankTone = (hash2d(plankIdx, 1, 42) - 0.5) * 26;
+      for (let px = 0; px < size; px++) {
+        const nu = px / size;
+        const grain = hash2d(px, py, 43);
+        let val;
+        if (by <= 1) {
+          val = 46 + grain * 16;
+        } else {
+          const wave = Math.sin(nu * Math.PI * 2 + plankIdx * 1.7) * 2.2;
+          const phase = (py + wave) * 0.45 + tileNoise(nu, nv, 4, 41) * 3.0;
+          const ring = Math.sin(phase * 2.2) * 0.5 + 0.5;
+          val = 116 + plankTone + ring * 56 + (grain - 0.5) * 20;
+        }
+        const idx = (py * size + px) * 4;
+        data[idx] = data[idx + 1] = data[idx + 2] = val;
+        data[idx + 3] = 255;
+      }
+    }
+  });
+
   /** @type {Record<import('./types.js').MaterialKey, any>} */
   const matMap = {
-    stucco: std(P.yoloStucco, { roughness: 0.84 }),
-    stuccoTrim: std(P.stuccoTrim, { roughness: 0.78 }),
-    brick: std(P.downtownBrick, { roughness: 0.86 }),
-    warmBrick: std(0xc96c4d, { roughness: 0.82 }),
-    sandstone: std(0xd9c39e, { roughness: 0.82 }),
-    terracotta: std(0xa34d34, { roughness: 0.78 }),
-    concrete: std(P.deathStarConcrete, { roughness: 0.88 }),
-    concreteDark: std(P.concreteShadow, { roughness: 0.9 }),
+    stucco: std(P.yoloStucco, { roughness: 0.84, ...bumpOpt(stuccoBump, 0.012) }),
+    stuccoTrim: std(P.stuccoTrim, { roughness: 0.78, ...bumpOpt(stuccoBump, 0.012) }),
+    brick: std(P.downtownBrick, { roughness: 0.86, ...bumpOpt(brickBump, 0.022) }),
+    warmBrick: std(0xc96c4d, { roughness: 0.82, ...bumpOpt(brickBump, 0.022) }),
+    sandstone: std(0xd9c39e, { roughness: 0.82, ...bumpOpt(stuccoBump, 0.012) }),
+    terracotta: std(0xa34d34, { roughness: 0.78, ...bumpOpt(brickBump, 0.022) }),
+    concrete: std(P.deathStarConcrete, { roughness: 0.88, ...bumpOpt(concreteBump, 0.016) }),
+    concreteDark: std(P.concreteShadow, { roughness: 0.9, ...bumpOpt(concreteBump, 0.016) }),
     navy: std(P.aggieNavy, { roughness: 0.65, metalness: 0.14 }),
     gold: std(P.aggieGold, { roughness: 0.42, metalness: 0.25 }),
     goldMetal: std(0xe5b842, { roughness: 0.28, metalness: 0.78 }),
@@ -147,9 +303,9 @@ export function createSharedBuildingResources(lighting = null) {
     copper: std(0xb8643a, { roughness: 0.34, metalness: 0.74 }),
     steel: std(0xb9c2cc, { roughness: 0.32, metalness: 0.78 }),
     darkMetal: std(0x282d36, { roughness: 0.45, metalness: 0.65 }),
-    wood: std(0x6d472b, { roughness: 0.82, metalness: 0.04 }),
-    woodLight: std(0xb68a5c, { roughness: 0.76, metalness: 0.04 }),
-    espresso: std(0x3a2316, { roughness: 0.78, metalness: 0.05 }),
+    wood: std(0x6d472b, { roughness: 0.82, metalness: 0.04, ...bumpOpt(woodBump, 0.018) }),
+    woodLight: std(0xb68a5c, { roughness: 0.76, metalness: 0.04, ...bumpOpt(woodBump, 0.018) }),
+    espresso: std(0x3a2316, { roughness: 0.78, metalness: 0.05, ...bumpOpt(woodBump, 0.018) }),
     white: std(0xf4f1ea, { roughness: 0.72 }),
     hotRed: std(P.crazyHotRed, { roughness: 0.56 }),
     pubGreen: std(0x1f5c3a, { roughness: 0.68 }),
@@ -353,8 +509,10 @@ export function createSharedBuildingResources(lighting = null) {
     const signGroup = new THREE.Group();
     const backing = new THREE.Mesh(unitBox, matMap.darkMetal);
     backing.scale.set(width, height, 0.06);
-    backing.castShadow = true;
+    backing.castShadow = false;
     backing.receiveShadow = true;
+    backing.updateMatrix();
+    backing.matrixAutoUpdate = false;
     signGroup.add(backing);
 
     if (typeof document !== 'undefined') {
@@ -374,13 +532,31 @@ export function createSharedBuildingResources(lighting = null) {
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, cw, ch);
 
+        const sheen = ctx.createLinearGradient(0, 0, 0, ch);
+        sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+        sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+        sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, cw, ch);
+
         const pad = Math.max(4, Math.round(ch * 0.055));
+        const lineW = Math.max(3, Math.round(ch * 0.045));
         ctx.strokeStyle = border;
-        ctx.lineWidth = Math.max(3, Math.round(ch * 0.045));
+        ctx.lineWidth = lineW;
         ctx.strokeRect(pad, pad, cw - pad * 2, ch - pad * 2);
+
+        const innerPad = pad + lineW + Math.max(2, Math.round(ch * 0.02));
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(innerPad, innerPad, cw - innerPad * 2, ch - innerPad * 2);
+        ctx.restore();
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 4;
 
         const hasSub = Boolean(subtext && String(subtext).trim().length > 0);
         const mainSize = Math.max(20, Math.round(ch * (hasSub ? 0.38 : 0.48)));
@@ -394,9 +570,11 @@ export function createSharedBuildingResources(lighting = null) {
           ctx.fillStyle = subColor;
           ctx.fillText(String(subtext), cw * 0.5, ch * 0.72, cw - pad * 5);
         }
+        ctx.shadowBlur = 0;
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
         tex.needsUpdate = true;
         textures.push(tex);
 
@@ -426,12 +604,16 @@ export function createSharedBuildingResources(lighting = null) {
         );
         const frontFace = new THREE.Mesh(faceGeo, faceMat);
         frontFace.position.z = 0.034;
+        frontFace.updateMatrix();
+        frontFace.matrixAutoUpdate = false;
         signGroup.add(frontFace);
 
         if (opts.doubleSide) {
           const backFace = new THREE.Mesh(faceGeo, faceMat);
           backFace.position.z = -0.034;
           backFace.rotation.y = Math.PI;
+          backFace.updateMatrix();
+          backFace.matrixAutoUpdate = false;
           signGroup.add(backFace);
         }
       }
@@ -627,10 +809,16 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     if (opts.rx) mesh.rotation.x = opts.rx;
     if (opts.ry) mesh.rotation.y = opts.ry;
     if (opts.rz) mesh.rotation.z = opts.rz;
-    mesh.castShadow = opts.castShadow ?? false;
+    const mObj = mesh.material;
+    const defaultCast =
+      !mObj?.transparent && !((mObj?.emissiveIntensity ?? 0) > 0.35) && baseSy >= 0.32;
+    mesh.castShadow = opts.castShadow ?? defaultCast;
     mesh.receiveShadow = opts.receiveShadow ?? true;
     if (opts.dynamic) {
       mesh.userData.dynamic = true;
+    } else {
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
     }
     group.add(mesh);
     return {
@@ -763,6 +951,16 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
 
     interact(spec) {
       const pos = localToWorldXZ(ox, oz, yaw, spec.lx, spec.lz);
+      if ((spec.ly ?? 0) <= 0.6) {
+        const ringMat =
+          spec.tone === 'cyan' ? resources.matMap.neonCyan : resources.matMap.neonGold;
+        const ringMesh = new THREE.Mesh(resources.getRingGeo(0.52, 0.68, 24), ringMat);
+        mountMesh(ringMesh, 1, 1, 1, spec.lx, (spec.ly ?? 0) + 0.035, spec.lz, {
+          rx: -Math.PI / 2,
+          castShadow: false,
+          receiveShadow: false,
+        });
+      }
       interactiveZones.push({
         ...spec,
         buildingId: meta.id,
@@ -789,6 +987,8 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
 
   mod.build(kit);
   batchArchitecture(group, { instances: resources.instances });
+  group.updateMatrix();
+  group.matrixAutoUpdate = false;
 
   return {
     meta,

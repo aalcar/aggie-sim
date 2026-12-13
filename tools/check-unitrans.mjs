@@ -1,8 +1,8 @@
-import { frontage } from '../src/world/storefronts.js';
+import { STORE_PLACEMENTS, frontage } from '../src/world/storefronts.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {service,journey,terminalIslands} from '../src/world/transit.js';
-import {latLonToWorld,PARODY_TARGETS} from '../contracts/WORLD_CONTRACT.js';
+import {PARODY_TARGETS} from '../contracts/WORLD_CONTRACT.js';
 import {campusChunks,bounds} from '../src/world/campus.js';
 import {wallDistance} from '../src/world/footprint.js';
 const read=name=>JSON.parse(readFileSync(new URL('../data/'+name+'.json',import.meta.url),'utf8'));
@@ -25,11 +25,11 @@ function block(name,x,z,width,depth,yaw=0) {
   buildings.push({name,footprint});
 }
 for(const shop of Object.values(PARODY_TARGETS)) {
-  const {x,z}=latLonToWorld(shop.lat,shop.lon);
+  const p=STORE_PLACEMENTS[shop.id];
   const depth=frontage[shop.id];
-  block(shop.id,x+2.35,z,7.7,depth);
+  block(shop.id,p.x+Math.cos(p.yaw)*2.35,p.z-Math.sin(p.yaw)*2.35,7.7,depth,p.yaw);
 }
-block('West retail',900-19.5*Math.cos(.216),-289+19.5*Math.sin(.216),12,60,.216);
+block('West retail',900-19.5*Math.cos(.216)+(-6)*Math.sin(.216),-289+19.5*Math.sin(.216)+(-6)*Math.cos(.216),12,48,.216);
 for(const {x,z,yaw,length,title} of terminalIslands) block(title,x,z,4.1,length,yaw);
 const obstacles=buildings.map(b=>({...b,...bounds(b)}));
 function checkClearance(r) {

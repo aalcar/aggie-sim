@@ -192,25 +192,46 @@ export function union(group,{box,cyl,mats:m,collide,sign}) {
 }
 
 // Combine repeated beams, seats and piers without sharing transforms across locations.
-export function batchArchitecture(group,disposables) {
-  const sets=new Map();
+export function batchArchitecture(group, disposables) {
+  const sets = new Map();
   group.updateMatrixWorld(true);
-  const inverse=group.matrixWorld.clone().invert();
-  group.traverse(mesh=>{
+  const inverse = group.matrixWorld.clone().invert();
+  group.traverse((mesh) => {
     if (!mesh.isMesh || mesh.userData?.dynamic) return;
-    const key=mesh.geometry.uuid+mesh.material.uuid;
-    if (!sets.has(key)) sets.set(key,[]);
+    const key = mesh.geometry.uuid + mesh.material.uuid;
+    if (!sets.has(key)) sets.set(key, []);
     sets.get(key).push(mesh);
   });
-  for(const parts of sets.values()) {
-    if(parts.length<2) continue;
-    const batch=new THREE.InstancedMesh(parts[0].geometry,parts[0].material,parts.length);
-    batch.castShadow=batch.receiveShadow=true;
-    parts.forEach((part,i)=>{
-      batch.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(inverse,part.matrixWorld));
+  const localMat = new THREE.Matrix4();
+  for (const parts of sets.values()) {
+    if (parts.length === 1) {
+      if (!parts[0].userData?.dynamic) {
+        parts[0].updateMatrix();
+        parts[0].matrixAutoUpdate = false;
+      }
+      continue;
+    }
+    if (parts.length < 2) continue;
+    const mat = parts[0].material;
+    const batch = new THREE.InstancedMesh(parts[0].geometry, mat, parts.length);
+    let maxLocalY = -Infinity;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      localMat.multiplyMatrices(inverse, part.matrixWorld);
+      const topY = localMat.elements[13] + (part.scale?.y || 1) * 0.5;
+      if (topY > maxLocalY) maxLocalY = topY;
+      batch.setMatrixAt(i, localMat);
       part.removeFromParent();
-    });
+    }
+    batch.castShadow =
+      !mat?.transparent && !((mat?.emissiveIntensity ?? 0) > 0.35) && maxLocalY > 0.24;
+    batch.receiveShadow = true;
+    batch.instanceMatrix.needsUpdate = true;
+    batch.computeBoundingBox();
+    batch.computeBoundingSphere();
+    batch.updateMatrix();
+    batch.matrixAutoUpdate = false;
     group.add(batch);
-    (disposables.instances??=[]).push(batch);
+    (disposables.instances ??= []).push(batch);
   }
 }

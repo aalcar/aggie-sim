@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { SPOTS } from '../src/crime/spots.js';
-import { PARODY_TARGETS, latLonToWorld } from '../contracts/WORLD_CONTRACT.js';
+import { PARODY_TARGETS } from '../contracts/WORLD_CONTRACT.js';
+import { storeWorldPoint } from '../src/world/storefronts.js';
 import { campusChunks } from '../src/world/campus.js';
 import { wallDistance } from '../src/world/footprint.js';
 import { navigation } from '../src/world/navigation.js';
@@ -16,9 +17,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .sort();
 
-assert.equal(files.length, 30, `Expected 30 building modules b01..b30, found ${files.length}`);
+assert.equal(files.length, 60, `Expected 60 building modules b01..b60, found ${files.length}`);
 
-// Verify index.js statically imports all 30 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 60 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -80,6 +81,8 @@ const seenSlugs = new Set();
 const allColliders = [];
 /** @type {any[]} */
 const allZones = [];
+/** @type {Array<{ file: string, slug: string, origin: { x: number, z: number, yaw: number }, minLZ: number }>} */
+const moduleAudits = [];
 let totalPrimitives = 0;
 
 function checkNums(label, nums) {
@@ -108,6 +111,10 @@ for (const file of files) {
 
   let primCount = 0;
   let interactCount = 0;
+  let minLZ = Infinity;
+  const trackLZ = (lz, depth) => {
+    minLZ = Math.min(minLZ, lz - depth * 0.5);
+  };
   /** @type {Array<(s: any) => void>} */
   const animFns = [];
   const { x: ox, z: oz, yaw } = meta.origin;
@@ -130,6 +137,7 @@ for (const file of files) {
       checkNums(`${file}.box`, [w, h, d, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, d);
       if (opts?.solid === true) {
         allColliders.push(makePolyCollider(meta.id, ox, oz, yaw, lx, lz, w, d, opts.collideH ?? h, Math.max(0, ly - h * 0.5), opts.ry ?? 0));
       }
@@ -139,6 +147,7 @@ for (const file of files) {
       checkNums(`${file}.cyl`, [rTop, rBot, h, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, Math.max(Math.abs(rTop), Math.abs(rBot)) * 2);
       if (opts?.solid === true) {
         const r = Math.max(Math.abs(rTop), Math.abs(rBot), 0.15);
         const pos = localToWorld(ox, oz, yaw, lx, lz);
@@ -154,6 +163,7 @@ for (const file of files) {
       checkNums(`${file}.cone`, [r, h, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, Math.abs(r) * 2);
       if (opts?.solid === true) {
         const pos = localToWorld(ox, oz, yaw, lx, lz);
         allColliders.push({
@@ -168,6 +178,7 @@ for (const file of files) {
       checkNums(`${file}.sphere`, [r, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, Math.abs(r) * 2);
       if (opts?.solid === true) {
         const pos = localToWorld(ox, oz, yaw, lx, lz);
         allColliders.push({
@@ -182,21 +193,25 @@ for (const file of files) {
       checkNums(`${file}.ring`, [r0, r1, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, Math.max(Math.abs(r0), Math.abs(r1)) * 2);
       return makeHandle(`${file}.ring`);
     },
     arch(span, height, thick, depth, lx, ly, lz, mat) {
       checkNums(`${file}.arch`, [span, height, thick, depth, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, depth);
     },
     gable(w, rise, d, lx, ly, lz, mat) {
       checkNums(`${file}.gable`, [w, rise, d, lx, ly, lz]);
       assert(VALID_MATS.has(String(mat)), `${file}: unknown material '${mat}'`);
       primCount++;
+      trackLZ(lz, d);
     },
     sign(text, _sub, w, h, lx, ly, lz) {
       assert(typeof text === 'string' && text.length > 0, `${file}: empty sign title`);
       checkNums(`${file}.sign`, [w, h, lx, ly, lz]);
+      trackLZ(lz, 0.2);
       return makeHandle(`${file}.sign`);
     },
     light(colorHex, intensity, distance, lx, ly, lz) {
@@ -241,6 +256,7 @@ for (const file of files) {
   mod.build(kit);
   assert(primCount >= 40, `${file}: expected >= 40 primitives, found ${primCount}`);
   assert(interactCount >= 1, `${file}: expected >= 1 interaction zone`);
+  moduleAudits.push({ file, slug: meta.slug, origin: meta.origin, minLZ });
   totalPrimitives += primCount;
 
   for (const t of [0, 0.5, 1.25, 2.5]) {
@@ -292,10 +308,10 @@ for (const sp of SPOTS) {
   }
 }
 for (const store of Object.values(PARODY_TARGETS)) {
-  const p = latLonToWorld(store.lat, store.lon);
-  for (const c of queryCols(p.x + 0.5, p.z)) {
+  const p = storeWorldPoint(store.id, -0.8, 0);
+  for (const c of queryCols(p.x, p.z)) {
     if (c.baseOffset > 2.2) continue;
-    const d = colliderDist(c, p.x + 0.5, p.z);
+    const d = colliderDist(c, p.x, p.z);
     assert(d >= 0.8, `Collider in ${c.id} blocks G St store doorway ${store.id} (${d.toFixed(2)}m)`);
   }
 }
@@ -350,21 +366,29 @@ const colBlocked = (wx, wz) => {
   return false;
 };
 const isWalkBlocked = (wx, wz) => blocked(wx, wz) || colBlocked(wx, wz);
-const stride = 1101;
-const startIdx = 350 * stride + 500;
-const visited = new Uint8Array(stride * 751);
+const minGx = -550;
+const maxGx = 650;
+const minGz = -350;
+const maxGz = 650;
+const stride = maxGx - minGx + 1;
+const rows = maxGz - minGz + 1;
+const startIdx = (0 - minGz) * stride + (0 - minGx);
+const visited = new Uint8Array(stride * rows);
 const queue = [startIdx];
 visited[startIdx] = 1;
 for (let i = 0; i < queue.length; i++) {
   const k = queue[i];
-  const wx = ((k % stride) - 500) * 2;
-  const wz = (Math.floor(k / stride) - 350) * 2;
-  for (const off of [1, -1, stride, -stride]) {
-    const next = k + off;
-    if (visited[next] !== 0 || (off === 1 && k % stride === stride - 1) || (off === -1 && k % stride === 0)) continue;
-    const dx = off === 1 ? 1 : off === -1 ? -1 : 0;
-    const dz = Math.abs(off) === stride ? Math.sign(off) : 0;
-    if (isWalkBlocked(wx + dx, wz + dz) || isWalkBlocked(wx + 2 * dx, wz + 2 * dz)) continue;
+  const gx = (k % stride) + minGx;
+  const gz = Math.floor(k / stride) + minGz;
+  const wx = gx * 2;
+  const wz = gz * 2;
+  for (const [dgx, dgz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const ngx = gx + dgx;
+    const ngz = gz + dgz;
+    if (ngx < minGx || ngx > maxGx || ngz < minGz || ngz > maxGz) continue;
+    const next = (ngz - minGz) * stride + (ngx - minGx);
+    if (visited[next] !== 0) continue;
+    if (isWalkBlocked(wx + dgx, wz + dgz) || isWalkBlocked(wx + 2 * dgx, wz + 2 * dgz)) continue;
     visited[next] = 1;
     queue.push(next);
   }
@@ -372,7 +396,7 @@ for (let i = 0; i < queue.length; i++) {
 for (const z of allZones) {
   if (z.y > 1.5) continue;
   let reachable = false;
-  if (z.x < -1000 || z.x > 1200 || z.z < -700 || z.z > 800) {
+  if (z.x < minGx * 2 || z.x > maxGx * 2 || z.z < minGz * 2 || z.z > maxGz * 2) {
     // Sacramento Valley Station is outside the Davis navigation polygon grid: verify local collider clearance
     reachable = !colBlocked(z.x, z.z);
     assert(reachable, `Off-corridor ground interaction ${z.id} (${z.buildingId}) is blocked by a collider!`);
@@ -384,8 +408,8 @@ for (const z of allZones) {
   const gz1 = Math.ceil((z.z + z.radius) / 2);
   for (let gx = gx0; gx <= gx1 && !reachable; gx++) {
     for (let gz = gz0; gz <= gz1 && !reachable; gz++) {
-      if (gx < -500 || gx > 600 || gz < -350 || gz > 400) continue;
-      if (Math.hypot(gx * 2 - z.x, gz * 2 - z.z) <= z.radius && visited[(gz + 350) * stride + (gx + 500)]) {
+      if (gx < minGx || gx > maxGx || gz < minGz || gz > maxGz) continue;
+      if (Math.hypot(gx * 2 - z.x, gz * 2 - z.z) <= z.radius && visited[(gz - minGz) * stride + (gx - minGx)]) {
         reachable = true;
       }
     }
@@ -406,6 +430,30 @@ for (const z of allZones) {
     const hitRoof = roofBuildings.some((b) => wallDistance(b, tp.x, tp.z).distance <= -0.2);
     assert(hitRoof, `Elevator ${z.id} rooftop destination (${tp.x}, ${tp.z}) not inside a solid building roof`);
   }
+}
+
+// Automated 360-degree building backing & zero-gap assertion for all attached facade modules
+const ATTACHED_SLUGS = new Set([
+  'b13_sproul_hall', 'b14_mrak_hall', 'b15_mondavi_center', 'b16_manetti_shrem_museum',
+  'b17_north_hall', 'b18_south_hall', 'b19_wellman_hall', 'b20_hart_hall',
+  'b21_walker_hall', 'b22_student_community_center', 'b23_hickey_gym', 'b24_teaching_learning_complex',
+  'b25_kemper_hall', 'b26_arc_recreation_center', 'b27_old_city_hall', 'b28_pence_gallery',
+  'b29_us_bicycling_hall_of_fame', 'b30_hattie_weber_museum', 'b31_varsity_theatre',
+  'b33_uc_davis_water_tower',
+  'b40_king_hall_law', 'b41_bainer_engineering', 'b42_roessler_physics', 'b43_chemistry_courtyard',
+  'b44_freeborn_plaza', 'b45_young_hall_courtyard', 'b46_voorhies_literary_court',
+  'b47_olson_hall_plaza', 'b48_clark_kerr_tower', 'b49_pitzer_recital_hall',
+  'b50_ucu_pavilion_arena', 'b51_quad_parking_beacon', 'b52_gateway_welcome_arch',
+  'b53_hallmark_inn_clock', 'b55_wyatt_pavilion_theater', 'b56_everson_hall_arcade',
+  'b57_california_hall_rotunda', 'b58_latitude_dining_market', 'b59_buehler_alumni_rotunda',
+  'b60_mondavi_wine_food_institute',
+]);
+for (const entry of moduleAudits) {
+  if (!ATTACHED_SLUGS.has(entry.slug)) continue;
+  assert(entry.minLZ <= -0.85, `${entry.file}: rear socketing minLZ=${entry.minLZ.toFixed(2)} must be <= -0.85`);
+  const backPt = localToWorld(entry.origin.x, entry.origin.z, entry.origin.yaw, 0, -0.6);
+  const hasParent = roofBuildings.some((b) => wallDistance(b, backPt.x, backPt.z).distance <= 0.15);
+  assert(hasParent, `${entry.file}: missing solid 3D parent building behind (${backPt.x.toFixed(2)}, ${backPt.z.toFixed(2)})`);
 }
 
 // 4. Unit-test createWorldInteract (Press E, Hold E, yRadius separation, crime yield)
@@ -485,5 +533,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 30 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 60 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );
