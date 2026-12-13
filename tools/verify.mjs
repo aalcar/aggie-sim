@@ -27,7 +27,7 @@ const walk = (dir) => readdirSync(dir).flatMap((f) => {
 });
 for (const f of walk(ROOT)) {
   try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); check(relative(ROOT, f), true); }
-  catch (e) { check(relative(ROOT, f), false, String(e.stderr).split('\n').find((l) => /Error/.test(l))); }
+  catch (e) { check(relative(ROOT, f), false, String(/** @type {{ stderr?: unknown }} */ (e).stderr).split('\n').find((l) => /Error/.test(l))); }
 }
 
 // ---------- shared test rig ----------
@@ -173,7 +173,7 @@ function rig({ bucks = 20, seed = 1 } = {}) {
 
 { // Hide zone sheds heat
   const r = rig();
-  const ds = HIDE_ZONES.find((h) => h.id === 'DEATH_STAR');
+  const ds = /** @type {typeof HIDE_ZONES[number]} */ (HIDE_ZONES.find((h) => h.id === 'DEATH_STAR'));
   r.goto(ds.x, ds.z); r.crime.heat.atLeast(2); r.tick(11);
   check('Death Star sheds 2★ in ~10s', r.crime.heat.stars === 0);
 }
@@ -314,7 +314,7 @@ section('petty crimes');
 }
 { // Escape credit + double haul
   const r = rig();
-  const ds = HIDE_ZONES.find((h) => h.id === 'DEATH_STAR');
+  const ds = /** @type {typeof HIDE_ZONES[number]} */ (HIDE_ZONES.find((h) => h.id === 'DEATH_STAR'));
   r.goto(ds.x, ds.z); r.crime.heat.atLeast(3); r.tick(16);
   check('escape emits crime:done ESCAPE with peak stars', r.bus.log.some(([n, d]) => n === 'crime:done' && d.kind === 'ESCAPE' && d.stars === 3));
   r.bus.emit('time:tick', { hourFloat: 2.2 });

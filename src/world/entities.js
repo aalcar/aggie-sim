@@ -42,6 +42,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   root.name = 'AggieDynamicEntities';
   scene.add(root);
 
+  /** @type {{ geometries: any[], materials: any[], textures: any[] }} three objects (shimmed as any) */
   const disposables = { geometries: [], materials: [], textures: [] };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
@@ -159,7 +160,9 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       type,
       container,
       body,
-      flashers: [], // { mesh, matA, matB, phase }
+      /** @type {{ mat: any, onIntensity: number, offIntensity: number, offset: number }[]} */
+      flashers: [],
+      /** @type {{ mesh: any, axis: string, speed: number }[]} */
       rotors: [],
       spotlightCone: null,
       spotlightDisc: null,
@@ -409,7 +412,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 72;
-    const ctx = canvas.getContext('2d');
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });

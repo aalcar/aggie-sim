@@ -102,7 +102,7 @@ if (existsSync('index.html')) {
   if (m) {
     try {
       for (const u of unpinned(m[1])) fail('cdn-pin', `importmap URL not version-pinned: ${u} (use pkg@x.y.z)`);
-    } catch (e) { fail('importmap', `index.html importmap is not valid JSON: ${e.message}`); }
+    } catch (e) { fail('importmap', `index.html importmap is not valid JSON: ${/** @type {Error} */ (e).message}`); }
   }
 }
 

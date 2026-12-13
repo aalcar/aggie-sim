@@ -116,6 +116,9 @@ function drawRoadSegments(ctx, segments, toCanvas, scale) {
   ctx.restore();
 }
 
+/**
+ * @param {{ bus?: typeof DavisBus, getRoadSegments?: () => any[], getClockT?: () => number }} [opts]
+ */
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
@@ -174,12 +177,12 @@ export function createMinimap({
   mount.appendChild(miniWrap);
   mount.appendChild(fullOverlay);
 
-  const miniCanvas = miniWrap.querySelector('#minimap-canvas');
-  const miniCtx = miniCanvas.getContext('2d');
-  const fullCanvasWrap = fullOverlay.querySelector('#fullmap-canvas-wrap');
-  const fullCanvas = fullOverlay.querySelector('#fullmap-canvas');
-  const fullCtx = fullCanvas.getContext('2d');
-  const fullCloseBtn = fullOverlay.querySelector('#fullmap-close-btn');
+  const miniCanvas = /** @type {HTMLCanvasElement} */ (miniWrap.querySelector('#minimap-canvas'));
+  const miniCtx = /** @type {CanvasRenderingContext2D} */ (miniCanvas.getContext('2d'));
+  const fullCanvasWrap = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-canvas-wrap'));
+  const fullCanvas = /** @type {HTMLCanvasElement} */ (fullOverlay.querySelector('#fullmap-canvas'));
+  const fullCtx = /** @type {CanvasRenderingContext2D} */ (fullCanvas.getContext('2d'));
+  const fullCloseBtn = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-close-btn'));
 
   // Precompute full-map world bounds from all landmarks, targets, spots, waterway
   const bounds = (() => {

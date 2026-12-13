@@ -404,6 +404,9 @@ function buildPlayerVisuals() {
   };
 }
 
+/**
+ * @param {{ scene?: any, terrain?: any, engine?: any, getColliders?: (x: number, z: number, radius?: number) => any[], ambient?: any, bus?: any }} [options]
+ */
 export function createPlayerController({
   scene,
   terrain,

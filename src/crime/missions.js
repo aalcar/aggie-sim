@@ -54,6 +54,9 @@ export function missionsForDay(key, n = MISSIONS_PER_DAY) {
 
 export const rankFor = (xp) => RANKS.reduce((best, r, i) => (xp >= r.xp ? i : best), 0);
 
+/**
+ * @param {{ bus?: import('./wallet.js').Bus, wallet?: ReturnType<typeof sharedWallet>, storage?: import('./wallet.js').KV | null, now?: () => number }} [opts]
+ */
 export function createMissions({ bus = DavisBus, wallet = sharedWallet(), storage = globalThis.localStorage, now = Date.now } = {}) {
   let saved = {};
   try { saved = JSON.parse(storage?.getItem(KEY) || '{}'); } catch { /* corrupt save */ }

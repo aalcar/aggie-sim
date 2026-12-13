@@ -67,6 +67,7 @@ async function loadTrystero() {
   return null;
 }
 
+/** @param {{ bus?: any, getPlayerState?: () => any }} [options] */
 export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   const roomId = getRoomId();
   const localName = getOrCreateHandle();
@@ -75,10 +76,16 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   const connectedPeerIds = new Set();
 
   let status = 'solo';
+  /** @type {any} Trystero room (untyped CDN module) */
   let room = null;
+  /** @typedef {((data: any) => void) | null} SendAction */
+  /** @type {SendAction} */
   let sendStateAction = null;
+  /** @type {SendAction} */
   let sendJackpotContrib = null;
+  /** @type {SendAction} */
   let sendJackpotWon = null;
+  /** @type {SendAction} */
   let sendEmoteAction = null;
   let disposed = false;
 
@@ -112,6 +119,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   }
 
   function buildLocalPacket() {
+    /** @type {any} */
     let raw = null;
     try { raw = typeof getPlayerState === 'function' ? getPlayerState() : null; } catch { raw = null; }
     const src = raw && typeof raw === 'object' ? { ...cachedLocal, ...raw } : cachedLocal;

@@ -149,21 +149,6 @@ function distPointToSegment(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - projX, pz - projZ);
 }
 
-function minDistToRoads(px, pz, roads) {
-  let minD = Infinity;
-  let nearestRoad = null;
-  for (const road of roads) {
-    const pts = road.points;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const d = distPointToSegment(px, pz, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
-      if (d < minD) {
-        minD = d;
-        nearestRoad = road;
-      }
-    }
-  }
-  return { dist: minD, road: nearestRoad };
-}
 
 function isBuildingClear(b, roads, roundabouts, existingBuildings) {
   if (!inWorld(b.x, b.z, 12)) return false;
@@ -1235,7 +1220,7 @@ async function main() {
       payload = await fetchFromOverpass();
       console.log('Fetched live Overpass OSM geometry.');
     } catch (err) {
-      console.warn(`Overpass fetch failed (${err.message}); falling back to deterministic Davis procedural generator.`);
+      console.warn(`Overpass fetch failed (${err instanceof Error ? err.message : err}); falling back to deterministic Davis procedural generator.`);
       payload = generateProceduralDavis();
     }
   }
