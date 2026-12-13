@@ -85,7 +85,7 @@ export const PARODY_TARGETS = Object.freeze({
 export const CAMPUS_LANDMARKS = Object.freeze({
   MU_SPAWN: { id: 'MU_SPAWN', name: 'Memorial Union & CoHo', lat: 38.5419, lon: -121.7495 },
   SHIELDS_LIBRARY: { id: 'SHIELDS_LIBRARY', name: 'Shields Library', lat: 38.5397, lon: -121.7495 },
-  DEATH_STAR: { id: 'DEATH_STAR', name: 'The Death Star (SocSci Maze)', lat: 38.5408, lon: -121.7471, clearsHeat: true },
+  DEATH_STAR: { id: 'DEATH_STAR', name: 'The Death Star (Social Sciences and Humanities)', lat: 38.54267, lon: -121.74823, clearsHeat: true },
   SILO_CASINO: { id: 'SILO_CASINO', name: 'The Silo & Sub-Basement Speakeasy', lat: 38.5387, lon: -121.7528 },
   TERCERO_COWS: { id: 'TERCERO_COWS', name: 'Tercero Dairy Cows', lat: 38.5364, lon: -121.7584 },
   ARBORETUM_FENCE: { id: 'ARBORETUM_FENCE', name: 'Arboretum Culvert Fence', lat: 38.5378, lon: -121.7485, cracksRegisters: true, clearsHeat: true },

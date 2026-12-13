@@ -25,7 +25,7 @@ function buildDiscoveryZones() {
       id: 'DEATH_STAR',
       ...at(CAMPUS_LANDMARKS.DEATH_STAR),
       radius: 48,
-      toast: 'Discovered: The Death Star — duck into the concrete maze to lose heat!',
+      toast: 'Discovered: Social Sciences and Humanities (The Death Star) — duck into the concrete maze to lose heat!',
     },
     {
       id: 'SILO_CASINO',

@@ -522,48 +522,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     dsGroup.position.set(ds.x, dsY, ds.z);
     root.add(dsGroup);
 
-    // Wide-open rideable concrete courtyard floor at (0, 0)
-    addBox(dsGroup, 52, 0.18, 52, 0, 0.09, 0, mats.concreteDark, false, true);
-
-    // 4 iconic angular brutalist wedge towers at corners (±18, ±18),
-    // leaving 24m central courtyard + 12m-wide open avenues on all 4 axes!
-    const corners = [
-      { sx: -1, sz: -1, h: 17 },
-      { sx: 1, sz: -1, h: 15 },
-      { sx: -1, sz: 1, h: 14 },
-      { sx: 1, sz: 1, h: 18 },
-    ];
-    for (const c of corners) {
-      const tx = c.sx * 18;
-      const tz = c.sz * 18;
-      // Main tower core
-      addBox(dsGroup, 11.5, c.h, 11.5, tx, c.h * 0.5, tz, mats.concrete);
-      // Brutalist cantilevered overhang wedge on top
-      addBox(dsGroup, 14.5, 3.6, 14.5, tx - c.sx * 1.2, c.h - 2.2, tz - c.sz * 1.2, mats.concreteDark);
-      // Horizontal brutalist concrete rib bands
-      addBox(dsGroup, 12.2, 0.7, 12.2, tx, 5.2, tz, mats.concreteDark);
-      addBox(dsGroup, 12.2, 0.7, 12.2, tx, 9.8, tz, mats.concreteDark);
-      // Slit recessed brutalist windows
-      addBox(dsGroup, 7.5, 1.2, 11.8, tx, 7.5, tz, mats.windowWarm, false, false);
-      addBox(dsGroup, 11.8, 1.2, 7.5, tx, 7.5, tz, mats.windowWarm, false, false);
-      // Diagonal concrete fin buttress pointing outward
-      const fin = addBox(dsGroup, 2.2, c.h * 0.75, 6.0, tx + c.sx * 5.2, c.h * 0.35, tz + c.sz * 5.2, mats.concrete);
-      fin.rotation.y = (c.sx * c.sz > 0) ? Math.PI * 0.25 : -Math.PI * 0.25;
-
-      // Collider ONLY on the corner tower footprint — corridors & courtyard stay 100% rideable!
-      addCollider(ds.x + tx, ds.z + tz, 11.8, 11.8, 'DEATH_STAR_TOWER');
-    }
-
-    // 4 Elevated Brutalist Skybridges overhead at y = 7.8m (players bike freely underneath!)
-    addBox(dsGroup, 26, 2.6, 4.4, 0, 7.8, -18, mats.concrete);
-    addBox(dsGroup, 26, 2.6, 4.4, 0, 7.8, 18, mats.concrete);
-    addBox(dsGroup, 4.4, 2.6, 26, -18, 7.8, 0, mats.concrete);
-    addBox(dsGroup, 4.4, 2.6, 26, 18, 7.8, 0, mats.concrete);
-    // Diagonal upper skybridge slicing dramatically across the courtyard at y = 11.5m
-    const diagBridge = addBox(dsGroup, 42, 2.2, 3.6, 0, 11.8, 0, mats.concreteDark);
-    diagBridge.rotation.y = Math.PI * 0.25;
-
-    // Brutalist Death Star sign on west skybridge
+    // The four surveyed Social Sciences and Humanities wings come from campusChunks.
+    for (const x of [-5,5]) addBox(dsGroup,.25,5,.25,x,2.5,0,mats.concrete);
+    addBox(dsGroup,10.5,2.1,.3,0,5,0,mats.concreteDark);
     const dsSign = createSignCanvas(512, 96, (ctx, w, h) => {
       ctx.fillStyle = '#2A2E35';
       ctx.fillRect(0, 0, w, h);
@@ -571,16 +532,19 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       ctx.lineWidth = 5;
       ctx.strokeRect(4, 4, w - 8, h - 8);
       ctx.fillStyle = '#F3EAD8';
-      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.font = 'bold 24px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('THE DEATH STAR • HIDE ZONE', w / 2, h / 2 + 2);
+      ctx.fillText('SOCIAL SCIENCES AND HUMANITIES', w / 2, 31, w-24);
+      ctx.fillText('THE DEATH STAR • HIDE ZONE', w / 2, 65);
     }, disposables);
     nightNeonMaterials.push(dsSign.material);
     const dsSignMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11, 2.1)), dsSign.material);
-    dsSignMesh.position.set(-20.3, 7.8, 0);
-    dsSignMesh.rotation.y = -Math.PI / 2;
-    dsGroup.add(dsSignMesh);
+    dsSignMesh.position.set(0, 5, .16);
+    const reverseSign = dsSignMesh.clone();
+    reverseSign.position.z = -.16;
+    reverseSign.rotation.y = Math.PI;
+    dsGroup.add(dsSignMesh, reverseSign);
   }
 
   // =========================================================================

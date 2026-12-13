@@ -18,14 +18,10 @@ export function bounds({footprint}) {
  */
 export function campusChunks(records,base=null) {
   const chunks=base?.chunks ?? {};
-  // Replace placeholder campus blocks. Retain downtown and the game road network.
-  for(const chunk of Object.values(chunks)) {
-    chunk.buildings=chunk.buildings.filter(b=>b.x>400);
-  }
-  const reserved=Object.values(CAMPUS_LANDMARKS).map(l=>({
+  const reserved=Object.values(CAMPUS_LANDMARKS).filter(l=>l.id!=='DEATH_STAR').map(l=>({
     ...latLonToWorld(l.lat,l.lon),radius:({
       MU_SPAWN:18,SHIELDS_LIBRARY:24,SILO_CASINO:19,TERCERO_COWS:27,
-      DEATH_STAR:38,ARBORETUM_FENCE:12,AMTRAK_DEPOT:16,
+      ARBORETUM_FENCE:12,AMTRAK_DEPOT:16,
     })[l.id],
   }));
   const size=WORLD_ORIGIN.chunkSizeMeters;
