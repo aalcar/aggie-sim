@@ -614,148 +614,16 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   let jackpotSignMesh = null;
   let jackpotCurrentPot = 25000;
   {
-    const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-    const towerX = silo.x + 18;
-    const towerZ = silo.z - 16;
-    const towerY = safeGroundY(terrain, towerX, towerZ);
-
-    // Cylindrical brick/stucco Silo Tower + Craft Pavilion at (x + 18, z - 16)
-    const siloGroup = new THREE.Group();
-    siloGroup.position.set(towerX, towerY, towerZ);
-    root.add(siloGroup);
-
-    // 1911 University Farm Cream-Stucco Dairy Silo Tower + 1916 Pavilion Annex at (x + 18, z - 16)
-    addCyl(siloGroup, 5.65, 5.8, 1.4, 0, 0.7, 0, mats.concreteDark, 16);
-    addCyl(siloGroup, 5.2, 5.4, 15.8, 0, 9.2, 0, mats.stucco, 16);
-    // Molded limestone/stucco cornice bands & terracotta/brick top collar
-    addCyl(siloGroup, 5.62, 5.68, 0.36, 0, 1.48, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.55, 5.55, 0.45, 0, 5.5, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.52, 5.52, 0.45, 0, 11.5, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.5, 5.42, 0.38, 0, 16.25, 0, mats.stuccoTrim, 16);
-    addCyl(siloGroup, 5.58, 5.52, 0.85, 0, 16.9, 0, mats.brick, 16);
-
-    // Standing-seam terracotta conical roof dome + louvered ventilator cupola lantern
-    const siloDome = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(5.85, 4.2, 16)),
-      mats.terracotta,
-    );
-    siloDome.position.set(0, 19.2, 0);
-    siloDome.castShadow = true;
-    siloGroup.add(siloDome);
-
-    addCyl(siloGroup, 1.15, 1.24, 0.65, 0, 20.85, 0, mats.stuccoTrim, 12);
-    addCyl(siloGroup, 1.08, 1.08, 0.36, 0, 20.88, 0, mats.espresso, 12);
-    const siloCupolaCap = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(1.42, 0.68, 12)),
-      mats.terracotta,
-    );
-    siloCupolaCap.position.set(0, 21.35, 0);
-    siloCupolaCap.castShadow = true;
-    siloGroup.add(siloCupolaCap);
-
-    // 4 high vertical timber-framed dairy lookout windows around upper drum (y = 13.4m)
-    for (let i = 0; i < 4; i++) {
-      const ang = Math.PI * 0.25 + i * (Math.PI * 0.5);
-      const winGrp = new THREE.Group();
-      winGrp.position.set(Math.sin(ang) * 5.24, 13.4, Math.cos(ang) * 5.24);
-      winGrp.rotation.y = ang;
-      addBox(winGrp, 0.92, 1.65, 0.24, 0, 0, 0, mats.espresso, false, true);
-      addBox(winGrp, 0.68, 1.38, 0.28, 0, 0, 0.02, mats.windowWarm, false, false);
-      addBox(winGrp, 0.72, 0.08, 0.32, 0, 0, 0.03, mats.espresso, false, false);
-      addBox(winGrp, 0.08, 1.42, 0.32, 0, 0, 0.03, mats.espresso, false, false);
-      siloGroup.add(winGrp);
-    }
-
-    // Attached 1916 Silo Craft Pavilion wing (11.0m x 8.5m at local x = +8.5, z = +1.5)
-    addBox(siloGroup, 11.24, 0.44, 8.74, 8.5, 0.22, 1.5, mats.concreteDark);
-    addBox(siloGroup, 11, 5.0, 8.5, 8.5, 2.5, 1.5, mats.stucco);
-    addBox(siloGroup, 11.2, 0.34, 8.7, 8.5, 4.92, 1.5, mats.espresso);
-    for (const px of [3.1, 13.9]) {
-      for (const pz of [-2.65, 5.65]) {
-        addBox(siloGroup, 0.38, 5.05, 0.38, px, 2.52, pz, mats.stuccoTrim);
-      }
-    }
-
-    // Pitched terracotta gable roof slopes (rx = ±0.42) + dark espresso eaves & fascia trim
-    const pavRoofN = addBox(siloGroup, 11.8, 0.3, 5.2, 8.5, 6.2, 1.5 - 2.35, mats.terracotta);
-    pavRoofN.rotation.x = -0.42;
-    const pavRoofS = addBox(siloGroup, 11.8, 0.3, 5.2, 8.5, 6.2, 1.5 + 2.35, mats.terracotta);
-    pavRoofS.rotation.x = 0.42;
-    addBox(siloGroup, 11.95, 0.24, 0.32, 8.5, 7.28, 1.5, mats.espresso);
-    addBox(siloGroup, 11.95, 0.24, 0.22, 8.5, 5.15, 1.5 - 4.55, mats.espresso);
-    addBox(siloGroup, 11.95, 0.24, 0.22, 8.5, 5.15, 1.5 + 4.55, mats.espresso);
-
-    const pavGableShape = new THREE.Shape();
-    pavGableShape.moveTo(-4.25, 0);
-    pavGableShape.lineTo(4.25, 0);
-    pavGableShape.lineTo(0, 2.15);
-    pavGableShape.closePath();
-    const pavGableGeo = trackGeo(
-      new THREE.ExtrudeGeometry(pavGableShape, { depth: 0.24, bevelEnabled: false }),
-    );
-    pavGableGeo.translate(0, 0, -0.12);
-    for (const gx of [3.12, 13.88]) {
-      const gableMesh = new THREE.Mesh(pavGableGeo, mats.stucco);
-      gableMesh.position.set(gx, 5.0, 1.5);
-      gableMesh.rotation.y = Math.PI / 2;
-      gableMesh.castShadow = true;
-      siloGroup.add(gableMesh);
-    }
-
-    // Multi-pane warm glowing windows with mullions on south (+Z), north (-Z), and east (+X) faces
-    for (const wx of [5.4, 8.5, 11.6]) {
-      for (const [wz, dir] of [[5.77, 1], [-2.77, -1]]) {
-        addBox(siloGroup, 2.15, 2.35, 0.14, wx, 2.65, wz, mats.espresso, false, true);
-        addBox(siloGroup, 1.9, 2.1, 0.18, wx, 2.65, wz + dir * 0.02, mats.windowWarm, false, false);
-        addBox(siloGroup, 1.94, 0.08, 0.22, wx, 2.65, wz + dir * 0.03, mats.espresso, false, false);
-        addBox(siloGroup, 0.08, 2.14, 0.22, wx, 2.65, wz + dir * 0.03, mats.espresso, false, false);
-      }
-    }
-    for (const wz of [-0.5, 3.5]) {
-      addBox(siloGroup, 0.14, 2.35, 2.15, 14.02, 2.65, wz, mats.espresso, false, true);
-      addBox(siloGroup, 0.18, 2.1, 1.9, 14.04, 2.65, wz, mats.windowWarm, false, false);
-      addBox(siloGroup, 0.22, 0.08, 1.94, 14.05, 2.65, wz, mats.espresso, false, false);
-      addBox(siloGroup, 0.22, 2.14, 0.08, 14.05, 2.65, wz, mats.espresso, false, false);
-    }
-
-    // Crisp "SILO UNION • EST. 1909" canvas sign on north & south fascia
-    const pavilionSign = createSignCanvas(512, 96, (ctx, w, h) => {
-      ctx.fillStyle = '#2B1B12';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#FFBF00';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = '#FFBF00';
-      ctx.font = 'bold 34px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SILO UNION • EST. 1909', w / 2, h * 0.44);
-      ctx.fillStyle = '#F4EFE4';
-      ctx.font = '600 17px Inter, sans-serif';
-      ctx.fillText('UNIVERSITY FARM CRAFT PAVILION', w / 2, h * 0.78);
-    }, disposables, { doubleSide: true });
-    nightNeonMaterials.push(pavilionSign.material);
-    const pavSignS = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 0.88)), pavilionSign.material);
-    pavSignS.position.set(8.5, 4.92, 1.5 + 4.42);
-    siloGroup.add(pavSignS);
-    const pavSignN = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 0.88)), pavilionSign.material);
-    pavSignN.position.set(8.5, 4.92, 1.5 - 4.42);
-    pavSignN.rotation.y = Math.PI;
-    siloGroup.add(pavSignN);
-
-    // Exact cylindrical collider for Silo Tower (zero invisible square corners!) + tight Craft Pavilion box
-    addCircleCollider(towerX, towerZ, 5.4, 'SILO_TOWER', 21.0);
-    addCollider(towerX + 8.5, towerZ + 1.5, 11.0, 8.5, 'SILO_CRAFT_PAVILION', 5.7);
-
-    // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway near (-290, 360)
+    // Glowing Neon "SILO SPEAKEASY • SLOTS" Archway at flat NE entry ramp throat
     const pitX = -290;
     const pitZ = 360;
     const pitY = safeGroundY(terrain, pitX, pitZ);
-    const archX = silo.x;
-    const archZ = silo.z - 1.5;
+    const archX = -274.2;
+    const archZ = 344.2;
     const archY = safeGroundY(terrain, archX, archZ);
     const archGroup = new THREE.Group();
     archGroup.position.set(archX, archY, archZ);
+    archGroup.rotation.y = Math.PI * 0.75;
     root.add(archGroup);
 
     // Archway pillars well clear of walking center + heritage brick/sandstone piers & marquee struts
@@ -861,50 +729,9 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       return cab;
     }
 
-    // Two glowing 3D Slot Machine Cabinets in the Speakeasy pit around (-290, 360)
-    // AND quick-access glowing cabinets/kiosks right at (silo.x - 4, silo.z + 4) & (silo.x + 4, silo.z + 4)
-    const crazyX = silo.x - 4;
-    const crazyZ = silo.z + 4;
-    const cowX = silo.x + 4;
-    const cowZ = silo.z + 4;
-
-    createSlotCabinet('CRAZY_HOT_777', crazyX, crazyZ, 0.15);
-    createSlotCabinet('COW_JACKPOT', cowX, cowZ, -0.15);
-    // Additional underground speakeasy floor pair at pit center (-290, 360)
-    createSlotCabinet('CRAZY_HOT_777', pitX - 2.2, pitZ + 3.0, Math.PI * 0.92);
-    createSlotCabinet('COW_JACKPOT', pitX + 2.2, pitZ + 3.0, -Math.PI * 0.92);
-
-    // Quick-access glowing Speakeasy Entry Kiosks at ground level (silo.x, silo.z) & (silo.x - 6, silo.z + 2)
-    for (const [kx, kz, label] of [
-      [silo.x, silo.z, 'SPEAKEASY ENTRY'],
-      [silo.x - 6, silo.z + 2, 'QUICK SLOTS'],
-    ]) {
-      const ky = safeGroundY(terrain, kx, kz);
-      const kiosk = new THREE.Group();
-      kiosk.position.set(kx, ky, kz);
-      root.add(kiosk);
-      addCyl(kiosk, 0.18, 0.24, 1.5, 0, 0.75, 0, mats.darkMetal, 8);
-      addBox(kiosk, 1.25, 0.75, 0.18, 0, 1.75, 0, mats.neonGold, false, false);
-      const ks = createSignCanvas(256, 128, (ctx, w, h) => {
-        ctx.fillStyle = '#022851';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#FFBF00';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(4, 4, w - 8, h - 8);
-        ctx.fillStyle = '#FFBF00';
-        ctx.font = 'bold 26px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, w / 2, h * 0.42);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '600 18px Inter, sans-serif';
-        ctx.fillText('PRESS E AT CABINETS', w / 2, h * 0.75);
-      }, disposables, { doubleSide: true });
-      nightNeonMaterials.push(ks.material);
-      const km = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.18, 0.65)), ks.material);
-      km.position.set(0, 1.75, 0.11);
-      kiosk.add(km);
-    }
+    // Two glowing 3D Slot Machine Cabinets inside the Speakeasy pit at (-290, 360)
+    createSlotCabinet('CRAZY_HOT_777', pitX - 3.0, pitZ + 2.8, Math.PI * 0.86);
+    createSlotCabinet('COW_JACKPOT', pitX + 3.0, pitZ + 2.8, -Math.PI * 0.86);
 
     // Subtle sunken speakeasy carpet floor pad around (-290, 360)
     const floorPad = new THREE.Mesh(
@@ -926,18 +753,18 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
         id: 'WORLD:SLOTS_CRAZY',
         kind: 'SLOTS',
         cabinetId: 'CRAZY_HOT_777',
-        x: crazyX,
-        z: crazyZ,
-        radius: 5.5,
+        x: pitX - 3.0,
+        z: pitZ + 2.8,
+        radius: 6.0,
         label: 'Press E: Play Crazy Deeds Hot Cash 777',
       },
       {
         id: 'WORLD:SLOTS_COW',
         kind: 'SLOTS',
         cabinetId: 'COW_JACKPOT',
-        x: cowX,
-        z: cowZ,
-        radius: 5.5,
+        x: pitX + 3.0,
+        z: pitZ + 2.8,
+        radius: 6.0,
         label: 'Press E: Play Tercero Cow Progressive Jackpot',
       },
     );
@@ -975,8 +802,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       trackGeo(new THREE.PlaneGeometry(10.5, 3.1)),
       jackpotSignObj.material,
     );
-    const jpBaseY = safeGroundY(terrain, silo.x, silo.z + 4) + 8.4;
-    jackpotSignMesh.position.set(silo.x, jpBaseY, silo.z + 4);
+    const jpBaseY = 5.8;
+    jackpotSignMesh.position.set(pitX, jpBaseY, pitZ);
     jackpotSignMesh.userData.baseY = jpBaseY;
     root.add(jackpotSignMesh);
 
