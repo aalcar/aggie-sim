@@ -456,7 +456,12 @@ export function createTerrain(scene) {
   const waterMesh = buildWaterMesh();
   const structuresMesh = buildStructuresMesh();
 
-  group.add(groundMesh, waterMesh, structuresMesh);
+  // The western farms extend beyond the detailed corridor terrain.
+  const outskirts=new THREE.Mesh(new THREE.PlaneGeometry(16000,7500),
+    new THREE.MeshStandardMaterial({color:STYLE_GUIDE.palette.yoloTurf}));
+  outskirts.rotation.x=-Math.PI/2;
+  outskirts.position.set(-4000,-.12,900);
+  group.add(groundMesh, waterMesh, structuresMesh,outskirts);
   scene.add(group);
 
   let shimmerTime = 0;

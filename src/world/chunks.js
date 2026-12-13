@@ -4,6 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
+import {loadCampus,campusChunks} from './campus.js';
 import {
   WORLD_ORIGIN,
   CAMPUS_LANDMARKS,
@@ -24,6 +25,7 @@ function hashVal(x, z) {
 
 // Style -> base facade & roof colors from STYLE_GUIDE.palette
 const STYLE_COLORS = {
+  glass: {wall:0x779497,roof:0x677279,trim:0xc2ced0},
   stucco: { wall: P.yoloStucco, roof: 0x9c8e78, trim: P.stuccoTrim },
   brick: { wall: P.downtownBrick, roof: 0x5c4742, trim: P.stuccoTrim },
   concrete: { wall: P.deathStarConcrete, roof: P.concreteShadow, trim: 0xb2b6bc },
@@ -195,7 +197,7 @@ function normalizeBuilding(raw) {
     const [x1, z1] = pts[(i + 1) % pts.length];
     area2 += x0 * z1 - x1 * z0;
   }
-  if (Math.abs(area2) < 1.0) return null;
+  if (Math.abs(area2) < .001) return null;
   if (area2 < 0) pts = [...pts].reverse();
 
   let minX = Infinity;
@@ -218,7 +220,7 @@ function normalizeBuilding(raw) {
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
-    footprint: pts,
+    footprint: pts, holes:raw.holes || [], pitched:raw.pitched, levels:raw.levels,
     cx: sumX / pts.length,
     cz: sumZ / pts.length,
     height,
@@ -238,14 +240,14 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   const pal = getStylePalette(bldg.style);
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
-  const roofCol = new THREE.Color(pal.roof).offsetHSL(0, 0, jitter * 0.5);
+  const roofCol = new THREE.Color(bldg.pitched ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
   const trimCol = new THREE.Color(pal.trim);
   const silCol = new THREE.Color(pal.wall).lerp(new THREE.Color(P.deathStarConcrete), 0.45);
   const winCol = new THREE.Color(0xffe1a6);
 
   // 1. Extrude walls, roof parapet trim, and window strips
   const trimH = Math.min(0.45, h * 0.09);
-  const floors = Math.max(1, Math.floor((h - 1.2) / 3.4));
+  const floors = bldg.levels || Math.max(1, Math.floor((h - 1.2) / 3.4));
 
   for (let i = 0; i < n; i++) {
     const [x0, z0] = pts[i];
@@ -283,30 +285,43 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       const wz1 = z0 + dz * t1 + nz * 0.08;
 
       for (let fl = 0; fl < floors; fl++) {
-        const wy0 = baseY + 1.6 + fl * 3.3;
-        const wy1 = wy0 + 1.15;
-        if (wy1 > yTop - trimH - 0.35) break;
-        appendWallQuad(winBuilder, wx0, wz0, wx1, wz1, wy0, wy1, nx, nz, winCol);
+        const story=(h-trimH)/floors;
+        const glass=bldg.style==='glass';
+        const wy0=baseY+(fl+(glass ? .09:.31))*story;
+        const wy1=baseY+(fl+(glass ? .94:.79))*story;
+        const bays=Math.max(1,Math.floor(len/(glass?2.4:bldg.style==='industrial'?12:4)));
+        const gap=glass ? .03:bldg.style==='dorm' ? .48:.24;
+        for(let j=0;j<bays;j++) {
+          const a=(j+gap*.5)/bays, b=(j+1-gap*.5)/bays;
+          appendWallQuad(winBuilder,wx0+(wx1-wx0)*a,wz0+(wz1-wz0)*a,
+            wx0+(wx1-wx0)*b,wz0+(wz1-wz0)*b,wy0,wy1,nx,nz,winCol);
+        }
       }
     }
   }
 
   // 2. Triangulate flat roof cap (handles both convex and concave OSM polygons)
-  const contour2D = pts.map(([x, z]) => new THREE.Vector2(x, z));
-  const tris = THREE.ShapeUtils.triangulateShape(contour2D, []);
+  const asContour=ring=>ring.map(([x,z])=>new THREE.Vector2(x,z));
+  const outer=asContour(pts), inner=bldg.holes.map(asContour);
+  for(const ring of bldg.holes) ring.forEach(([x,z],i)=>{
+    const [u,v]=ring[(i+1)%ring.length], len=Math.hypot(u-x,v-z);
+    if(len) appendWallQuad(mainBuilder,x,z,u,v,y0,yTop,(v-z)/len,(x-u)/len,wallCol);
+  });
+  const tris=THREE.ShapeUtils.triangulateShape(outer,inner);
+  const roof=outer.concat(...inner).map(v=>[v.x,v.y]);
 
   function addRoofCap(targetBuilder, col) {
     const baseIdx = targetBuilder.pos.length / 3;
-    for (let i = 0; i < n; i++) {
-      targetBuilder.pos.push(pts[i][0], yTop, pts[i][1]);
+    for (let i = 0; i < roof.length; i++) {
+      targetBuilder.pos.push(roof[i][0], yTop, roof[i][1]);
       targetBuilder.norm.push(0, 1, 0);
       targetBuilder.col.push(col.r, col.g, col.b);
     }
     for (let t = 0; t < tris.length; t++) {
       let [ia, ib, ic] = tris[t];
-      const ax = pts[ia][0], az = pts[ia][1];
-      const bx = pts[ib][0], bz = pts[ib][1];
-      const cx = pts[ic][0], cz = pts[ic][1];
+      const ax = roof[ia][0], az = roof[ia][1];
+      const bx = roof[ib][0], bz = roof[ib][1];
+      const cx = roof[ic][0], cz = roof[ic][1];
       // Ensure +Y upward normal: (B-A) x (C-A) has y = (bz-az)*(cx-ax) - (bx-ax)*(cz-az)
       const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
       if (ny < 0) {
@@ -318,7 +333,26 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     }
   }
 
-  addRoofCap(mainBuilder, roofCol);
+  // A low hipped roof over rectangular sheds and halls from the photo survey.
+  if (bldg.pitched && n===4 && !inner.length) {
+    const mid=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+    const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    const [a,b,c,d]=length(pts[0],pts[1])>length(pts[1],pts[2]) ? pts : pts.slice(1).concat([pts[0]]);
+    const left=mid(a,d,.5),right=mid(b,c,.5);
+    const peak=Math.min(3,length(a,d)*.22);
+    const e=mid(left,right,.15),f=mid(left,right,.85);
+    for(const face of [[a,e,b],[b,e,f],[b,f,c],[c,f,d],[d,f,e],[d,e,a]]) {
+      const v=face.map(p=>new THREE.Vector3(p[0],yTop+(p===e||p===f?peak:0),p[1]));
+      const normal=new THREE.Triangle(...v).getNormal(new THREE.Vector3());
+      if(normal.y<0){normal.negate();v.reverse();}
+      for(const point of v) {
+        mainBuilder.idx.push(mainBuilder.pos.length/3);
+        mainBuilder.pos.push(...point.toArray());
+        mainBuilder.norm.push(...normal.toArray());
+        mainBuilder.col.push(...roofCol.toArray());
+      }
+    }
+  } else addRoofCap(mainBuilder, roofCol);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -873,11 +907,11 @@ export function createChunkManager(scene, terrain, lighting) {
   }
 
   /** Load Davis chunk JSON from URL (falls back cleanly if missing or empty) */
-  async function load(url = './data/davis_chunks.json') {
+  async function load(url = './data/davis_chunks.json', campusRecords=null) {
     let data = null;
     try {
-      const res = await fetch(url);
-      if (res.ok) {
+      const res = campusRecords ? null : await fetch(url);
+      if (res?.ok) {
         data = await res.json();
       }
     } catch {
@@ -893,6 +927,11 @@ export function createChunkManager(scene, terrain, lighting) {
       data = createFallbackCorridorData();
     }
 
+    if (campusRecords) data=campusChunks(campusRecords);
+    else {
+      try { data=campusChunks(await loadCampus(),data); }
+      catch(error) { console.warn('Campus layer unavailable',error); }
+    }
     clearChunks();
     chunkSize = Number(data.chunkSizeMeters ?? data.chunkSize ?? CHUNK_SIZE) || CHUNK_SIZE;
 
@@ -918,7 +957,7 @@ export function createChunkManager(scene, terrain, lighting) {
     }
 
     // If JSON had chunks but zero roads, merge fallback corridor roads so minimap & bike lanes always work
-    const roadsToBuild = allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
+    const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
     const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
 
     // Build every chunk from JSON
@@ -978,10 +1017,10 @@ export function createChunkManager(scene, terrain, lighting) {
   /** Return AABB colliders `{ minX, maxX, minZ, maxZ }[]` for buildings within `radius` meters of (x, z) */
   function getCollidersNear(x, z, radius = 25) {
     const r = Math.max(1, radius);
-    const minCx = Math.floor((x - r) / chunkSize);
-    const maxCx = Math.floor((x + r) / chunkSize);
-    const minCz = Math.floor((z - r) / chunkSize);
-    const maxCz = Math.floor((z + r) / chunkSize);
+    const minCx = Math.floor((x - r) / chunkSize)-1;
+    const maxCx = Math.floor((x + r) / chunkSize)+1;
+    const minCz = Math.floor((z - r) / chunkSize)-1;
+    const maxCz = Math.floor((z + r) / chunkSize)+1;
 
     const out = [];
     for (let cx = minCx; cx <= maxCx; cx++) {
