@@ -125,6 +125,7 @@ export function createPlayerController({
     trailSpawnAccum: 0,
     driftSparkAccum: 0,
     manualSparkAccum: 0,
+    grindSparkAccum: 0,
   };
 
   let isDrifting = false;
@@ -268,6 +269,7 @@ export function createPlayerController({
     pose.currentLean = 0;
     pose.wheeliePitch = 0;
     pose.manualSparkAccum = 0;
+    pose.grindSparkAccum = 0;
   }
 
   function adminTeleportTo(tx, tz, label = 'Coordinates') {
@@ -386,6 +388,7 @@ export function createPlayerController({
     pose.visualFlip = 0;
     pose.visualRoll = 0;
     pose.manualSparkAccum = 0;
+    pose.grindSparkAccum = 0;
     ragdollTimer = TUNING.ragdollDurationS;
     ragdollCooldown = TUNING.ragdollCooldownS;
 
@@ -560,7 +563,22 @@ export function createPlayerController({
         stunts.triggerBarspin(buildTrickCtx());
       } else if (e.code === 'KeyC' && !phys.isGrounded) {
         stunts.triggerTailwhip(buildTrickCtx());
-      } else if ((e.code === 'KeyV' || e.code === 'KeyX') && !phys.isGrounded) {
+      } else if (e.code === 'KeyX') {
+        if (stunts.isGrinding()) {
+          stunts.switchGrindStyle(buildTrickCtx());
+        } else if (!phys.isGrounded) {
+          stunts.ensureAirStuntActive(buildTrickCtx(), 0.14);
+        } else if (phys.isBiking && !ride && !isBusted && ragdollTimer <= 0 && stunts.canEnterGrind()) {
+          const railHit = toys?.findGrindRail?.(phys.x, phys.y, phys.z, phys.vx, phys.vz, {
+            snapRadius: 2.1,
+            minUpTol: -1.15,
+            maxUpTol: 0.45,
+          });
+          if (railHit) {
+            stunts.startGrind(railHit, { phys, mode: 'feeble', pose });
+          }
+        }
+      } else if (e.code === 'KeyV' && !phys.isGrounded) {
         stunts.ensureAirStuntActive(buildTrickCtx(), 0.14);
       }
     }
@@ -709,6 +727,11 @@ export function createPlayerController({
     }),
     bus.on('input:trick', (d) => {
       stunts.handleInputTrick(d, buildTrickCtx());
+    }),
+    bus.on('pursuit:roadblockClear', () => {
+      if (ride || isBusted || ragdollTimer > 0) return;
+      stunts.markRoadblockClear(phys);
+      applySpeedSurge(8, 1.4);
     }),
     bus.on('input:bell', () => {
       ringBell();
@@ -1236,6 +1259,73 @@ export function createPlayerController({
     if (ragdollCooldown > 0 && ragdollTimer <= 0) ragdollCooldown = Math.max(0, ragdollCooldown - dt);
 
     const blocked = modalOpen || adShowing;
+    if (stunts.isGrinding()) {
+      const stillGrinding = stunts.stepGrind(dt, toys, { phys, blocked, keys, isBusted, ragdollTimer });
+      if (stillGrinding) {
+        const tokenRes = toys?.collectTokensNear?.(phys.x, phys.y, phys.z, 3.8);
+        const collectedNow = typeof tokenRes === 'number' ? tokenRes : (tokenRes?.collectedCount ?? 0);
+        if (collectedNow > 0) tokensCollected += collectedNow;
+        groundY = sampleGround(phys.x, phys.z);
+        const spd = Math.hypot(phys.vx, phys.vz);
+        animPhase += dt * (2.5 + spd * 1.45);
+        engine?.setSpeedRatio?.(Math.min(1.4, spd / TUNING.rustyBikeSpeed));
+        const snap = stunts.getSnapshot();
+        updatePlayerVisuals(
+          visuals,
+          emitter,
+          {
+            dt,
+            x: phys.x,
+            y: phys.y,
+            z: phys.z,
+            yaw: phys.yaw,
+            speed: spd,
+            steerInput: 0,
+            heightAboveGround: Math.max(0, phys.y - groundY),
+            isBiking: phys.isBiking,
+            isGrounded: false,
+            isDrifting: false,
+            isPowerDrifting: false,
+            driftTier: 0,
+            driftDir: 0,
+            nitroActive,
+            lightsOn,
+            carryingRegisterId,
+            animPhase,
+            airStunt: stunts.airStunt,
+            vy: 0,
+            ragdollTimer,
+            ragdollSpinVelX,
+            ragdollSpinVelZ,
+            barspinAnim: snap.barspinAnim,
+            tailwhipAnim: snap.tailwhipAnim,
+            supermanHold: snap.supermanHold,
+            tabletopHold: snap.tabletopHold,
+            manualMode: 'none',
+            grindMode: snap.grindMode,
+            grindSide: snap.grindSide,
+            methaneTimer,
+            driftBoostTimer: snap.driftBoostTimer,
+            boostPadTimer,
+            surgeTimer,
+            crimeCaffeineActive,
+            caffeineTimer,
+          },
+          pose,
+        );
+        bus.emit('player:move', {
+          x: phys.x,
+          y: phys.y,
+          z: phys.z,
+          yaw: phys.yaw,
+          isBiking: phys.isBiking,
+          carryingRegisterId,
+          heatStars,
+        });
+        return;
+      }
+    }
+
     const steerVisual = stepMovement(dt, blocked, stunts.getSnapshot().driftBoostTimer);
 
     const speedBeforeCollision = Math.hypot(phys.vx, phys.vz);
@@ -1292,40 +1382,63 @@ export function createPlayerController({
       phys.vy -= TUNING.gravity * dt;
       phys.y += phys.vy * dt;
 
+      if (
+        phys.isBiking &&
+        !noclipActive &&
+        !launch &&
+        ragdollTimer <= 0 &&
+        !isBusted &&
+        phys.vy <= 3.0 &&
+        stunts.canEnterGrind()
+      ) {
+        const railHit = toys?.findGrindRail?.(phys.x, phys.y, phys.z, phys.vx, phys.vz, {
+          snapRadius: 1.45,
+          minUpTol: -0.65,
+          maxUpTol: 0.95,
+          excludeRailId: stunts.getLastGrindRailId(),
+        });
+        if (railHit) {
+          const mode = (keys.has('KeyX') || keys.has('KeyC') || Math.abs(steerVisual) > 0.35) ? 'feeble' : '50-50';
+          stunts.startGrind(railHit, { phys, mode, pose });
+        }
+      }
+
       const ceilY = !noclipActive && frameCols ? getColliderCeilingY(phys.x, phys.z, prevY, clearanceH, frameCols) : Infinity;
       if (Number.isFinite(ceilY) && phys.y + clearanceH > ceilY) {
         phys.y = Math.max(floorY, ceilY - clearanceH);
         if (phys.vy > 0) phys.vy = 0;
       }
 
-      stunts.stepAirborneStunts(dt, {
-        phys,
-        floorY,
-        roofFloorY,
-        baseFloorY,
-        wasGrounded: prevGrounded,
-        blocked,
-        isBusted,
-        ragdollTimer,
-        hasRide: Boolean(ride),
-        keys,
-        virtualDx,
-        stuntPop: bikeSpec.stuntPop,
-      });
+      if (!stunts.isGrinding()) {
+        stunts.stepAirborneStunts(dt, {
+          phys,
+          floorY,
+          roofFloorY,
+          baseFloorY,
+          wasGrounded: prevGrounded,
+          blocked,
+          isBusted,
+          ragdollTimer,
+          hasRide: Boolean(ride),
+          keys,
+          virtualDx,
+          stuntPop: bikeSpec.stuntPop,
+        });
 
-      if (phys.y <= floorY) {
-        phys.y = floorY;
-        phys.vy = 0;
-        phys.isGrounded = true;
-        stunts.setJumpStartedOnRoof(false);
-        if (launch) {
-          const km = Math.hypot(phys.x - launch.x, phys.z - launch.z) / 1000;
-          launch = null;
-          phys.vx *= 0.15;
-          phys.vz *= 0.15;
-          ragdollTimer = 1.4;
-          engine?.addShake?.(1.2, 0.8);
-          bus.emit('toast', { text: `You flew ${km.toFixed(2)} km. The herd thanks you for your cooperation. 🐄`, tone: 'bad' });
+        if (phys.y <= floorY) {
+          phys.y = floorY;
+          phys.vy = 0;
+          phys.isGrounded = true;
+          stunts.setJumpStartedOnRoof(false);
+          if (launch) {
+            const km = Math.hypot(phys.x - launch.x, phys.z - launch.z) / 1000;
+            launch = null;
+            phys.vx *= 0.15;
+            phys.vz *= 0.15;
+            ragdollTimer = 1.4;
+            engine?.addShake?.(1.2, 0.8);
+            bus.emit('toast', { text: `You flew ${km.toFixed(2)} km. The herd thanks you for your cooperation. 🐄`, tone: 'bad' });
+          }
         }
       }
     } else {
@@ -1389,6 +1502,8 @@ export function createPlayerController({
         supermanHold: snap.supermanHold,
         tabletopHold: snap.tabletopHold,
         manualMode: snap.manualMode,
+        grindMode: snap.grindMode,
+        grindSide: snap.grindSide,
         methaneTimer,
         driftBoostTimer: snap.driftBoostTimer,
         boostPadTimer,

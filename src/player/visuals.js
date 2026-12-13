@@ -906,7 +906,7 @@ export function updatePlayerVisuals(visuals, emitter, params, pose) {
     isBiking, isGrounded, isDrifting, isPowerDrifting, driftTier, driftDir,
     nitroActive, lightsOn, carryingRegisterId, animPhase,
     airStunt, vy, ragdollTimer, ragdollSpinVelX, ragdollSpinVelZ,
-    barspinAnim, tailwhipAnim, supermanHold, tabletopHold, manualMode,
+    barspinAnim, tailwhipAnim, supermanHold, tabletopHold, manualMode, grindMode = 'none', grindSide = 1,
     methaneTimer, driftBoostTimer, boostPadTimer, surgeTimer, crimeCaffeineActive, caffeineTimer,
   } = params;
 
@@ -977,12 +977,16 @@ export function updatePlayerVisuals(visuals, emitter, params, pose) {
       pose.wheeliePitch = lerp(pose.wheeliePitch, 0.44 + Math.sin(animPhase * 2.1) * 0.045, Math.min(1, dt * 14));
     } else if (manualMode === 'nose' && isGrounded && isBiking) {
       pose.wheeliePitch = lerp(pose.wheeliePitch, -0.36 + Math.sin(animPhase * 2.3) * 0.035, Math.min(1, dt * 14));
+    } else if (grindMode === 'feeble' && isBiking) {
+      pose.wheeliePitch = lerp(pose.wheeliePitch, -0.09, Math.min(1, dt * 14));
     } else {
       pose.wheeliePitch = lerp(pose.wheeliePitch, 0, Math.min(1, dt * (isGrounded ? 10 : 2.2)));
     }
-    visuals.leanPivot.rotation.z = pose.currentLean + (isBiking ? tabletopHold * 0.92 : 0);
+    const feebleLean = grindMode === 'feeble' && isBiking ? 0.16 * grindSide : 0;
+    const grindChatter = grindMode !== 'none' && isBiking ? Math.sin(animPhase * 9.5) * 0.016 : 0;
+    visuals.leanPivot.rotation.z = pose.currentLean + feebleLean + (isBiking ? tabletopHold * 0.92 : 0);
     visuals.leanPivot.rotation.x = pose.wheeliePitch;
-    visuals.leanPivot.position.y = -0.75 + Math.sin(pose.mountBounce * Math.PI * 5) * pose.mountBounce * 0.4;
+    visuals.leanPivot.position.y = -0.75 + grindChatter + Math.sin(pose.mountBounce * Math.PI * 5) * pose.mountBounce * 0.4;
   }
 
   visuals.bikeGroup.position.set(0, 0, 0);
@@ -1009,6 +1013,8 @@ export function updatePlayerVisuals(visuals, emitter, params, pose) {
       const a = whipEase * Math.PI * 2;
       visuals.bikeGroup.rotation.y = a;
       visuals.bikeGroup.position.set(Math.sin(a) * 0.46, 0, -0.46 + Math.cos(a) * 0.46);
+    } else if (grindMode === 'feeble') {
+      visuals.bikeGroup.rotation.y = 0.24 * grindSide;
     }
 
     visuals.leftArm.rotation.x = -1.05;
@@ -1175,6 +1181,30 @@ export function updatePlayerVisuals(visuals, emitter, params, pose) {
     }
   } else {
     pose.manualSparkAccum = 0;
+  }
+
+  if (grindMode !== 'none' && isBiking) {
+    pose.grindSparkAccum = (pose.grindSparkAccum || 0) + dt * 36;
+    const sparkPalette = [P.aggieGold, 0xff7b00, 0xffe066, 0xffffff];
+    while (pose.grindSparkAccum >= 1) {
+      pose.grindSparkAccum -= 1;
+      const frontAxle = Math.random() > 0.45 ? 0.56 : -0.56;
+      const sideKick = (Math.random() - 0.5) * 3.4;
+      const cHex = sparkPalette[Math.floor(Math.random() * sparkPalette.length)];
+      emitter.spawnParticle(
+        x + fx * frontAxle + (Math.random() - 0.5) * 0.12,
+        y + 0.08 + Math.random() * 0.08,
+        z + fz * frontAxle + (Math.random() - 0.5) * 0.12,
+        -fx * (2.4 + Math.random() * 2.2) + rightX * sideKick,
+        1.4 + Math.random() * 2.2,
+        -fz * (2.4 + Math.random() * 2.2) + rightZ * sideKick,
+        cHex,
+        0.52,
+        0.24,
+      );
+    }
+  } else {
+    pose.grindSparkAccum = 0;
   }
 
   const hasFlameTrail = (nitroActive || methaneTimer > 0 || driftBoostTimer > 0 || boostPadTimer > 0 || surgeTimer > 0) && speed > 1.2;
