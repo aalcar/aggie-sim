@@ -446,6 +446,7 @@ function injectStyles() {
   document.head.appendChild(style);
 }
 
+/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio>, onJumpTo2AM?: () => void }} [opts] */
 export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   injectStyles();
 
@@ -487,9 +488,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   `;
   document.body.appendChild(root);
 
-  const walletEl = root.querySelector('[data-ap-wallet]');
-  const bodyEl = root.querySelector('[data-ap-body]');
-  const tabBtns = [...root.querySelectorAll('[data-ap-tab]')];
+  const walletEl = /** @type {HTMLElement} */ (root.querySelector('[data-ap-wallet]'));
+  const bodyEl = /** @type {HTMLElement} */ (root.querySelector('[data-ap-body]'));
+  const tabBtns = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-ap-tab]')]);
 
   function playClick() {
     try { audio?.play?.('click'); } catch { /* ignore */ }
@@ -767,18 +768,18 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   }
 
   root.addEventListener('click', (e) => {
-    const closeBtn = e.target.closest('[data-ap-close]');
+    const closeBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-close]'));
     if (closeBtn) { close(); return; }
 
-    const tabBtn = e.target.closest('[data-ap-tab]');
+    const tabBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-tab]'));
     if (tabBtn) {
-      state.tab = tabBtn.dataset.apTab;
+      state.tab = /** @type {string} */ (tabBtn.dataset.apTab);
       playClick();
       render();
       return;
     }
 
-    const slotBtn = e.target.closest('[data-ap-slot]');
+    const slotBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-slot]'));
     if (slotBtn) {
       const cabinetId = slotBtn.dataset.apSlot;
       playClick();
@@ -787,21 +788,21 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       return;
     }
 
-    const buyBtn = e.target.closest('[data-ap-buy]');
+    const buyBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-buy]'));
     if (buyBtn) {
       playClick();
       bus.emit('shop:buy', { toolId: buyBtn.dataset.apBuy });
       return;
     }
 
-    const adBtn = e.target.closest('[data-ap-ad]');
+    const adBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-ad]'));
     if (adBtn) {
       playClick();
       bus.emit('ads:watch', { placementId: adBtn.dataset.apAd });
       return;
     }
 
-    const bbBtn = e.target.closest('[data-ap-billboard]');
+    const bbBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-billboard]'));
     if (bbBtn) {
       playClick();
       close();
@@ -809,14 +810,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       return;
     }
 
-    if (e.target.closest('[data-ap-jump2am]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-ap-jump2am]')) {
       playClick();
       if (typeof onJumpTo2AM === 'function') onJumpTo2AM();
       else bus.emit('time:jumpTo2AM', { hourFloat: 1.92 });
       return;
     }
 
-    if (e.target.closest('[data-ap-mute]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-ap-mute]')) {
       if (typeof audio?.toggleMute === 'function') {
         const res = audio.toggleMute();
         state.muted = typeof res === 'boolean' ? res : !state.muted;
@@ -863,7 +864,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     bus.on('jackpot:update', (d) => {
       if (Number.isFinite(d?.pot)) {
         state.jackpotPot = d.pot;
-        const jpEl = root.querySelector('[data-ap-jackpot]');
+        const jpEl = /** @type {HTMLElement} */ (root.querySelector('[data-ap-jackpot]'));
         if (jpEl) jpEl.textContent = fmtMoney(state.jackpotPot);
       }
     }),

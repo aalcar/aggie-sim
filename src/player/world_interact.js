@@ -64,6 +64,9 @@ function getZonePos(z) {
   return Number.isFinite(x) && Number.isFinite(zCoord) ? { x, z: zCoord } : null;
 }
 
+/**
+ * @param {{ bus?: any, player?: any, landmarks?: any, ambient?: any, billboards?: any }} [options]
+ */
 export function createWorldInteract({
   bus = DavisBus,
   player,
@@ -77,7 +80,10 @@ export function createWorldInteract({
   let crimePromptActive = false;
   let modalOpen = false;
   let adShowing = false;
+  /** @typedef {{ action: 'SLOTS'|'BILLBOARD', targetId: string, label: string, cabinetId?: string, billboardId?: string }} WorldTarget */
+  /** @type {WorldTarget | null} */
   let activeWorldTarget = null;
+  /** @type {string | null} */
   let lastEmittedTargetId = null;
   let lastEmittedLabel = '';
 
@@ -110,9 +116,11 @@ export function createWorldInteract({
   }
 
   function findNearestWorldTarget(px, pz) {
+    /** @type {WorldTarget | null} */
     let best = null;
     let bestDist = Infinity;
 
+    /** @param {WorldTarget} candidate @param {number} dist */
     const consider = (candidate, dist) => {
       if (dist < bestDist) {
         bestDist = dist;
@@ -202,7 +210,8 @@ export function createWorldInteract({
       }
     }
 
-    return best;
+    // Cast: `best` is assigned inside the consider() closure, which TS flow analysis can't see.
+    return /** @type {WorldTarget | null} */ (best);
   }
 
   function triggerActiveTarget() {

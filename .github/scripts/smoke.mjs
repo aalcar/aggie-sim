@@ -61,7 +61,7 @@ for (const p of pages) {
       else console.log(`  sandbox: game loop runs (#clock = "${clock}")`);
     }
   } catch (e) {
-    errors.push(`exception: ${e.message}`);
+    errors.push(`exception: ${/** @type {Error} */ (e).message}`);
   }
   await page.screenshot({ path: `${OUT}/${p.name}.png` }).catch(() => {});
   await page.close();
@@ -79,7 +79,9 @@ console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
 async function largestCanvas(page) {
-  let best = null, bestArea = 0;
+  /** @type {any} playwright ElementHandle (playwright is untyped here: CI installs it ad hoc) */
+  let best = null;
+  let bestArea = 0;
   for (const c of await page.$$('canvas')) {
     const b = await c.boundingBox();
     if (b && b.width * b.height > bestArea) { best = c; bestArea = b.width * b.height; }
@@ -95,7 +97,7 @@ async function distinctColors(page, png) {
     await img.decode();
     const c = document.createElement('canvas');
     c.width = img.width; c.height = img.height;
-    const g = c.getContext('2d');
+    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
     g.drawImage(img, 0, 0);
     const { data } = g.getImageData(0, 0, c.width, c.height);
     const seen = new Set();

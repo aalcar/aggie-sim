@@ -34,6 +34,7 @@ export function createAmbient(scene, terrain) {
   scene.add(root);
 
   const rng = seededRng(530);
+  /** @type {{ geometries: any[], materials: any[] }} three objects (shimmed as any) */
   const disposables = { geometries: [], materials: [] };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
@@ -204,6 +205,7 @@ export function createAmbient(scene, terrain) {
   let pileupTimer = 0;
 
   function getNearestCow(x, z, maxDist = 4.5) {
+    /** @type {{ index: number, x: number, z: number, dist: number, tipped: boolean } | null} */
     let best = null;
     let bestDist = maxDist;
     for (let i = 0; i < cows.length; i++) {

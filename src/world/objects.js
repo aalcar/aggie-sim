@@ -105,7 +105,7 @@ function sign(scene,text,x,y,z,width) {
   const canvas=document.createElement('canvas');
   canvas.width=512;
   canvas.height=96;
-  const ctx=canvas.getContext('2d');
+  const ctx=/** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   ctx.fillStyle='#022851';
   ctx.fillRect(0,0,512,96);
   ctx.fillStyle='#ffbf00';
@@ -120,6 +120,7 @@ function sign(scene,text,x,y,z,width) {
 }
 
 // Optional subset for other scenes that already model some interaction types.
+/** @param {any} scene @param {string[] | null} [kinds] @param {(x: number, z: number) => number} [groundAt] */
 export function addSpotProps(scene,kinds,groundAt=()=>.15) {
   const fixed=new T.Group(), cows=new Map();
   for (const spot of SPOTS) {

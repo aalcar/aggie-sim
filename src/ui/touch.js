@@ -10,6 +10,9 @@ function detectTouchDevice() {
   return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 }
 
+/**
+ * @param {{ bus?: typeof DavisBus, onMove?: ((dx: number, dz: number) => void) | null, onToggleBike?: (() => void) | null, onTogglePhone?: (() => void) | null, onToggleMap?: (() => void) | null }} [opts]
+ */
 export function createTouchControls({
   bus = DavisBus,
   onMove = null,
@@ -51,15 +54,16 @@ export function createTouchControls({
 
   mount.appendChild(rootEl);
 
-  const joyZone = rootEl.querySelector('#touch-joystick-zone');
-  const joyBase = rootEl.querySelector('#touch-joystick-base');
-  const joyKnob = rootEl.querySelector('#touch-joystick-knob');
-  const btnInteract = rootEl.querySelector('#touch-btn-interact');
-  const btnBike = rootEl.querySelector('#touch-btn-bike');
-  const btnSpray = rootEl.querySelector('#touch-btn-spray');
-  const btnPhone = rootEl.querySelector('#touch-btn-phone');
+  const joyZone = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-joystick-zone'));
+  const joyBase = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-joystick-base'));
+  const joyKnob = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-joystick-knob'));
+  const btnInteract = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-interact'));
+  const btnBike = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-bike'));
+  const btnSpray = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-spray'));
+  const btnPhone = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-phone'));
 
   // If onToggleMap was provided, add a compact Map pill tucked cleanly above the Phone button
+  /** @type {HTMLButtonElement | null} */
   let btnMap = null;
   if (typeof onToggleMap === 'function') {
     btnMap = document.createElement('button');
@@ -75,7 +79,7 @@ export function createTouchControls({
     btnMap.style.fontSize = '11px';
     btnMap.setAttribute('aria-label', 'Toggle Map');
     btnMap.innerHTML = 'M <span>Map</span>';
-    rootEl.querySelector('#touch-actions').prepend(btnMap);
+    /** @type {HTMLElement} */ (rootEl.querySelector('#touch-actions')).prepend(btnMap);
   }
 
   function applyVisibility() {

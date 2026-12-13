@@ -4,7 +4,7 @@ import { navigation } from '../src/world/navigation.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../contracts/WORLD_CONTRACT.js';
 
-const raw=JSON.parse(await readFile(new URL('../data/davis.json',import.meta.url)));
+const raw=JSON.parse(await readFile(new URL('../data/davis.json',import.meta.url),'utf8'));
 const {map,blocked}=navigation(raw);
 assert(!blocked(0,0));
 assert(blocked(2000,0));

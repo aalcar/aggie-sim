@@ -8,7 +8,7 @@ export function daylight(scene,sun,sky) {
   const end=new Color();
   return dt=>{
     hour=(hour+dt*24/clock.realSecondsPerGameDay)%24;
-    const a=frames.findLast(f=>f.hour<=hour) || frames.at(-1);
+    const a=/** @type {typeof frames[number]} */ (frames.findLast(f=>f.hour<=hour) || frames.at(-1));
     const b=frames[(frames.indexOf(a)+1)%frames.length];
     const t=((hour-a.hour+24)%24)/((b.hour-a.hour+24)%24);
     scene.background.setHex(a.skyHex).lerp(end.setHex(b.skyHex),t);

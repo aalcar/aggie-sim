@@ -47,6 +47,9 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> | null, onJumpTo2AM?: (() => void) | null, onTogglePhone?: (() => void) | null, onToggleMap?: (() => void) | null, onToggleBike?: (() => void) | null }} [opts]
+ */
 export function createHud({
   bus = DavisBus,
   audio = null,
@@ -251,56 +254,57 @@ export function createHud({
 
   // ---------- Element Refs ----------
 
-  const playBtn = splashEl.querySelector('#hud-play-btn');
-  const moneyEl = hudEl.querySelector('#hud-money');
-  const bucksEl = hudEl.querySelector('#hud-bucks');
-  const spinsWrapEl = hudEl.querySelector('#hud-spins');
-  const spinsCountEl = hudEl.querySelector('#hud-spins-count');
-  const unbankedEl = hudEl.querySelector('#hud-unbanked');
-  const unbankedValEl = hudEl.querySelector('#hud-unbanked-val');
-  const rankLabelEl = hudEl.querySelector('#hud-rank-label');
-  const rankBonusEl = hudEl.querySelector('#hud-rank-bonus');
-  const rankBarEl = hudEl.querySelector('#hud-rank-bar');
-  const modeEl = hudEl.querySelector('#hud-mode');
-  const modeLabelEl = hudEl.querySelector('#hud-mode-label');
-  const nitroEl = hudEl.querySelector('#hud-nitro');
-  const nitroTimeEl = hudEl.querySelector('#hud-nitro-time');
-  const caffeineEl = hudEl.querySelector('#hud-caffeine');
-  const caffeineTimeEl = hudEl.querySelector('#hud-caffeine-time');
-  const peersLabelEl = hudEl.querySelector('#hud-peers-label');
+  const playBtn = /** @type {HTMLElement} */ (splashEl.querySelector('#hud-play-btn'));
+  const moneyEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-money'));
+  const bucksEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-bucks'));
+  const spinsWrapEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-spins'));
+  const spinsCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-spins-count'));
+  const unbankedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-unbanked'));
+  const unbankedValEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-unbanked-val'));
+  const rankLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-rank-label'));
+  const rankBonusEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-rank-bonus'));
+  const rankBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-rank-bar'));
+  const modeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode'));
+  const modeLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode-label'));
+  const nitroEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro'));
+  const nitroTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro-time'));
+  const caffeineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine'));
+  const caffeineTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine-time'));
+  const peersLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-peers-label'));
 
-  const clockTimeEl = hudEl.querySelector('#hud-clock-time');
-  const robberyBadgeEl = hudEl.querySelector('#hud-robbery-badge');
-  const jump2amBtn = hudEl.querySelector('#hud-2am-btn');
+  const clockTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-clock-time'));
+  const robberyBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-robbery-badge'));
+  const jump2amBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-2am-btn'));
 
-  const heistRingEl = hudEl.querySelector('#hud-heist-ring');
-  const heistProgressEl = hudEl.querySelector('#hud-heist-progress');
-  const heistSecondsEl = hudEl.querySelector('#hud-heist-seconds');
-  const heistStoreEl = hudEl.querySelector('#hud-heist-store');
-  const carryBannerEl = hudEl.querySelector('#hud-carry-banner');
-  const carryTextEl = hudEl.querySelector('#hud-carry-text');
+  const heistRingEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-ring'));
+  const heistProgressEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-progress'));
+  const heistSecondsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-seconds'));
+  const heistStoreEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-store'));
+  const carryBannerEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-carry-banner'));
+  const carryTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-carry-text'));
 
-  const wantedEl = hudEl.querySelector('#hud-wanted');
-  const starEls = [...hudEl.querySelectorAll('.hud-star')];
-  const chaserBadgeEl = hudEl.querySelector('#hud-chaser-badge');
+  const wantedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-wanted'));
+  const starEls = /** @type {HTMLElement[]} */ ([...hudEl.querySelectorAll('.hud-star')]);
+  const chaserBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-chaser-badge'));
 
-  const interactWrapEl = hudEl.querySelector('#hud-interact-wrap');
-  const interactProgressEl = hudEl.querySelector('#hud-interact-progress');
-  const interactKeyEl = hudEl.querySelector('#hud-interact-key');
-  const interactLabelEl = hudEl.querySelector('#hud-interact-label');
+  const interactWrapEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-interact-wrap'));
+  const interactProgressEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-interact-progress'));
+  const interactKeyEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-interact-key'));
+  const interactLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-interact-label'));
 
-  const toastStackEl = hudEl.querySelector('#hud-toast-stack');
-  const achievementWrapEl = hudEl.querySelector('#hud-achievement-wrap');
-  const offerWrapEl = hudEl.querySelector('#hud-offer-wrap');
-  const offerCtaEl = hudEl.querySelector('#hud-offer-cta');
+  const toastStackEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-toast-stack'));
+  const achievementWrapEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-achievement-wrap'));
+  const offerWrapEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-offer-wrap'));
+  const offerCtaEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-offer-cta'));
 
-  const btnPhone = hudEl.querySelector('#hud-btn-phone');
-  const btnBike = hudEl.querySelector('#hud-btn-bike');
-  const btnMap = hudEl.querySelector('#hud-btn-map');
-  const btnMute = hudEl.querySelector('#hud-btn-mute');
+  const btnPhone = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-phone'));
+  const btnBike = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bike'));
+  const btnMap = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-map'));
+  const btnMute = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-mute'));
 
   // ---------- Render Helpers ----------
 
+  /** @type {number | null} */
   let moneyPopTimer = null;
   const activeTimers = new Set();
 
@@ -431,6 +435,7 @@ export function createHud({
   }
 
   // Floating Double Haul Ad Offer CTA
+  /** @type {number | null} */
   let offerIntervalId = null;
   let offerSecondsLeft = 0;
   let offerAmount = 0;
@@ -719,6 +724,7 @@ export function createHud({
 
   return {
     setSplashVisible,
+    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, caffeineSeconds?: number }} [mode] */
     updateMode({ isBiking, hasCargoEbike, boostSeconds, caffeineSeconds } = {}) {
       if (typeof isBiking === 'boolean') state.isBiking = isBiking;
       if (typeof hasCargoEbike === 'boolean') state.hasCargoEbike = hasCargoEbike;
