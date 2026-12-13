@@ -47,6 +47,142 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/** @param {string} raw */
+function parseTimeCommand(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed
+    .replace(/^\/?time\b/i, '')
+    .replace(/^\//, '')
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return null;
+
+  if (cleaned === 'sync' || cleaned === 'reset' || cleaned === 'global') {
+    return { syncGlobal: true };
+  }
+  if (cleaned === 'day' || cleaned === 'noon') return { hourFloat: 12.0 };
+  if (cleaned === 'golden' || cleaned === 'sunset') return { hourFloat: 17.5 };
+  if (cleaned === 'dusk') return { hourFloat: 20.0 };
+  if (cleaned === 'night' || cleaned === '2am' || cleaned === 'heist') return { hourFloat: 1.92 };
+
+  const match = cleaned.match(/^(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/i);
+  if (!match) return null;
+  let h = Number(match[1]);
+  const m = match[2] !== undefined ? Number(match[2]) : 0;
+  const meridiem = match[3] ? match[3].toLowerCase() : null;
+  if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m > 59) return null;
+
+  if (meridiem) {
+    if (h < 1 || h > 12) return null;
+    if (meridiem === 'am') h = h === 12 ? 0 : h;
+    else h = h === 12 ? 12 : h + 12;
+  } else if (h < 0 || h > 24) {
+    return null;
+  }
+  return { hourFloat: (h + m / 60) % 24 };
+}
+
+const TIME_SHORTHANDS = new Set(['day', 'noon', 'golden', 'sunset', 'dusk', 'night', '2am', 'heist', 'sync']);
+
+const KNOWN_ADMIN_COMMANDS = new Set([
+  'hitboxes', 'hitbox', 'colliders',
+  'cash', 'money', 'bucks', 'give',
+  'spins', 'freespins',
+  'jackpot', 'pot',
+  'unlockall', 'maxout',
+  'bike', 'tools', 'lore',
+  'xp', 'rank', 'missions', 'completemissions',
+  'cooldowns', 'resetcooldowns',
+  'heat', 'wanted', 'stars',
+  'clearheat', 'noheat', 'bail',
+  'tp', 'teleport', 'warp',
+  'pos', 'coords', 'where',
+  'speed', 'jump', 'superjump',
+  'noclip', 'ghost',
+  'god', 'godmode',
+  'nitro', 'caffeine', 'coffee', 'methane', 'cowboost',
+  'cow', 'cows', 'spawncow', 'herd', 'stampede', 'tipcow', 'tipcows', 'goldencow', 'moo', 'dairy', 'milk',
+]);
+
+const ADMIN_HELP_ITEMS = Object.freeze([
+  Object.freeze({ syntax: '/hitboxes', sample: '/hitboxes', desc: 'Toggle 3D building & landmark wireframe colliders' }),
+  Object.freeze({ syntax: '/unlockall', sample: '/unlockall', desc: '+$50k, 50 spins, all bikes/tools/lore & Lv.7 Kingpin' }),
+  Object.freeze({ syntax: '/cash [amt|set N]', sample: '/cash 25000', desc: 'Add AggieBucks (or /cash set 100000)' }),
+  Object.freeze({ syntax: '/spins [n]', sample: '/spins 25', desc: 'Grant free Silo Speakeasy slot spins' }),
+  Object.freeze({ syntax: '/heat <0-5>', sample: '/heat 5', desc: 'Set 0–5★ wanted level (/clearheat wipes cops)' }),
+  Object.freeze({ syntax: '/tp <place|x z>', sample: '/tp shields', desc: 'mu, shields, silo, deathstar, cows, fence, gstreet, depot, sac' }),
+  Object.freeze({ syntax: '/bike <type>', sample: '/bike cruiser', desc: 'Spawn rusty, fixie, bmx, cargo, or cruiser free' }),
+  Object.freeze({ syntax: '/noclip & /god', sample: '/noclip', desc: 'Phase through walls or toggle bust/crash immunity' }),
+  Object.freeze({ syntax: '/speed <0.25-5>', sample: '/speed 2', desc: 'Set speed multiplier (/speed reset for 1x)' }),
+  Object.freeze({ syntax: '/jump <0.5-5>', sample: '/jump 2.5', desc: 'Super-jump onto roofs (/superjump toggles)' }),
+  Object.freeze({ syntax: '/rank <1-7>', sample: '/rank 7', desc: 'Set notoriety rank (/xp 5000, /missions, /lore, /tools)' }),
+  Object.freeze({ syntax: '/jackpot <amt>', sample: '/jackpot 100000', desc: 'Set Tercero Cow progressive jackpot & /cooldowns' }),
+  Object.freeze({ syntax: '/nitro | /methane', sample: '/methane', desc: 'Trigger Turbo Nitro, /caffeine, or Tercero Cow /methane flame boost' }),
+  Object.freeze({ syntax: '/tp cows | /moo', sample: '/tp cows', desc: 'Warp to Tercero Dairy Cows, /moo herd chorus, or /cows' }),
+  Object.freeze({ syntax: '/time <preset>', sample: '/time 2am', desc: 'day, golden, dusk, 2am, 14:30, or sync' }),
+]);
+
+/**
+ * @param {number | string} rawTier
+ * @param {number} charge
+ */
+function resolveDriftTier(rawTier, charge) {
+  if (typeof rawTier === 'string') {
+    const t = rawTier.toLowerCase();
+    if (t === 'gold' || t === 'max' || t === 'super' || t === '3') return 3;
+    if (t === 'orange' || t === 'amber' || t === 'turbo' || t === '2') return 2;
+    if (t === 'cyan' || t === 'blue' || t === 'spark' || t === '1') return 1;
+    return 0;
+  }
+  const num = Math.max(0, Math.min(3, Math.round(Number(rawTier) || 0)));
+  if (num > 0) return num;
+  if (charge >= 0.85) return 3;
+  if (charge >= 0.45) return 2;
+  if (charge >= 0.05) return 1;
+  return 0;
+}
+
+/**
+ * @param {string} raw
+ * @returns {{ kind: 'help' } | { kind: 'time', payload: { hourFloat?: number, syncGlobal?: boolean } } | { kind: 'admin', payload: { cmd: string, args: string[], raw: string } } | { kind: 'error', message: string } | null}
+ */
+function parseConsoleCommand(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed === '/') return null;
+  const body = trimmed.replace(/^\//, '').trim();
+  if (!body) return null;
+
+  const parts = body.split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const args = parts.slice(1);
+
+  if (cmd === 'help' || cmd === '?' || cmd === 'commands' || cmd === 'cmds') {
+    return { kind: 'help' };
+  }
+
+  if (cmd === 'time') {
+    const parsedTime = parseTimeCommand(trimmed);
+    if (!parsedTime) {
+      return { kind: 'error', message: 'Usage: /time <day|golden|dusk|2am|14:30|sync>' };
+    }
+    return { kind: 'time', payload: parsedTime };
+  }
+
+  if (args.length === 0 && (TIME_SHORTHANDS.has(cmd) || /^(\d{1,2})(?::(\d{1,2}))?(am|pm)?$/i.test(cmd))) {
+    const parsedShorthand = parseTimeCommand(`/time ${cmd}`);
+    if (parsedShorthand) {
+      return { kind: 'time', payload: parsedShorthand };
+    }
+  }
+
+  if (KNOWN_ADMIN_COMMANDS.has(cmd)) {
+    return { kind: 'admin', payload: { cmd, args, raw: trimmed } };
+  }
+
+  return { kind: 'error', message: `Unknown command "/${cmd}". Type /help to see all admin commands.` };
+}
+
 /**
  * @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> | null, onJumpTo2AM?: (() => void) | null, onTogglePhone?: (() => void) | null, onToggleMap?: (() => void) | null, onToggleBike?: (() => void) | null }} [opts]
  */
@@ -67,7 +203,9 @@ export function createHud({
     isBiking: false,
     hasCargoEbike: false,
     busNitroSeconds: 0,
-    worldBoostSeconds: 0,
+    worldNitroSeconds: 0,
+    busMethaneSeconds: 0,
+    worldMethaneSeconds: 0,
     busCaffeineSeconds: 0,
     worldCaffeineSeconds: 0,
     rank: { rank: 0, name: 'Freshman', xp: 0, nextXp: 500, lootMultiplier: 1 },
@@ -79,12 +217,18 @@ export function createHud({
     driftCharge: 0,
     driftTier: /** @type {number | string} */ (0),
     tokensCollected: 0,
+    cowsTipped: 0,
+    cowCombo: 0,
+    lastCowTipMs: 0,
+    splashOpen: true,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
     objective: /** @type {{ label: string, targetName: string, distance: number | null, tone: string, isPinned: boolean, pinned?: boolean, customPin?: boolean } | null} */ (null),
     hasWorldObjective: false,
     playerPos: { x: 0, z: 0 },
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
+    lightsOn: false,
+    cmdBarOpen: false,
   };
 
   // ---------- Build Splash Screen ----------
@@ -94,19 +238,32 @@ export function createHud({
   splashEl.className = 'splash-overlay';
   splashEl.innerHTML = `
     <div class="splash-card">
-      <div class="splash-eyebrow">UC Davis • Open World Sandbox</div>
+      <div class="splash-eyebrow">🐄 UC Davis • Open World Sandbox</div>
       <h1 class="splash-title">${escapeHtml(GAME_TITLE)}</h1>
       <p class="splash-tagline">
-        UC Davis Open World • 2 AM G Street Heists • Silo Speakeasy Slots
+        Tercero Dairy Cows • Bike Drifts &amp; Stunts • 2 AM G St. Heists • Silo Speakeasy Slots
       </p>
+      <div class="splash-highlights" aria-hidden="true">
+        <span class="splash-pill">🐄 Tip Cows &amp; Methane Boost</span>
+        <span class="splash-pill">🚲 Roundabout Pileups</span>
+        <span class="splash-pill">🌶️ 30s Register Heists</span>
+        <span class="splash-pill">🎰 P2P Cow Jackpot</span>
+      </div>
       <div class="splash-controls">
         <span class="splash-badge"><kbd>WASD</kbd> Move</span>
-        <span class="splash-badge"><kbd>E</kbd> Interact / Rip</span>
+        <span class="splash-badge"><kbd>Space</kbd> Jump</span>
+        <span class="splash-badge"><kbd>Shift</kbd> Drift</span>
         <span class="splash-badge"><kbd>B</kbd> Bike</span>
-        <span class="splash-badge"><kbd>Q</kbd> Pepper Spray</span>
-        <span class="splash-badge"><kbd>N</kbd> AggiePhone</span>
+        <span class="splash-badge"><kbd>E</kbd> Interact / Tip Cow</span>
+        <span class="splash-badge"><kbd>H</kbd> Bell</span>
+        <span class="splash-badge"><kbd>L</kbd> Lights</span>
+        <span class="splash-badge"><kbd>G</kbd> Moo</span>
+        <span class="splash-badge"><kbd>Q</kbd> Spray</span>
+        <span class="splash-badge"><kbd>R</kbd> KDVS</span>
+        <span class="splash-badge"><kbd>N</kbd> Phone</span>
         <span class="splash-badge"><kbd>M</kbd> Map</span>
-        <span class="splash-badge"><kbd>T</kbd> Jump to 2 AM</span>
+        <span class="splash-badge"><kbd>T</kbd> 2 AM</span>
+        <span class="splash-badge"><kbd>/</kbd> Admin</span>
       </div>
       <button type="button" id="hud-play-btn" class="glass-btn glass-btn--gold splash-cta">
         Play ${escapeHtml(GAME_TITLE)}
@@ -156,6 +313,10 @@ export function createHud({
           <span>⚡ Nitro</span>
           <span id="hud-nitro-time">0:00</span>
         </div>
+        <div class="hud-chip hud-chip--methane hidden" id="hud-methane">
+          <span>🐄🔥 Methane</span>
+          <span id="hud-methane-time">0:00</span>
+        </div>
         <div class="hud-chip hud-chip--caffeine hidden" id="hud-caffeine">
           <span>☕ CoHo</span>
           <span id="hud-caffeine-time">0:00</span>
@@ -169,11 +330,59 @@ export function createHud({
 
     <div class="hud-top-center">
       <div class="hud-clock-bar">
-        <span class="hud-clock-time" id="hud-clock-time">${formatClock(CLOCK_CONFIG.startingHour)}</span>
+        <span class="hud-clock-time" id="hud-clock-time" role="button" tabindex="0" title="Click or press / for Admin & Time Console">${formatClock(CLOCK_CONFIG.startingHour)}</span>
         <span class="hud-robbery-badge hidden" id="hud-robbery-badge">2:00 AM HEIST WINDOW</span>
         <button type="button" class="hud-2am-btn" id="hud-2am-btn" title="Jump straight to 2:00 AM G Street heist window">
           2 AM (T)
         </button>
+        <button type="button" class="hud-admin-btn" id="hud-admin-btn" title="Open Admin & Dev Console (/ or \`)">
+          &gt;_ Admin (/)
+        </button>
+      </div>
+
+      <div class="hud-cmdbar hidden" id="hud-cmdbar" role="dialog" aria-label="Admin and time command console">
+        <form class="hud-cmdbar-form" id="hud-cmdbar-form" autocomplete="off">
+          <span class="hud-cmdbar-prefix">&gt;_</span>
+          <input
+            type="text"
+            id="hud-cmdbar-input"
+            class="hud-cmdbar-input"
+            placeholder="Type /help, /hitboxes, /cash 50000, /unlockall, /tp silo, /heat 5, /noclip, /god…"
+            spellcheck="false"
+          />
+          <button type="submit" class="hud-cmdbar-go" title="Execute command">Run</button>
+          <button type="button" class="hud-cmdbar-close" id="hud-cmdbar-close" aria-label="Close command bar">✕</button>
+        </form>
+        <div class="hud-cmdbar-presets" id="hud-cmdbar-presets">
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="12">☀️ Day</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="17.5">🌇 Golden</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="20">🌆 Dusk</button>
+          <button type="button" class="hud-cmd-pill" data-cmd-hour="1.92">🌙 2 AM</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--sync" data-cmd-sync="1">🌐 Sync</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/tp cows">🐄 Cows</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/methane">🐄🔥 Methane</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/moo">🔊 Moo!</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/hitboxes">📦 Hitboxes</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/cash 10000">💰 +$10k</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/unlockall">👑 Unlock All</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/clearheat">⭐ 0★ Clear</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/heat 5">🚓 5★ Chase</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/speed 2">⚡ Speed 2x</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/noclip">👻 Noclip</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--admin" data-admin-cmd="/god">🛡️ God</button>
+          <button type="button" class="hud-cmd-pill hud-cmd-pill--help" data-cmd-help="1">❓ Help</button>
+        </div>
+        <div class="hud-cmdbar-help hidden" id="hud-cmdbar-help">
+          <div class="hud-cmdbar-help-header">Admin &amp; World Commands — click any row to load into prompt:</div>
+          <div class="hud-cmdbar-help-grid">
+            ${ADMIN_HELP_ITEMS.map((item) => `
+              <button type="button" class="hud-cmdbar-help-item" data-help-sample="${escapeHtml(item.sample)}">
+                <code>${escapeHtml(item.syntax)}</code>
+                <span>${escapeHtml(item.desc)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>
 
       <div class="hud-objective hidden" id="hud-objective">
@@ -259,8 +468,13 @@ export function createHud({
           <span class="hud-speedo-mph" id="hud-speedo-mph">0</span>
           <span class="hud-speedo-unit">MPH</span>
         </div>
-        <div class="hud-token-badge" id="hud-token-badge" title="Golden Campus Tokens">
-          <span>🪙</span><span id="hud-token-count">x0</span>
+        <div class="hud-speedo-badges">
+          <div class="hud-cow-badge" id="hud-cow-badge" title="Tercero Cows Tipped">
+            <span>🐄</span><span id="hud-cow-count">x0</span>
+          </div>
+          <div class="hud-token-badge" id="hud-token-badge" title="Golden Campus Tokens">
+            <span>🪙</span><span id="hud-token-count">x0</span>
+          </div>
         </div>
       </div>
       <div class="hud-drift-section">
@@ -275,6 +489,12 @@ export function createHud({
     </div>
 
     <div class="hud-action-bar" id="hud-action-bar">
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-moo" title="Moo & Send Cow Emote to Lobby (G)">
+        🐄 Moo <span class="key-hint">(G)</span>
+      </button>
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-lights" title="Toggle Bike Headlights (L)">
+        💡 Lights <span class="key-hint">(L)</span>
+      </button>
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-radio" title="Toggle KDVS 90.3 FM Radio (R)">
         📻 Radio
       </button>
@@ -315,6 +535,8 @@ export function createHud({
   const modeLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-mode-label'));
   const nitroEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro'));
   const nitroTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-nitro-time'));
+  const methaneEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-methane'));
+  const methaneTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-methane-time'));
   const caffeineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine'));
   const caffeineTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-caffeine-time'));
   const peersLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-peers-label'));
@@ -322,6 +544,13 @@ export function createHud({
   const clockTimeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-clock-time'));
   const robberyBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-robbery-badge'));
   const jump2amBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-2am-btn'));
+  const adminBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-admin-btn'));
+  const cmdBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar'));
+  const cmdFormEl = /** @type {HTMLFormElement} */ (hudEl.querySelector('#hud-cmdbar-form'));
+  const cmdInputEl = /** @type {HTMLInputElement} */ (hudEl.querySelector('#hud-cmdbar-input'));
+  const cmdCloseBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-close'));
+  const cmdPresetsEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-presets'));
+  const cmdHelpEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cmdbar-help'));
 
   const heistRingEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-ring'));
   const heistProgressEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-heist-progress'));
@@ -350,6 +579,8 @@ export function createHud({
   const btnMute = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-mute'));
   const btnRadio = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-radio'));
   const btnBell = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bell'));
+  const btnLights = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-lights'));
+  const btnMoo = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-moo'));
 
   const speedlinesEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedlines'));
   const objectiveEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective'));
@@ -359,6 +590,8 @@ export function createHud({
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
   const speedoEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo'));
   const speedoMphEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedo-mph'));
+  const cowBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cow-badge'));
+  const cowCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-cow-count'));
   const tokenBadgeEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-badge'));
   const tokenCountEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-token-count'));
   const driftLabelEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-drift-label'));
@@ -368,13 +601,20 @@ export function createHud({
 
   /** @type {number | null} */
   let moneyPopTimer = null;
+  /** @type {number | null} */
   let tokenPopTimer = null;
+  /** @type {number | null} */
+  let cowPopTimer = null;
+  /** @type {number | null} */
   let bellRingTimer = null;
+  /** @type {number | null} */
+  let mooBtnTimer = null;
   let lastRenderedMph = -1;
   let lastSpeedlineOp = -1;
   let lastDriftPct = -1;
   let lastDriftTier = -1;
   let lastRenderedTokens = -1;
+  let lastRenderedCows = -1;
   const activeTimers = new Set();
 
   function trackTimer(id) {
@@ -412,7 +652,8 @@ export function createHud({
   }
 
   function renderMode() {
-    const nitroSecs = Math.max(state.busNitroSeconds, state.worldBoostSeconds);
+    const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
+    const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
     const caffeineSecs = Math.max(state.busCaffeineSeconds, state.worldCaffeineSeconds);
 
     let label = 'On Foot';
@@ -435,6 +676,13 @@ export function createHud({
       nitroEl.classList.add('hidden');
     }
 
+    if (methaneSecs > 0) {
+      methaneTimeEl.textContent = formatTimer(methaneSecs);
+      methaneEl.classList.remove('hidden');
+    } else {
+      methaneEl.classList.add('hidden');
+    }
+
     if (caffeineSecs > 0) {
       caffeineTimeEl.textContent = formatTimer(caffeineSecs);
       caffeineEl.classList.remove('hidden');
@@ -444,7 +692,7 @@ export function createHud({
   }
 
   function renderMuteBtn() {
-    const muted = !!audio?.isMuted?.();
+    const muted = Boolean(audio?.isMuted?.());
     btnMute.textContent = muted ? 'Muted' : 'Sound';
     btnMute.classList.toggle('is-muted', muted);
   }
@@ -459,20 +707,124 @@ export function createHud({
       : 'Toggle KDVS 90.3 FM Radio (R)';
   }
 
-  function resolveDriftTier(rawTier, charge) {
-    if (typeof rawTier === 'string') {
-      const t = rawTier.toLowerCase();
-      if (t === 'gold' || t === 'max' || t === 'super' || t === '3') return 3;
-      if (t === 'orange' || t === 'amber' || t === 'turbo' || t === '2') return 2;
-      if (t === 'cyan' || t === 'blue' || t === 'spark' || t === '1') return 1;
-      return 0;
+  function renderLightsBtn() {
+    const on = Boolean(state.lightsOn);
+    btnLights.classList.toggle('is-lights-on', on);
+    btnLights.title = on ? 'Bike Headlights ON (L)' : 'Toggle Bike Headlights (L)';
+  }
+
+  /** @type {string[]} */
+  const cmdHistory = [];
+  let cmdHistoryIdx = -1;
+
+  function toggleCmdHelp(forceOpen) {
+    const next = typeof forceOpen === 'boolean' ? forceOpen : cmdHelpEl.classList.contains('hidden');
+    cmdHelpEl.classList.toggle('hidden', !next);
+  }
+
+  function recordCommandHistory(rawText) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return;
+    if (cmdHistory[cmdHistory.length - 1] !== clean) {
+      cmdHistory.push(clean);
+      if (cmdHistory.length > 25) cmdHistory.shift();
     }
-    const num = Math.max(0, Math.min(3, Math.round(Number(rawTier) || 0)));
-    if (num > 0) return num;
-    if (charge >= 0.85) return 3;
-    if (charge >= 0.45) return 2;
-    if (charge >= 0.05) return 1;
-    return 0;
+    cmdHistoryIdx = cmdHistory.length;
+  }
+
+  function openCmdBar(initialValue = '') {
+    if (state.cmdBarOpen) {
+      cmdInputEl.focus();
+      return;
+    }
+    state.cmdBarOpen = true;
+    cmdHistoryIdx = cmdHistory.length;
+    cmdBarEl.classList.remove('hidden');
+    cmdBarEl.setAttribute('data-aggie-modal', 'open');
+    cmdInputEl.value = initialValue;
+    bus.emit('ui:modalOpen', { open: true });
+    cmdInputEl.focus();
+    const end = cmdInputEl.value.length;
+    try { cmdInputEl.setSelectionRange(end, end); } catch { /* ignore */ }
+  }
+
+  function closeCmdBar() {
+    if (!state.cmdBarOpen) return;
+    state.cmdBarOpen = false;
+    cmdHelpEl.classList.add('hidden');
+    cmdBarEl.classList.add('hidden');
+    cmdBarEl.removeAttribute('data-aggie-modal');
+    cmdInputEl.blur();
+    const anyOpen = typeof document !== 'undefined' && document.querySelectorAll('[data-aggie-modal="open"]').length > 0;
+    bus.emit('ui:modalOpen', { open: anyOpen });
+  }
+
+  /** @param {{ hourFloat?: number, syncGlobal?: boolean }} cmd */
+  function executeTimeCommand(cmd) {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    bus.emit('time:command', cmd);
+    closeCmdBar();
+  }
+
+  /** @param {string} rawText */
+  function runConsoleInput(rawText) {
+    const parsed = parseConsoleCommand(rawText);
+    if (!parsed) {
+      toggleCmdHelp(true);
+      cmdInputEl.focus();
+      return;
+    }
+    if (parsed.kind === 'error') {
+      pushToast(parsed.message, 'bad');
+      cmdInputEl.select();
+      return;
+    }
+    recordCommandHistory(rawText);
+    if (parsed.kind === 'help') {
+      audio?.unlock?.();
+      audio?.play?.('click');
+      toggleCmdHelp(true);
+      cmdInputEl.value = '/';
+      cmdInputEl.focus();
+      return;
+    }
+    if (parsed.kind === 'time') {
+      executeTimeCommand(parsed.payload);
+      return;
+    }
+    audio?.unlock?.();
+    if (parsed.payload.cmd === 'moo') {
+      audio?.play?.('cowStampede');
+      bus.emit('emote:send', { emoji: '🐄' });
+      pushStuntCallout({
+        title: '🐄 TERCERO DAIRY CHORUS!',
+        subtitle: 'MOOOOO across UC Davis!',
+        tone: 'cow',
+      });
+    } else {
+      audio?.play?.('click');
+    }
+    bus.emit('admin:command', parsed.payload);
+    closeCmdBar();
+  }
+
+  function renderCowBadge({ popCow = false } = {}) {
+    const cows = Math.max(0, Math.round(Number(state.cowsTipped) || 0));
+    if (cows !== lastRenderedCows) {
+      const increased = lastRenderedCows >= 0 && cows > lastRenderedCows;
+      lastRenderedCows = cows;
+      cowCountEl.textContent = `x${cows}`;
+      cowBadgeEl.classList.toggle('has-cows', cows > 0);
+      if (popCow || increased) {
+        cowBadgeEl.classList.add('pop');
+        if (cowPopTimer) window.clearTimeout(cowPopTimer);
+        cowPopTimer = trackTimer(window.setTimeout(() => {
+          activeTimers.delete(cowPopTimer);
+          cowBadgeEl.classList.remove('pop');
+        }, 280));
+      }
+    }
   }
 
   function renderSpeedo({ popToken = false } = {}) {
@@ -483,8 +835,9 @@ export function createHud({
       speedoMphEl.textContent = String(mph);
     }
 
-    const nitroSecs = Math.max(state.busNitroSeconds, state.worldBoostSeconds);
-    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0);
+    const nitroSecs = Math.max(state.busNitroSeconds, state.worldNitroSeconds);
+    const methaneSecs = Math.max(state.busMethaneSeconds, state.worldMethaneSeconds);
+    speedoEl.classList.toggle('is-boost', speed >= 30 || nitroSecs > 0 || methaneSecs > 0);
 
     // Radial arcade speed lines: 0 below 30 m/s, scales smoothly up to 0.55 at 48+ m/s
     const op = speed <= 30 ? 0 : Math.min(0.55, ((speed - 30) / 18) * 0.55);
@@ -599,7 +952,7 @@ export function createHud({
   function pushStuntCallout({ title, subtitle = '', tone = 'gold' } = {}) {
     if (!title) return;
     const item = document.createElement('div');
-    const toneClass = tone === 'cyan' || tone === 'orange' ? ` hud-stunt--${tone}` : '';
+    const toneClass = tone === 'cyan' || tone === 'orange' || tone === 'cow' ? ` hud-stunt--${tone}` : '';
     item.className = `hud-stunt-callout${toneClass}`;
     item.innerHTML = `
       <div class="hud-stunt-title">${escapeHtml(title)}</div>
@@ -714,7 +1067,8 @@ export function createHud({
   // ---------- Interactive Button Handlers ----------
 
   function setSplashVisible(visible) {
-    splashEl.classList.toggle('is-hidden', !visible);
+    state.splashOpen = Boolean(visible);
+    splashEl.classList.toggle('is-hidden', !state.splashOpen);
   }
 
   const onPlayClick = () => {
@@ -781,6 +1135,135 @@ export function createHud({
     }, 220));
   };
 
+  const onLightsClick = () => {
+    audio?.unlock?.();
+    bus.emit('input:lights', {});
+  };
+
+  const onMooClick = () => {
+    audio?.unlock?.();
+    bus.emit('emote:send', { emoji: '🐄' });
+    btnMoo.classList.add('is-moo-active');
+    if (mooBtnTimer) window.clearTimeout(mooBtnTimer);
+    mooBtnTimer = trackTimer(window.setTimeout(() => {
+      activeTimers.delete(mooBtnTimer);
+      btnMoo.classList.remove('is-moo-active');
+    }, 320));
+  };
+
+  const onClockClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    if (state.cmdBarOpen) closeCmdBar();
+    else openCmdBar('/');
+  };
+
+  const onAdminBtnClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    if (state.cmdBarOpen) closeCmdBar();
+    else openCmdBar('/');
+  };
+
+  const onClockKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClockClick();
+    }
+  };
+
+  const onCmdSubmit = (e) => {
+    e.preventDefault();
+    runConsoleInput(cmdInputEl.value);
+  };
+
+  const onCmdPresetClick = (e) => {
+    const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('.hud-cmd-pill'));
+    if (!btn) return;
+    if (btn.dataset.cmdHelp) {
+      audio?.unlock?.();
+      audio?.play?.('click');
+      toggleCmdHelp();
+      cmdInputEl.focus();
+      return;
+    }
+    if (btn.dataset.adminCmd) {
+      runConsoleInput(btn.dataset.adminCmd);
+      return;
+    }
+    if (btn.dataset.cmdSync) {
+      executeTimeCommand({ syncGlobal: true });
+      return;
+    }
+    const hour = Number(btn.dataset.cmdHour);
+    if (Number.isFinite(hour)) {
+      executeTimeCommand({ hourFloat: hour });
+    }
+  };
+
+  const onCmdHelpClick = (e) => {
+    const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('.hud-cmdbar-help-item'));
+    if (!btn || !btn.dataset.helpSample) return;
+    audio?.unlock?.();
+    audio?.play?.('click');
+    cmdInputEl.value = btn.dataset.helpSample;
+    cmdInputEl.focus();
+    const end = cmdInputEl.value.length;
+    try { cmdInputEl.setSelectionRange(end, end); } catch { /* ignore */ }
+  };
+
+  const onCmdInputKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCmdBar();
+      return;
+    }
+    if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
+      e.preventDefault();
+      cmdHistoryIdx = Math.max(0, cmdHistoryIdx - 1);
+      cmdInputEl.value = cmdHistory[cmdHistoryIdx] || '';
+      return;
+    }
+    if (e.key === 'ArrowDown' && cmdHistory.length > 0) {
+      e.preventDefault();
+      cmdHistoryIdx = Math.min(cmdHistory.length, cmdHistoryIdx + 1);
+      cmdInputEl.value = cmdHistoryIdx < cmdHistory.length ? cmdHistory[cmdHistoryIdx] : '/';
+    }
+  };
+
+  const onGlobalKeyDown = (e) => {
+    if (state.splashOpen && (e.key === 'Enter' || e.code === 'Space') && !e.repeat) {
+      e.preventDefault();
+      onPlayClick();
+      return;
+    }
+    if (state.cmdBarOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCmdBar();
+      }
+      return;
+    }
+    const target = /** @type {HTMLElement | null} */ (e.target);
+    const tag = target?.tagName || '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || target?.isContentEditable || e.repeat) return;
+    if (document.querySelector('[data-aggie-modal="open"]')) return;
+    if ((e.key === '/' || e.code === 'Backquote') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      audio?.unlock?.();
+      audio?.play?.('click');
+      openCmdBar('/');
+    }
+  };
+
+  const onGlobalPointerDown = (e) => {
+    if (!state.cmdBarOpen) return;
+    const target = /** @type {Node | null} */ (e.target);
+    if (target && (cmdBarEl.contains(target) || clockTimeEl.contains(target) || adminBtn.contains(target))) return;
+    closeCmdBar();
+  };
+
   const onObjectiveClearClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
@@ -798,6 +1281,18 @@ export function createHud({
   btnMute.addEventListener('click', onMuteClick);
   btnRadio.addEventListener('click', onRadioClick);
   btnBell.addEventListener('click', onBellClick);
+  btnLights.addEventListener('click', onLightsClick);
+  btnMoo.addEventListener('click', onMooClick);
+  clockTimeEl.addEventListener('click', onClockClick);
+  clockTimeEl.addEventListener('keydown', onClockKeyDown);
+  adminBtn.addEventListener('click', onAdminBtnClick);
+  cmdFormEl.addEventListener('submit', onCmdSubmit);
+  cmdCloseBtn.addEventListener('click', closeCmdBar);
+  cmdPresetsEl.addEventListener('click', onCmdPresetClick);
+  cmdHelpEl.addEventListener('click', onCmdHelpClick);
+  cmdInputEl.addEventListener('keydown', onCmdInputKeyDown);
+  window.addEventListener('keydown', onGlobalKeyDown);
+  window.addEventListener('pointerdown', onGlobalPointerDown);
   objectiveClearBtn.addEventListener('click', onObjectiveClearClick);
   offerCtaEl.addEventListener('click', onOfferClick);
 
@@ -841,6 +1336,11 @@ export function createHud({
 
     bus.on('buff:nitro', (d) => {
       state.busNitroSeconds = d?.active ? Math.max(0, Number(d?.secondsLeft) || 0) : 0;
+      renderMode();
+    }),
+
+    bus.on('buff:methane', (d) => {
+      state.busMethaneSeconds = d?.active ? Math.max(0, Number(d?.secondsLeft) || 0) : 0;
       renderMode();
     }),
 
@@ -1088,6 +1588,73 @@ export function createHud({
       state.radioTrack = d.trackName || d.track || d.title || 'KDVS 90.3 FM';
       renderRadioBtn();
     }),
+
+    bus.on('player:lights', (d) => {
+      state.lightsOn = Boolean(d?.on);
+      renderLightsBtn();
+    }),
+
+    bus.on('cow:tipped', () => {
+      const now = performance.now();
+      state.cowCombo = now - state.lastCowTipMs <= 25000 ? state.cowCombo + 1 : 1;
+      state.lastCowTipMs = now;
+      state.cowsTipped += 1;
+      renderCowBadge({ popCow: true });
+      pushStuntCallout({
+        title: state.cowCombo > 1
+          ? `🐄 COW TIPPING SPREE x${state.cowCombo}!`
+          : '🐄 TERCERO COW TIPPED!',
+        subtitle: state.cowsTipped === 5
+          ? '🏆 5 Cows Tipped • Methane Flame Boost! 🔥'
+          : 'Dairy Barn Chaos • Methane Flame Boost! 🔥',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:pet', () => {
+      pushStuntCallout({
+        title: '🐄 HAPPY TERCERO COW!',
+        subtitle: 'UC Davis Aggie Dairy Pride!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:milk', (d) => {
+      const val = Number(d?.value) || 0;
+      pushStuntCallout({
+        title: '🥛 FRESH TERCERO MILK!',
+        subtitle: val > 0 ? `+$${Math.round(val)} Aggie Dairy Bonus!` : 'Aggie Dairy Boost!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('cow:stampede', () => {
+      pushStuntCallout({
+        title: '🐄 TERCERO COW STAMPEDE!',
+        subtitle: 'Watch out for the herd!',
+        tone: 'cow',
+      });
+    }),
+
+    bus.on('player:bell', (d) => {
+      const cowsMooed = Number(d?.cowsMooed) || 0;
+      const turkeys = Number(d?.turkeysScattered) || 0;
+      if (cowsMooed > 0 && turkeys === 0) {
+        pushToast(
+          `🔔 MOO! ${cowsMooed} Tercero ${cowsMooed === 1 ? 'cow' : 'cows'} mooed back at you! 🐄`,
+          'info',
+        );
+      }
+    }),
+
+    bus.on('net:emote', (d) => {
+      if (!d?.emoji) return;
+      const who = d.peerId === 'local' ? 'You' : (d.name || 'Aggie');
+      const label = d.emoji === '🐄'
+        ? `${d.emoji} ${who} mooed across Davis!`
+        : `${d.emoji} ${who}`;
+      pushToast(label, 'info');
+    }),
   ];
 
   renderWallet();
@@ -1095,16 +1662,20 @@ export function createHud({
   renderMode();
   renderMuteBtn();
   renderRadioBtn();
+  renderLightsBtn();
+  renderCowBadge();
   renderSpeedo();
   renderObjective();
 
   return {
     setSplashVisible,
-    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
+    /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, nitroSeconds?: number, methaneSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
     updateMode({
       isBiking,
       hasCargoEbike,
       boostSeconds,
+      nitroSeconds,
+      methaneSeconds,
       caffeineSeconds,
       speed,
       driftCharge,
@@ -1120,12 +1691,22 @@ export function createHud({
         state.hasCargoEbike = hasCargoEbike;
         modeDirty = true;
       }
-      if (typeof boostSeconds === 'number' && Number.isFinite(boostSeconds)) {
-        const nextBoost = Math.max(0, boostSeconds);
-        if (Math.ceil(nextBoost) !== Math.ceil(state.worldBoostSeconds) || (nextBoost === 0) !== (state.worldBoostSeconds === 0)) {
+      const rawNitro = typeof nitroSeconds === 'number' && Number.isFinite(nitroSeconds)
+        ? nitroSeconds
+        : boostSeconds;
+      if (typeof rawNitro === 'number' && Number.isFinite(rawNitro)) {
+        const nextNitro = Math.max(0, rawNitro);
+        if (Math.ceil(nextNitro) !== Math.ceil(state.worldNitroSeconds) || (nextNitro === 0) !== (state.worldNitroSeconds === 0)) {
           modeDirty = true;
         }
-        state.worldBoostSeconds = nextBoost;
+        state.worldNitroSeconds = nextNitro;
+      }
+      if (typeof methaneSeconds === 'number' && Number.isFinite(methaneSeconds)) {
+        const nextMethane = Math.max(0, methaneSeconds);
+        if (Math.ceil(nextMethane) !== Math.ceil(state.worldMethaneSeconds) || (nextMethane === 0) !== (state.worldMethaneSeconds === 0)) {
+          modeDirty = true;
+        }
+        state.worldMethaneSeconds = nextMethane;
       }
       if (typeof caffeineSeconds === 'number' && Number.isFinite(caffeineSeconds)) {
         const nextCaf = Math.max(0, caffeineSeconds);
@@ -1163,6 +1744,19 @@ export function createHud({
       btnMute.removeEventListener('click', onMuteClick);
       btnRadio.removeEventListener('click', onRadioClick);
       btnBell.removeEventListener('click', onBellClick);
+      btnLights.removeEventListener('click', onLightsClick);
+      btnMoo.removeEventListener('click', onMooClick);
+      clockTimeEl.removeEventListener('click', onClockClick);
+      clockTimeEl.removeEventListener('keydown', onClockKeyDown);
+      adminBtn.removeEventListener('click', onAdminBtnClick);
+      cmdFormEl.removeEventListener('submit', onCmdSubmit);
+      cmdCloseBtn.removeEventListener('click', closeCmdBar);
+      cmdPresetsEl.removeEventListener('click', onCmdPresetClick);
+      cmdHelpEl.removeEventListener('click', onCmdHelpClick);
+      cmdInputEl.removeEventListener('keydown', onCmdInputKeyDown);
+      window.removeEventListener('keydown', onGlobalKeyDown);
+      window.removeEventListener('pointerdown', onGlobalPointerDown);
+      closeCmdBar();
       objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
       hudEl.remove();

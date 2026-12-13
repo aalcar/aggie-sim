@@ -10,6 +10,8 @@ import { createHeat } from './heat.js';
 import { sharedWallet } from './wallet.js';
 import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
 import { createMissions } from './missions.js';
+import { createGarage } from './bikes.js';
+import { createLore } from './lore.js';
 
 export const CRIME_TUNING = {
   ripHoldMs: 9000,          // E-hold needed to yank the register (inside the 30s silent alarm)
@@ -21,7 +23,7 @@ export const CRIME_TUNING = {
   bustDecisionS: 30, citationPerStar: 65,
   nitroMultiplier: 1.35,
   counterfeitHoldMs: 2000, counterfeitCooldownS: 90, counterfeitValue: [40, 90], counterfeitCatchChance: 0.35, storeOpenHour: 7,
-  cowHoldMs: 1500, cowCooldownS: 60, cowPayout: 10, cowWitnessChance: 0.25,
+  cowHoldMs: 1500, cowCooldownS: 7, cowPayout: 10, cowWitnessChance: 0.25, cowGuardianEvery: 20,
   coffeeCost: 5, coffeeHoldMs: 800, caffeineSeconds: 60, caffeineMultiplier: 1.25,
   doubleHaulWindowS: 30,
 };
@@ -50,9 +52,15 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   let bust = null;
   let nitro = 0, lastNitroEmit = -1, lastMult = 1, lastPromptKey = '';
   let caffeine = 0, lastCaffeineEmit = -1, peakStars = 0, lootBonus = 1;
+  let godMode = false;
   /** @type {{ amount: number, timeLeft: number } | null} after a crack, until the ad offer expires */
   let doubleHaul = null;
+  /** @type {import('./bikes.js').BikeSpec | null} */
+  let equippedBikeSpec = null;
   const cooldowns = new Map();
+  let cowTips = 0;
+  /** @type {{ id: string, kind: string, x: number, z: number, radius: number, name: string, cowIndex: number }[]} live herd from 'cows:update' */
+  let liveCows = [];
   const camsTripped = new Set();
   const achieved = new Set();
 
@@ -70,6 +78,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   const heat = createHeat({ bus, rng, getPlayer: () => player, onBusted });
 
   function onBusted(stars) {
+    if (godMode) return;
     bust = { stars, timeLeft: tuning.bustDecisionS, adPlaying: false };
     eDown = false;
     bus.emit('heist:state', { storeId: heist?.storeId ?? carryingRegister()?.storeId ?? null, phase: 'BUSTED', secondsLeft: bust.timeLeft, lootValue: wallet.unbankedLoot });
@@ -136,6 +145,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
         return carryingRegister() ? { label: 'Hold E: Crack the register', holdMs: tuning.crackHoldMs, act: crack } : null;
       case 'CHOP':
         return bikes().length ? { label: `Hold E: Chop ${bikes().length} stolen bike(s)`, holdMs: tuning.chopHoldMs, act: chop } : null;
+      case 'CAMPUS_HEIST':
+        return { label: `Hold E: Rob ${spot.name} (+${spot.heatStars ?? 1}★)`, holdMs: spot.holdMs ?? 3000, act: () => campusHeist(spot) };
     }
     return null;
   }
@@ -218,10 +229,14 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   function tipCow(spot) {
     cooldowns.set(spot.id, tuning.cowCooldownS);
     wallet.add(tuning.cowPayout);
-    bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z });
-    toast(`Cow tipped. +$${tuning.cowPayout} (a dairy student paid you to stop).`, 'good');
+    bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z, cowIndex: spot.cowIndex });
+    toast(`Cow tipped (${(cowTips % tuning.cowGuardianEvery) + 1}/${tuning.cowGuardianEvery}). +$${tuning.cowPayout}`, 'good');
     done('COW_TIP', { value: tuning.cowPayout });
     if (rng() < tuning.cowWitnessChance) { heat.atLeast(1); toast('An Aggie Host saw that. 1★', 'bad'); }
+    if (++cowTips % tuning.cowGuardianEvery === 0) {
+      bus.emit('cow:guardian', { x: player.x, z: player.z });
+      toast('The ground is shaking. The herd sent its ENFORCER. 🐂', 'bad');
+    }
   }
 
   function buyCoffee() {
@@ -229,6 +244,22 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     caffeine = tuning.caffeineSeconds;
     toast('Caffeinated: +25% speed for 60s.', 'good');
     done('COFFEE');
+  }
+
+  /** @param {Spot} spot */
+  function campusHeist(spot) {
+    const [minPayout, maxPayout] = spot.payout ?? [50, 150];
+    const stars = spot.heatStars ?? 1;
+    cooldowns.set(spot.id, spot.cooldownS ?? 150);
+    const value = Math.round(randInt(rng, minPayout, maxPayout) * lootBonus);
+    wallet.add(value);
+    heat.atLeast(stars);
+    toast(`Robbed ${spot.name}! +$${value} AggieBucks (+${stars}★)`, 'good');
+    done('CAMPUS_HEIST', { value, storeId: spot.id });
+    if (value >= 400) {
+      doubleHaul = { amount: value, timeLeft: tuning.doubleHaulWindowS };
+      bus.emit('ads:offer', { placementId: EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId, amount: value, expiresInSeconds: tuning.doubleHaulWindowS });
+    }
   }
 
   /** @param {{ toolId?: string }} [req] */
@@ -253,7 +284,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     const reg = carryingRegister();
     let multiplier = 1, reason = 'normal';
     if (nitro > 0) { multiplier = tuning.nitroMultiplier; reason = 'nitro'; }
-    else if (reg && !wallet.has('CARGO_EBIKE')) { multiplier = PARODY_TARGETS[reg.storeId].carrySpeedMultiplier; reason = 'register'; }
+    else if (reg && !wallet.has('CARGO_EBIKE') && !equippedBikeSpec?.negatesRegisterSlowdown) { multiplier = PARODY_TARGETS[reg.storeId].carrySpeedMultiplier; reason = 'register'; }
     if (caffeine > 0) { multiplier = Math.round(multiplier * tuning.caffeineMultiplier * 1000) / 1000; reason += '+caffeine'; }
     if (multiplier !== lastMult) { lastMult = multiplier; bus.emit('player:speedMultiplier', { multiplier, reason }); }
   }
@@ -262,7 +293,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     /** @type {{ spot: Spot, spec: Spec } | null} */
     let best = null;
     let bestD = Infinity;
-    for (const s of SPOTS) {
+    for (const s of [...SPOTS, ...liveCows]) {
       const d = Math.hypot(player.x - s.x, player.z - s.z);
       if (d <= s.radius && d < bestD) { const spec = specFor(s); if (spec) { best = { spot: s, spec }; bestD = d; } }
     }
@@ -350,6 +381,11 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
 
   const offs = [
     bus.on('player:move', (d) => { if (!bust && Number.isFinite(d?.x) && Number.isFinite(d?.z)) { player.x = d.x; player.z = d.z; } }),
+    bus.on('cows:update', (d) => {
+      liveCows = (Array.isArray(d?.cows) ? d.cows : [])
+        .filter((c) => !c.tipped && Number.isFinite(c.x) && Number.isFinite(c.z))
+        .map((c) => ({ id: `TERCERO_COW_${c.id}`, kind: 'COW', x: c.x, z: c.z, radius: 2.6, name: 'Tercero cow', cowIndex: c.id }));
+    }),
     bus.on('time:tick', (d) => { if (Number.isFinite(d?.hourFloat)) hour = d.hourFloat; }),
     bus.on('input:interact', (d) => { eDown = !!d?.down; }),
     bus.on('input:spray', spray),
@@ -358,6 +394,11 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.on('ads:watch', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = true; }),
     bus.on('ads:failed', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = false; }),
     bus.on('rank:update', (d) => { if (Number.isFinite(d?.lootMultiplier)) lootBonus = d.lootMultiplier; }),
+    bus.on('garage:update', (d) => { equippedBikeSpec = d?.bikeSpec ?? null; refreshSpeed(); }),
+    bus.on('turkey:splat', (d) => {
+      const reward = Math.min(60, 10 + Math.max(1, Math.round(Number(d?.combo) || 1)) * 5);
+      wallet.add(reward);
+    }),
     bus.on('ads:rewarded', (d) => {
       if (d?.placementId === EXTRA_PLACEMENTS.REWARDED_DOUBLE_HAUL.placementId && doubleHaul) {
         wallet.add(doubleHaul.amount);
@@ -368,6 +409,86 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       if (d?.placementId === AD_PLACEMENTS.REWARDED_NITRO_BIKE.placementId) {
         nitro = AD_PLACEMENTS.REWARDED_NITRO_BIKE.buffSeconds;
         toast('Turbo Cargo E-Bike: 5 minutes of max speed!', 'good');
+      }
+    }),
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      const args = Array.isArray(d?.args) ? d.args.map((a) => String(a)) : [];
+      if (cmd === 'cash' || cmd === 'money' || cmd === 'bucks' || cmd === 'give') {
+        if ((args[0] || '').toLowerCase() === 'set') {
+          const target = Math.max(0, Math.min(999_999_999, Math.round(Number(args[1]) || 0)));
+          const cur = wallet.aggieBucks;
+          if (target >= cur) wallet.add(target - cur);
+          else wallet.spend(cur - target);
+          toast(`[ADMIN] Wallet set to $${wallet.aggieBucks.toLocaleString()} AggieBucks! 💰`, 'good');
+        } else {
+          const raw = Number(args[0]);
+          const amt = Number.isFinite(raw) && args[0] !== undefined && args[0] !== '' ? Math.round(raw) : 10000;
+          if (amt >= 0) {
+            wallet.add(amt);
+            toast(`[ADMIN] +$${amt.toLocaleString()} AggieBucks (Wallet: $${wallet.aggieBucks.toLocaleString()}) 💰`, 'good');
+          } else {
+            const sub = Math.min(wallet.aggieBucks, Math.abs(amt));
+            wallet.spend(sub);
+            toast(`[ADMIN] -$${sub.toLocaleString()} AggieBucks (Wallet: $${wallet.aggieBucks.toLocaleString()})`, 'info');
+          }
+        }
+      } else if (cmd === 'spins' || cmd === 'freespins') {
+        const raw = Number(args[0]);
+        const n = Math.max(1, Math.min(9999, Math.round(Number.isFinite(raw) && raw > 0 ? raw : 25)));
+        wallet.addSpins(n);
+        toast(`[ADMIN] +${n} Free Slot Spins (Total: ${wallet.freeSpins}) 🎰`, 'good');
+      } else if (cmd === 'heat' || cmd === 'wanted' || cmd === 'stars') {
+        const raw = Number(args[0]);
+        const n = Math.max(0, Math.min(5, Math.round(Number.isFinite(raw) ? raw : 0)));
+        if (bust) {
+          bust = null;
+          const reg = carryingRegister();
+          heist = reg ? { storeId: reg.storeId, phase: 'CARRYING', secondsLeft: 0 } : null;
+          if (heist) emitHeist();
+          else bus.emit('heist:state', { storeId: null, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
+        }
+        heat.set(n);
+        if (!n) peakStars = 0;
+        toast(n ? `[ADMIN] Wanted Heat set to ${n}★!` : '[ADMIN] Wanted Heat cleared (0★).', n ? 'bad' : 'good');
+      } else if (cmd === 'clearheat' || cmd === 'noheat' || cmd === 'bail') {
+        if (bust) resolveBust(true);
+        else {
+          peakStars = 0;
+          heat.clear();
+          toast('[ADMIN] Heat cleared & cops called off! ⭐', 'good');
+        }
+      } else if (cmd === 'tools') {
+        for (const id of Object.keys(HEIST_TOOLS)) wallet.own(id);
+        refreshSpeed();
+        toast('[ADMIN] Unlocked all Heist Tools (Golden Cutters, Pepper Spray, Cargo E-Bike)! 🧰', 'good');
+      } else if (cmd === 'cooldowns' || cmd === 'resetcooldowns') {
+        cooldowns.clear();
+        camsTripped.clear();
+        toast('[ADMIN] Reset all heist, store & spot cooldowns!', 'good');
+      } else if (cmd === 'unlockall' || cmd === 'maxout') {
+        if (bust) resolveBust(true);
+        else {
+          peakStars = 0;
+          heat.clear();
+        }
+        for (const id of Object.keys(HEIST_TOOLS)) wallet.own(id);
+        wallet.add(50000);
+        wallet.addSpins(50);
+        cooldowns.clear();
+        refreshSpeed();
+        toast('[ADMIN] UNLOCKED ALL: +$50,000, +50 Spins, All Bikes, Tools, Cosmetics, Lore & Lv.7 Kingpin! 👑', 'good');
+      } else if (cmd === 'god' || cmd === 'godmode') {
+        const a0 = (args[0] || '').toLowerCase();
+        godMode = a0 === 'on' || a0 === '1' || a0 === 'true' ? true : a0 === 'off' || a0 === '0' || a0 === 'false' ? false : !godMode;
+        heat.setImmune(godMode);
+        if (godMode && bust) resolveBust(true);
+      } else if (cmd === 'nitro') {
+        nitro = AD_PLACEMENTS.REWARDED_NITRO_BIKE.buffSeconds;
+        refreshSpeed();
+      } else if (cmd === 'caffeine' || cmd === 'coffee') {
+        caffeine = tuning.caffeineSeconds;
+        refreshSpeed();
       }
     }),
   ];
@@ -388,7 +509,14 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     get bust() { return bust; },
     get nitro() { return nitro; },
     get caffeine() { return caffeine; },
+    get godMode() { return godMode; },
     get doubleHaul() { return doubleHaul; },
+    /** @type {ReturnType<typeof createMissions> | null} */
+    missions: null,
+    /** @type {ReturnType<typeof createGarage> | null} */
+    garage: null,
+    /** @type {ReturnType<typeof createLore> | null} */
+    lore: null,
     dispose() { offs.forEach((f) => f()); },
   };
 }
@@ -397,6 +525,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
 export function startCrime() {
   const crime = createCrime();
   crime.missions = createMissions(); // after crime so its first 'rank:update' sets the loot bonus
+  crime.garage = createGarage();
+  crime.lore = createLore();
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
   addEventListener('keydown', (e) => {
     if (typing(e) || e.repeat) return;

@@ -206,7 +206,7 @@ const fit = () => { cv.width = innerWidth * devicePixelRatio; cv.height = innerH
 fit(); addEventListener('resize', fit);
 const landmarks = [...Object.values(CAMPUS_LANDMARKS).map((l) => ({ ...l, ...latLonToWorld(l.lat, l.lon), color: hex(P.yoloStucco) })),
   ...Object.values(PARODY_TARGETS).map((l) => ({ ...l, name: l.displayName, ...latLonToWorld(l.lat, l.lon), color: hex(P.downtownBrick) }))];
-const spotColor = { COUNTERFEIT: 0x9be27a, COW: P.cowWhite, COFFEE: 0x8b5a2b, REGISTER: P.crazyHotRed, BATHROOM: 0x7fb3ff, BIKE_RACK: P.bikeLaneGreen, FENCE: P.aggieGold, CHOP: P.aggieGold };
+const spotColor = { CAMPUS_HEIST: 0xf43f5e, COUNTERFEIT: 0x9be27a, COW: P.cowWhite, COFFEE: 0x8b5a2b, REGISTER: P.crazyHotRed, BATHROOM: 0x7fb3ff, BIKE_RACK: P.bikeLaneGreen, FENCE: P.aggieGold, CHOP: P.aggieGold };
 const copColor = { TAPS: P.tapsNeonVest, AGGIE_HOST: 0xffffff, DAVIS_PD_BIKE: 0x3b82f6, PD_CRUISER: 0x1e3a8a, CHOPPER: 0xff453a };
 const darkness = (h) => { const d = Math.min(Math.abs(h - 2), 24 - Math.abs(h - 2)); return Math.max(0, Math.min(0.65, (8 - d) / 8 * 0.65)); };
 

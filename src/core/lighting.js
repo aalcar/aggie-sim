@@ -128,9 +128,19 @@ function createSkyDome() {
 
 export function createLighting(scene, { bus = DavisBus } = {}) {
   const maxShadow = STYLE_GUIDE.performanceBudgets.maxShadowMapSize;
+  const realSecondsPerGameDay = CLOCK_CONFIG.realSecondsPerGameDay;
 
-  let hourFloat = wrapHour(CLOCK_CONFIG.startingHour);
+  let timeOffsetSec = 0;
   let emitAccum = 0;
+  const lastPlayerPos = { x: 0, y: 0, z: 0 };
+
+  function computeSyncedHour() {
+    const rawSec = (Date.now() / 1000) + timeOffsetSec;
+    const cycleSec = ((rawSec % realSecondsPerGameDay) + realSecondsPerGameDay) % realSecondsPerGameDay;
+    return (cycleSec / realSecondsPerGameDay) * HOURS_PER_DAY;
+  }
+
+  let hourFloat = computeSyncedHour();
 
   // Scratch colors to avoid per-frame allocations
   const tmpSky = new THREE.Color();
@@ -328,9 +338,12 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     computeCelestialDir(hourFloat, sunDir);
 
     // Snap shadow target to 2m world grid so shadow texels never swim as the player bikes
-    const px = playerPos?.x ?? 0;
-    const py = playerPos?.y ?? 0;
-    const pz = playerPos?.z ?? 0;
+    const px = playerPos?.x ?? lastPlayerPos.x;
+    const py = playerPos?.y ?? lastPlayerPos.y;
+    const pz = playerPos?.z ?? lastPlayerPos.z;
+    lastPlayerPos.x = px;
+    lastPlayerPos.y = py;
+    lastPlayerPos.z = pz;
     const snapX = Math.round(px / 2) * 2;
     const snapZ = Math.round(pz / 2) * 2;
 
@@ -361,25 +374,64 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   }
 
   function emitTick() {
-    bus?.emit('time:tick', {
+    bus?.emit?.('time:tick', {
       hourFloat: state.hourFloat,
       isRobberyWindow: state.isRobberyWindow,
       lightingPhase: state.lightingPhase,
     });
   }
 
-  function setHour(h) {
-    if (typeof h !== 'number' || Number.isNaN(h)) return;
-    hourFloat = wrapHour(h);
+  /**
+   * Jump the synced world clock to a target hour and optionally broadcast offset to P2P peers.
+   * @param {number} targetHour
+   * @param {{ broadcast?: boolean }} [options]
+   */
+  function setHour(targetHour, { broadcast = true } = {}) {
+    if (typeof targetHour !== 'number' || !Number.isFinite(targetHour)) return;
+    const wrapped = wrapHour(targetHour);
+    const nowSec = Date.now() / 1000;
+    const currentCycleSec = ((nowSec % realSecondsPerGameDay) + realSecondsPerGameDay) % realSecondsPerGameDay;
+    const targetCycleSec = (wrapped / HOURS_PER_DAY) * realSecondsPerGameDay;
+    let deltaSec = targetCycleSec - currentCycleSec;
+    if (deltaSec < 0) deltaSec += realSecondsPerGameDay;
+    timeOffsetSec = deltaSec;
+    hourFloat = wrapped;
     emitAccum = 0;
-    applyLighting(sunLight.target.position);
+    applyLighting(lastPlayerPos);
     emitTick();
+    if (broadcast) {
+      bus?.emit?.('time:broadcast', {
+        offsetSeconds: timeOffsetSec,
+        hourFloat: wrapped,
+      });
+    }
+  }
+
+  /**
+   * Reset clock back to the deterministic global wall-clock cycle (`timeOffsetSec = 0`).
+   * @param {{ broadcast?: boolean }} [options]
+   */
+  function resetGlobalSync({ broadcast = true } = {}) {
+    timeOffsetSec = 0;
+    hourFloat = computeSyncedHour();
+    emitAccum = 0;
+    applyLighting(lastPlayerPos);
+    emitTick();
+    if (broadcast) {
+      bus?.emit?.('time:broadcast', {
+        offsetSeconds: 0,
+        hourFloat,
+      });
+    }
+  }
+
+  function getOffsetSeconds() {
+    return timeOffsetSec;
   }
 
   function update(dt, playerPos) {
     const safeDt = Math.max(0, Math.min(0.25, dt || 0));
-    const hoursPerSecond = HOURS_PER_DAY / CLOCK_CONFIG.realSecondsPerGameDay;
-    hourFloat = wrapHour(hourFloat + safeDt * hoursPerSecond);
+    hourFloat = computeSyncedHour();
 
     applyLighting(playerPos);
 
@@ -421,15 +473,44 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   // Listen for dev/hotkey `time:set` events (e.g. T -> 1.92 / 1:55 AM)
   const offTimeSet = bus?.on?.('time:set', (detail) => {
     const target = detail?.hourFloat ?? detail?.hour;
-    if (typeof target === 'number') setHour(target);
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      setHour(target, { broadcast: !detail?.fromRemote });
+    }
+  });
+
+  // Listen for `/time` chat commands (`{ hourFloat?, syncGlobal?, fromRemote? }`)
+  const offTimeCommand = bus?.on?.('time:command', (detail) => {
+    if (!detail) return;
+    if (detail.syncGlobal) {
+      resetGlobalSync({ broadcast: !detail.fromRemote });
+      return;
+    }
+    const target = detail.hourFloat ?? detail.hour;
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      setHour(target, { broadcast: !detail.fromRemote });
+    }
+  });
+
+  // Listen for remote P2P clock offset sync without re-broadcasting
+  const offTimeRemoteSync = bus?.on?.('time:remoteSync', (detail) => {
+    if (detail?.offsetSeconds === undefined || detail?.offsetSeconds === null) return;
+    const nextOffset = Number(detail.offsetSeconds);
+    if (!Number.isFinite(nextOffset)) return;
+    timeOffsetSec = nextOffset;
+    hourFloat = computeSyncedHour();
+    emitAccum = 0;
+    applyLighting(lastPlayerPos);
+    emitTick();
   });
 
   // Initial sync
-  applyLighting({ x: 0, z: 0 });
+  applyLighting({ x: 0, y: 0, z: 0 });
   emitTick();
 
   function dispose() {
     offTimeSet?.();
+    offTimeCommand?.();
+    offTimeRemoteSync?.();
     trackedMaterials.clear();
     scene.remove(hemiLight);
     scene.remove(sunLight);
@@ -443,6 +524,8 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   return {
     update,
     setHour,
+    resetGlobalSync,
+    getOffsetSeconds,
     getState,
     registerWindowMaterial,
     dispose,

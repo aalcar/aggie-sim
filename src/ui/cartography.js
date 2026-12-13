@@ -40,7 +40,19 @@ export async function buildingLayer(landmarks) {
     for(let i=1;i<ring.length;i++) lawns.lineTo(ring[i][0],ring[i][1]);
     lawns.closePath();
   }
-  for (const c of landmarks) structures.rect(c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ);
+  for (const c of landmarks) {
+    if (!c) continue;
+    if (Array.isArray(c.footprint) && c.footprint.length >= 3) {
+      structures.moveTo(c.footprint[0][0], c.footprint[0][1]);
+      for (let i = 1; i < c.footprint.length; i++) structures.lineTo(c.footprint[i][0], c.footprint[i][1]);
+      structures.closePath();
+    } else if (c.kind === 'circle' && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.radius)) {
+      structures.moveTo(c.x + c.radius, c.z);
+      structures.arc(c.x, c.z, c.radius, 0, Math.PI * 2);
+    } else if (Number.isFinite(c.minX) && Number.isFinite(c.maxX) && Number.isFinite(c.minZ) && Number.isFinite(c.maxZ)) {
+      structures.rect(c.minX, c.minZ, c.maxX - c.minX, c.maxZ - c.minZ);
+    }
+  }
   return {tiles, trails, lawns, structures};
 }
 

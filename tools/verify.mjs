@@ -302,10 +302,15 @@ section('petty crimes');
   const ev = r.bus.last('crime:done');
   check('counterfeit resolves (cash or 2★)', (ev.kind === 'COUNTERFEIT' && r.wallet.aggieBucks > before) || (ev.kind === 'COUNTERFEIT_CAUGHT' && r.crime.heat.stars >= 2), ev.kind);
 }
+{ // 20th cow tip summons the Herd Enforcer
+  const r = rig({ seed: 5 });
+  for (let i = 0; i < 20; i++) { r.bus.emit('cows:update', { cows: [{ id: i, x: 500, z: 500, tipped: false }] }); r.goto(500, 500); r.tick(0.1); r.holdE(1.6); r.crime.heat.clear(); }
+  check('20th cow tip emits cow:guardian', !!r.bus.last('cow:guardian'));
+}
 { // Cow tip + coffee
   const r = rig({ seed: 2 });
-  const cow = r.spot('TERCERO_COW_0'); r.goto(cow.x, cow.z); r.tick(0.1); r.holdE(1.6);
-  check('cow tip pays $10 + emits cow:tipped', r.wallet.aggieBucks === 30 && !!r.bus.last('cow:tipped'));
+  r.bus.emit('cows:update', { cows: [{ id: 3, x: 500, z: 500, tipped: false }] }); r.goto(500, 500); r.tick(0.1); r.holdE(1.6);
+  check('cow tip pays $10 + tips that live cow', r.wallet.aggieBucks === 30 && r.bus.last('cow:tipped')?.cowIndex === 3);
   r.crime.heat.clear();
   const co = r.spot('COHO_COFFEE'); r.goto(co.x, co.z); r.tick(0.1); r.holdE(0.9);
   check('coffee costs $5 and gives speed', r.wallet.aggieBucks === 25 && r.bus.last('player:speedMultiplier')?.multiplier === 1.25);
@@ -372,6 +377,173 @@ section('extra ads');
   now = 121e3; check('interstitial after grace', ads.interstitial() === true && calls === 1);
   now = 200e3; check('interstitial capped to 1 per 3 min', ads.interstitial() === false);
   now = 302e3; check('interstitial again after gap', ads.interstitial() === true && calls === 2);
+}
+
+// ---------- 3f. bikes, lore, campus heists, arcade chaos ----------
+section('bikes + garage');
+{
+  const { BIKE_CATALOG, CUSTOM_COLORS, createGarage } = await import('../src/crime/bikes.js');
+  check('5 bikes in BIKE_CATALOG', Object.keys(BIKE_CATALOG).length === 5 && BIKE_CATALOG.AGGIE_GOLDEN_CRUISER.negatesRegisterSlowdown);
+  check('CUSTOM_COLORS has bike/hoodie/accessories', CUSTOM_COLORS.bike.length === 7 && CUSTOM_COLORS.hoodie.length === 6 && CUSTOM_COLORS.accessories.length === 5);
+
+  const bus = new Bus(); const storage = memStorage();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 1500, freeSpins: 0, tools: ['BRICK'] }));
+  const wallet = createWallet({ bus, storage });
+  const garage = createGarage({ bus, wallet, storage });
+  check('garage emits initial state with RUSTY_SINGLE', bus.last('garage:update')?.equippedBike === 'RUSTY_SINGLE');
+
+  bus.emit('garage:buyBike', { bikeId: 'FIXIE_RACER' });
+  check('buying FIXIE_RACER charges $220 & auto-equips', wallet.aggieBucks === 1280 && garage.getState().equippedBike === 'FIXIE_RACER' && garage.getState().ownedBikes.includes('FIXIE_RACER'));
+
+  bus.emit('garage:equipBike', { bikeId: 'RUSTY_SINGLE' });
+  check('equipBike switches back to RUSTY_SINGLE', garage.getState().equippedBike === 'RUSTY_SINGLE');
+
+  bus.emit('garage:customize', { bikeColor: 'hotred', hoodieColor: 'taps', accessory: 'crate' });
+  check('customize charges $60+$95+$45 and equips', wallet.aggieBucks === 1080 && garage.getState().bikeColor === 'hotred' && garage.getState().hoodieColor === 'taps' && garage.getState().accessory === 'crate');
+
+  bus.emit('garage:buyBike', { bikeId: 'CARGO_EBIKE' });
+  check('buying CARGO_EBIKE syncs wallet.own(CARGO_EBIKE)', wallet.aggieBucks === 230 && wallet.has('CARGO_EBIKE') && garage.getState().equippedBike === 'CARGO_EBIKE');
+
+  // Verify persistence & reverse sync (wallet already has CARGO_EBIKE)
+  const b2 = new Bus(); const s2 = memStorage();
+  s2.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 50, freeSpins: 0, tools: ['BRICK', 'CARGO_EBIKE'] }));
+  const w2 = createWallet({ bus: b2, storage: s2 });
+  const g2 = createGarage({ bus: b2, wallet: w2, storage: s2 });
+  check('wallet CARGO_EBIKE auto-unlocks in garage', g2.getState().ownedBikes.includes('CARGO_EBIKE'));
+
+  const gReload = createGarage({ bus: new Bus(), wallet, storage });
+  check('garage state persists across reload', gReload.getState().equippedBike === 'CARGO_EBIKE' && gReload.getState().bikeColor === 'hotred');
+}
+
+section('lore');
+{
+  const { LORE_ENTRIES, createLore } = await import('../src/crime/lore.js');
+  check('10 UC Davis lore plaques defined', LORE_ENTRIES.length === 10 && new Set(LORE_ENTRIES.map((e) => e.id)).size === 10);
+
+  const bus = new Bus(); const storage = memStorage();
+  const wallet = createWallet({ bus, storage });
+  const lore = createLore({ bus, wallet, storage });
+  check('lore emits initial update', bus.last('lore:update')?.count === 0 && bus.last('lore:update')?.total === 10);
+
+  const gunrock = LORE_ENTRIES[0];
+  bus.emit('player:move', { x: gunrock.x + 1, z: gunrock.z });
+  check('walking into plaque discovers lore & pays $50', lore.getState().count === 1 && wallet.aggieBucks === 70 && bus.last('lore:discovered')?.entry.id === gunrock.id);
+
+  // Moving there again does not double-pay
+  bus.emit('player:move', { x: gunrock.x, z: gunrock.z });
+  check('rediscovering same plaque does not double-pay', wallet.aggieBucks === 70 && lore.getState().count === 1);
+
+  // Persistence check
+  const loreReload = createLore({ bus: new Bus(), wallet, storage });
+  check('discovered lore persists in storage', loreReload.getState().unlockedIds.includes(gunrock.id) && loreReload.getState().count === 1);
+
+  // Discovering all 10 unlocks DAVIS_HISTORIAN achievement
+  for (const entry of LORE_ENTRIES.slice(1)) bus.emit('lore:collect', { id: entry.id });
+  check('all 10 plaques unlock DAVIS_HISTORIAN', lore.getState().count === 10 && bus.last('achievement:unlock')?.id === 'DAVIS_HISTORIAN');
+}
+
+section('campus heists + arcade chaos');
+{
+  const r = rig({ bucks: 100, seed: 4 });
+  const vault = r.spot('TAPS_CITATION_VAULT');
+  check('4 new CAMPUS_HEIST spots exist', SPOTS.filter((s) => s.kind === 'CAMPUS_HEIST').length === 4 && Boolean(vault));
+  if (vault) {
+    r.goto(vault.x, vault.z); r.tick(0.1);
+    check('TAPS_CITATION_VAULT prompt shown', r.bus.last('interact:prompt')?.targetId === 'TAPS_CITATION_VAULT');
+    const before = r.wallet.aggieBucks;
+    r.holdE(4.9);
+    const earned = r.wallet.aggieBucks - before;
+    check('TAPS_CITATION_VAULT pays $500-$1350 & adds 2★', earned >= 500 && earned <= 1350 && r.crime.heat.stars >= 2, `$${earned}`);
+    check('high-value campus heist offers double haul', r.bus.last('ads:offer')?.placementId === 'reward_double_haul');
+  }
+
+  // Equipped Golden Cruiser negates register carry slowdown even without wallet CARGO_EBIKE
+  const r2 = rig({ bucks: 2000, seed: 1 });
+  const { BIKE_CATALOG } = await import('../src/crime/bikes.js');
+  r2.bus.emit('garage:update', { bikeSpec: BIKE_CATALOG.AGGIE_GOLDEN_CRUISER });
+  r2.bus.emit('time:tick', { hourFloat: 2.2, isRobberyWindow: true });
+  const reg = r2.spot('CRAZY_DEEDS:REGISTER');
+  if (reg) {
+    r2.goto(reg.x, reg.z); r2.tick(0.1); r2.holdE(1.3); r2.holdE(9.2);
+    check('equipped Golden Cruiser negates register slowdown', r2.crime.heist?.phase === 'CARRYING' && r2.bus.last('player:speedMultiplier') === undefined);
+  }
+
+  // Arcade chaos wallet events: turkey:splat
+  const r3 = rig({ bucks: 100 });
+  r3.bus.emit('turkey:splat', { combo: 3 });
+  check('turkey:splat pays 10 + combo*5', r3.wallet.aggieBucks === 125);
+  r3.bus.emit('turkey:splat', { combo: 99 });
+  check('turkey:splat clamps reward to $60', r3.wallet.aggieBucks === 185);
+}
+
+section('admin commands');
+{
+  const { createMissions, RANKS } = await import('../src/crime/missions.js');
+  const { createGarage, BIKE_CATALOG } = await import('../src/crime/bikes.js');
+  const { createLore, LORE_ENTRIES } = await import('../src/crime/lore.js');
+  const bus = new Bus();
+  const storage = memStorage();
+  const t = fakeTimers();
+  storage.setItem('davisSim.wallet.v1', JSON.stringify({ aggieBucks: 50, freeSpins: 0, tools: ['BRICK'] }));
+  const wallet = createWallet({ bus, storage });
+  const crime = createCrime({ bus, rng: seeded(11), wallet });
+  const missions = createMissions({ bus, wallet, storage, now: () => 1700000000000 });
+  const garage = createGarage({ bus, wallet, storage });
+  const lore = createLore({ bus, wallet, storage });
+  const casino = createCasino({ bus, wallet, storage, rng: seeded(12), ...t });
+
+  bus.emit('admin:command', { cmd: 'cash', args: ['25000'] });
+  check('/cash 25000 adds AggieBucks', wallet.aggieBucks === 25050);
+
+  bus.emit('admin:command', { cmd: 'cash', args: ['set', '1234'] });
+  check('/cash set 1234 sets exact wallet balance', wallet.aggieBucks === 1234);
+
+  bus.emit('admin:command', { cmd: 'spins', args: ['15'] });
+  check('/spins 15 adds free spins', wallet.freeSpins === 15);
+
+  bus.emit('admin:command', { cmd: 'heat', args: ['4'] });
+  check('/heat 4 sets 4-star pursuit', crime.heat.stars === 4 && bus.last('heat:change')?.stars === 4);
+
+  bus.emit('admin:command', { cmd: 'god', args: ['on'] });
+  for (let s = 0; s < 20; s += 0.05) crime.update(0.05);
+  check('/god on prevents bust during 4-star pursuit', crime.godMode && !crime.bust && crime.heat.stars === 4);
+
+  bus.emit('admin:command', { cmd: 'clearheat', args: [] });
+  check('/clearheat wipes pursuit', crime.heat.stars === 0);
+
+  bus.emit('admin:command', { cmd: 'bike', args: ['bmx'] });
+  check('/bike bmx grants and equips BMX_TRICKSTER free', garage.getState().equippedBike === 'BMX_TRICKSTER' && wallet.aggieBucks === 1234);
+
+  bus.emit('admin:command', { cmd: 'tools', args: [] });
+  check('/tools unlocks all HEIST_TOOLS', Object.keys(C.HEIST_TOOLS).every((id) => wallet.has(id)));
+
+  bus.emit('admin:command', { cmd: 'lore', args: [] });
+  check('/lore unlocks all 10 plaques', lore.getState().count === LORE_ENTRIES.length);
+
+  bus.emit('admin:command', { cmd: 'rank', args: ['4'] });
+  check('/rank 4 sets Senior rank', missions.rankInfo().rank === 3 && missions.rankInfo().name === 'Senior');
+
+  bus.emit('admin:command', { cmd: 'jackpot', args: ['77777'] });
+  check('/jackpot 77777 updates progressive pot', casino.pot === 77777 && bus.last('jackpot:update')?.pot === 77777);
+
+  // Reset storage/state and verify /unlockall maxes everything in one command
+  const b2 = new Bus();
+  const s2 = memStorage();
+  const w2 = createWallet({ bus: b2, storage: s2 });
+  createCrime({ bus: b2, rng: seeded(1), wallet: w2 });
+  const m2 = createMissions({ bus: b2, wallet: w2, storage: s2 });
+  const g2 = createGarage({ bus: b2, wallet: w2, storage: s2 });
+  const l2 = createLore({ bus: b2, wallet: w2, storage: s2 });
+  b2.emit('admin:command', { cmd: 'unlockall', args: [] });
+  check('/unlockall grants $50k, 50 spins, all bikes/tools/lore & Lv.7 Kingpin',
+    w2.aggieBucks >= 50000 &&
+    w2.freeSpins === 50 &&
+    Object.keys(C.HEIST_TOOLS).every((id) => w2.has(id)) &&
+    g2.getState().ownedBikes.length === Object.keys(BIKE_CATALOG).length &&
+    g2.getState().equippedBike === 'AGGIE_GOLDEN_CRUISER' &&
+    l2.getState().count === LORE_ENTRIES.length &&
+    m2.rankInfo().rank === RANKS.length - 1
+  );
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);

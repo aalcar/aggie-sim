@@ -5,7 +5,8 @@
  *  - 12 Wild Davis Turkeys (strutting around Arboretum & Quad, briefly chasing nearby players)
  */
 import * as THREE from 'three';
-import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { wallDistance } from './footprint.js';
+import { CAMPUS_LANDMARKS, DavisBus, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
 const P = STYLE_GUIDE.palette;
@@ -28,10 +29,86 @@ function seededRng(seed = 2026) {
   };
 }
 
-export function createAmbient(scene, terrain) {
+/**
+ * @param {any} scene
+ * @param {any} terrain
+ * @param {{ getColliders?: ((x: number, z: number, radius?: number) => any[]) | null, bus?: { emit: (name: string, detail?: any) => void } }} [options]
+ */
+export function createAmbient(scene, terrain, { getColliders = null, bus = DavisBus } = {}) {
+  let cowEmitT = 0;
   const root = new THREE.Group();
   root.name = 'AggieAmbientLife';
   scene.add(root);
+
+  /** Push an ambient entity (biker/turkey) outside any building polygon, AABB, or circle collider */
+  function resolveAmbientWalls(ent, radius = 0.6) {
+    if (typeof getColliders !== 'function') return;
+    const cols = getColliders(ent.x, ent.z, 12);
+    if (!Array.isArray(cols) || cols.length === 0) return;
+    for (let c = 0; c < cols.length; c++) {
+      const col = cols[c];
+      if (!col) continue;
+      let nx = 0;
+      let nz = 0;
+      let pen = 0;
+      if (col.kind === 'circle' && Number.isFinite(col.x) && Number.isFinite(col.z) && Number.isFinite(col.radius)) {
+        const dx = ent.x - col.x;
+        const dz = ent.z - col.z;
+        const minD = radius + col.radius;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= minD * minD) continue;
+        const d = Math.sqrt(dSq) || 1e-4;
+        nx = dx / d;
+        nz = dz / d;
+        pen = minD - d;
+      } else if (col.footprint) {
+        if (
+          Number.isFinite(col.minX) &&
+          (ent.x < col.minX - radius || ent.x > col.maxX + radius || ent.z < col.minZ - radius || ent.z > col.maxZ + radius)
+        ) {
+          continue;
+        }
+        const hit = wallDistance(col, ent.x, ent.z);
+        if (!Number.isFinite(hit.distance) || hit.distance >= radius) continue;
+        nx = Number.isFinite(hit.nx) ? hit.nx : 0;
+        nz = Number.isFinite(hit.nz) ? hit.nz : 0;
+        if (nx === 0 && nz === 0) continue;
+        pen = radius - hit.distance;
+      } else if (
+        Number.isFinite(col.minX) &&
+        Number.isFinite(col.maxX) &&
+        Number.isFinite(col.minZ) &&
+        Number.isFinite(col.maxZ)
+      ) {
+        const cx = Math.max(col.minX, Math.min(col.maxX, ent.x));
+        const cz = Math.max(col.minZ, Math.min(col.maxZ, ent.z));
+        const dx = ent.x - cx;
+        const dz = ent.z - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= radius * radius) continue;
+        if (dSq > 1e-8) {
+          const d = Math.sqrt(dSq);
+          nx = dx / d;
+          nz = dz / d;
+          pen = radius - d;
+        } else {
+          const dL = Math.abs(ent.x - col.minX);
+          const dR = Math.abs(col.maxX - ent.x);
+          const dT = Math.abs(ent.z - col.minZ);
+          const dB = Math.abs(col.maxZ - ent.z);
+          const m = Math.min(dL, dR, dT, dB);
+          if (m === dL) { nx = -1; pen = dL + radius; }
+          else if (m === dR) { nx = 1; pen = dR + radius; }
+          else if (m === dT) { nz = -1; pen = dT + radius; }
+          else { nz = 1; pen = dB + radius; }
+        }
+      } else {
+        continue;
+      }
+      ent.x += nx * pen;
+      ent.z += nz * pen;
+    }
+  }
 
   const rng = seededRng(530);
   /** @type {{ geometries: any[], materials: any[] }} three objects (shimmed as any) */
@@ -55,16 +132,16 @@ export function createAmbient(scene, terrain) {
   const BIKER_COUNT = 20;
   const bikers = [];
 
-  // 10 orbit the Silo Bike Circle; 10 cruise the MU-Shields Quad Loop
+  // 10 orbit the painted Silo Bike Circle (silo.x, silo.z - 36); 10 cruise the MU-Shields Quad Loop
   for (let i = 0; i < BIKER_COUNT; i++) {
     const isSilo = i < 10;
     const lane = i % 3;
     bikers.push({
       isSilo,
-      centerX: isSilo ? silo.x + 12 : muHome.x,
-      centerZ: isSilo ? silo.z - 22 : muHome.z + 115,
-      radiusX: isSilo ? (14 + lane * 2.8) : (48 + lane * 4.5),
-      radiusZ: isSilo ? (14 + lane * 2.8) : (88 + lane * 4.5),
+      centerX: isSilo ? silo.x : muHome.x,
+      centerZ: isSilo ? silo.z - 36 : muHome.z + 115,
+      radiusX: isSilo ? (7.0 + lane * 1.8) : (48 + lane * 4.5),
+      radiusZ: isSilo ? (7.0 + lane * 1.8) : (88 + lane * 4.5),
       angle: (i / 10) * Math.PI * 2 + rng() * 0.4,
       angSpeed: (isSilo ? 0.46 : 0.14) * (0.85 + rng() * 0.3), // counter-clockwise
       x: 0,
@@ -157,9 +234,12 @@ export function createAmbient(scene, terrain) {
   root.add(cowBodyInst, cowSpotInst, cowHeadInst);
 
   // =========================================================================
-  // 3. WILD DAVIS TURKEYS (12 strutting turkeys, 3 InstancedMeshes)
+  // 3. WILD DAVIS TURKEYS (12 strutting turkeys + 36-feather splat pool)
   // =========================================================================
   const TURKEY_COUNT = 12;
+  const TURKEY_RESPAWN_SECONDS = 15.0;
+  const TURKEY_SPLAT_FLY_SECONDS = 2.6;
+  const TURKEY_COMBO_WINDOW = 5.0;
   const turkeys = [];
   for (let i = 0; i < TURKEY_COUNT; i++) {
     const inArboretum = i < 6;
@@ -178,6 +258,17 @@ export function createAmbient(scene, terrain) {
       chaseCooldown: 0,
       peckCooldown: 0,
       fleeTimer: 0,
+      // Roadkill / Turkey Bowling splat state
+      splatTimer: 0,
+      respawnTimer: 0,
+      airY: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rotX: 0,
+      rotZ: 0,
+      spinX: 0,
+      spinZ: 0,
     });
   }
 
@@ -198,11 +289,85 @@ export function createAmbient(scene, terrain) {
 
   root.add(turkeyBodyInst, turkeyTailInst, turkeyHeadInst);
 
+  // Lightweight pooled feather-explosion InstancedMesh (36 tumbling brown/white/gold feathers)
+  const FEATHER_POOL_SIZE = 36;
+  const featherGeo = trackGeo(new THREE.BoxGeometry(0.15, 0.025, 0.34));
+  const featherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
+  const featherInst = new THREE.InstancedMesh(featherGeo, featherMat, FEATHER_POOL_SIZE);
+  const featherPalette = [0x6b4423, 0xf5f0e6, P.aggieGold];
+  const feathers = [];
+  for (let i = 0; i < FEATHER_POOL_SIZE; i++) {
+    colorTmp.setHex(featherPalette[i % featherPalette.length]);
+    featherInst.setColorAt(i, colorTmp);
+    feathers.push({
+      active: false,
+      x: 0,
+      y: -50,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      vrx: 0,
+      vry: 0,
+      vrz: 0,
+      life: 0,
+      maxLife: 2.2,
+      flutterPhase: rng() * Math.PI * 2,
+    });
+    dummy.position.set(0, -50, 0);
+    dummy.scale.set(0, 0, 0);
+    dummy.updateMatrix();
+    featherInst.setMatrixAt(i, dummy.matrix);
+  }
+  featherInst.instanceColor.needsUpdate = true;
+  featherInst.instanceMatrix.needsUpdate = true;
+  root.add(featherInst);
+
+  let featherCursor = 0;
+  /**
+   * Spawn a burst of tumbling feathers from the 36-feather ring pool.
+   * @param {number} ox
+   * @param {number} oy
+   * @param {number} oz
+   * @param {number} inheritVx
+   * @param {number} inheritVz
+   * @param {number} [count]
+   */
+  function spawnFeathers(ox, oy, oz, inheritVx, inheritVz, count = 12) {
+    for (let k = 0; k < count; k++) {
+      const f = feathers[featherCursor];
+      featherCursor = (featherCursor + 1) % FEATHER_POOL_SIZE;
+      const a = rng() * Math.PI * 2;
+      const spd = 2.2 + rng() * 5.4;
+      f.active = true;
+      f.x = ox + (rng() - 0.5) * 0.5;
+      f.y = oy + rng() * 0.45;
+      f.z = oz + (rng() - 0.5) * 0.5;
+      f.vx = Math.cos(a) * spd + inheritVx;
+      f.vy = 3.8 + rng() * 5.8;
+      f.vz = Math.sin(a) * spd + inheritVz;
+      f.rx = rng() * Math.PI * 2;
+      f.ry = rng() * Math.PI * 2;
+      f.rz = rng() * Math.PI * 2;
+      f.vrx = (rng() - 0.5) * 14;
+      f.vry = (rng() - 0.5) * 12;
+      f.vrz = (rng() - 0.5) * 14;
+      f.maxLife = 1.8 + rng() * 0.9;
+      f.life = f.maxLife;
+      f.flutterPhase = rng() * Math.PI * 2;
+    }
+  }
+
   // =========================================================================
-  // PUBLIC HELPERS: Cow Tipping, Bike-Bell Scatter & Collision Pileup Combo
+  // PUBLIC HELPERS: Cow Tipping, Bike-Bell Scatter, Turkey Bowling & Pileup
   // =========================================================================
   let pileupCount = 0;
   let pileupTimer = 0;
+  let turkeyCombo = 0;
+  let turkeyComboTimer = 0;
 
   function getNearestCow(x, z, maxDist = 4.5) {
     /** @type {{ index: number, x: number, z: number, dist: number, tipped: boolean } | null} */
@@ -236,6 +401,7 @@ export function createAmbient(scene, terrain) {
     // 1. Wild turkeys squawk & sprint wildly away from (x, z) for 4 seconds!
     for (let i = 0; i < turkeys.length; i++) {
       const tk = turkeys[i];
+      if (tk.respawnTimer > 0) continue;
       const dx = tk.x - x;
       const dz = tk.z - z;
       const d = Math.hypot(dx, dz);
@@ -275,9 +441,89 @@ export function createAmbient(scene, terrain) {
     return { turkeysScattered, bikersStartled, cowsMooed };
   }
 
-  function checkCollisions(x, z, arg3 = 0, arg4 = undefined) {
+  /**
+   * Launch a bowled-over wild turkey skyward with a 12-feather explosion & 5s combo tracking.
+   * @param {any} tk
+   * @param {number} px
+   * @param {number} pz
+   * @param {number} speed
+   * @param {number} pvx
+   * @param {number} pvz
+   */
+  function splatTurkey(tk, px, pz, speed, pvx, pvz) {
+    turkeyCombo = turkeyComboTimer > 0 ? turkeyCombo + 1 : 1;
+    turkeyComboTimer = TURKEY_COMBO_WINDOW;
+
+    let dirX = 0;
+    let dirZ = 0;
+    const pSpd = Math.hypot(pvx, pvz);
+    if (pSpd > 0.5) {
+      dirX = pvx / pSpd;
+      dirZ = pvz / pSpd;
+    } else {
+      const dx = tk.x - px;
+      const dz = tk.z - pz;
+      const d = Math.hypot(dx, dz);
+      dirX = d > 0.05 ? dx / d : Math.sin(tk.yaw);
+      dirZ = d > 0.05 ? dz / d : Math.cos(tk.yaw);
+    }
+
+    const forwardImpulse = Math.max(9.0, Math.min(22.0, (Number(speed) || 12) * 0.65 + 4.0));
+    tk.splatTimer = TURKEY_SPLAT_FLY_SECONDS;
+    tk.respawnTimer = TURKEY_RESPAWN_SECONDS;
+    tk.chaseTimer = 0;
+    tk.fleeTimer = 0;
+    tk.peckCooldown = 4.0;
+    tk.airY = 0.2;
+    tk.vx = dirX * forwardImpulse + (rng() - 0.5) * 4.5;
+    tk.vz = dirZ * forwardImpulse + (rng() - 0.5) * 4.5;
+    tk.vy = 8.0 + rng() * 6.0; // 8..14 m/s skyward launch
+    tk.rotX = 0;
+    tk.rotZ = 0;
+    tk.spinX = (rng() > 0.5 ? 1 : -1) * (9.5 + rng() * 7.5);
+    tk.spinZ = (rng() > 0.5 ? 1 : -1) * (10.5 + rng() * 7.5);
+
+    spawnFeathers(tk.x, tk.y + 0.55, tk.z, tk.vx * 0.35, tk.vz * 0.35, 12);
+
+    return {
+      hit: true,
+      type: 'turkey_splat',
+      combo: turkeyCombo,
+      x: tk.x,
+      z: tk.z,
+    };
+  }
+
+  /**
+   * Dedicated Turkey Roadkill / Bowling check when biking or moving fast (speed >= 10).
+   * Never slows or ragdolls the player; launches turkey skyward with 12 flying feathers!
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [speed]
+   * @param {number} [pvx]
+   * @param {number} [pvz]
+   * @param {boolean} [isBiking]
+   */
+  function checkTurkeyRunOver(x, z, speed = 0, pvx = 0, pvz = 0, isBiking = false) {
+    const spd = Number(speed) || 0;
+    if (!isBiking && spd < 10) return null;
+
+    const hitDist = isBiking ? 1.55 : 1.35;
+    for (let i = 0; i < turkeys.length; i++) {
+      const tk = turkeys[i];
+      if (tk.respawnTimer > 0) continue;
+      const d = Math.hypot(tk.x - x, tk.z - z);
+      if (d < hitDist) {
+        return splatTurkey(tk, x, z, spd, Number(pvx) || 0, Number(pvz) || 0);
+      }
+    }
+    return null;
+  }
+
+  function checkCollisions(x, z, arg3 = 0, arg4 = undefined, arg5 = false) {
     const playerRadius = arg4 !== undefined && Number.isFinite(arg3) ? arg3 : 0.7;
     const speed = arg4 !== undefined ? (Number(arg4) || 0) : (Number(arg3) || 0);
+    const isBiking = Boolean(arg5);
     const bikerHitDist = 1.15 + playerRadius;
     const turkeyHitDist = 0.6 + playerRadius;
 
@@ -315,29 +561,42 @@ export function createAmbient(scene, terrain) {
       }
     }
 
-    // 2. Check aggressive chasing turkeys
-    for (let i = 0; i < turkeys.length; i++) {
-      const tk = turkeys[i];
-      if (tk.peckCooldown > 0 || tk.chaseTimer <= 0) continue;
-      const dx = x - tk.x;
-      const dz = z - tk.z;
-      const d = Math.hypot(dx, dz);
-      if (d < turkeyHitDist) {
-        tk.peckCooldown = 4.0;
-        tk.chaseTimer = 0;
-        tk.chaseCooldown = 6.0;
-        const nx = d > 0.01 ? dx / d : 1;
-        const nz = d > 0.01 ? dz / d : 0;
-        return {
-          hit: true,
-          type: 'TURKEY',
-          index: i,
-          nx,
-          nz,
-          pushX: nx * 1.6,
-          pushZ: nz * 1.6,
-          message: 'Ambushed by a wild Davis turkey!',
-        };
+    // 2. Check wild turkeys: bowl them over when biking or fast (speed >= 10);
+    //    when walking slowly, chasing turkeys playfully peck as before!
+    if (isBiking || speed >= 10) {
+      const bowlHitDist = 0.8 + playerRadius;
+      for (let i = 0; i < turkeys.length; i++) {
+        const tk = turkeys[i];
+        if (tk.respawnTimer > 0) continue;
+        const d = Math.hypot(tk.x - x, tk.z - z);
+        if (d < bowlHitDist) {
+          return splatTurkey(tk, x, z, speed, 0, 0);
+        }
+      }
+    } else {
+      for (let i = 0; i < turkeys.length; i++) {
+        const tk = turkeys[i];
+        if (tk.respawnTimer > 0 || tk.peckCooldown > 0 || tk.chaseTimer <= 0) continue;
+        const dx = x - tk.x;
+        const dz = z - tk.z;
+        const d = Math.hypot(dx, dz);
+        if (d < turkeyHitDist) {
+          tk.peckCooldown = 4.0;
+          tk.chaseTimer = 0;
+          tk.chaseCooldown = 6.0;
+          const nx = d > 0.01 ? dx / d : 1;
+          const nz = d > 0.01 ? dz / d : 0;
+          return {
+            hit: true,
+            type: 'TURKEY',
+            index: i,
+            nx,
+            nz,
+            pushX: nx * 1.6,
+            pushZ: nz * 1.6,
+            message: 'Ambushed by a wild Davis turkey!',
+          };
+        }
       }
     }
 
@@ -358,6 +617,11 @@ export function createAmbient(scene, terrain) {
       if (pileupTimer === 0) pileupCount = 0;
     }
 
+    if (turkeyComboTimer > 0) {
+      turkeyComboTimer = Math.max(0, turkeyComboTimer - safeDt);
+      if (turkeyComboTimer === 0) turkeyCombo = 0;
+    }
+
     const hasPlayer = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
     const px = hasPlayer ? playerPos.x : 0;
     const pz = hasPlayer ? playerPos.z : 0;
@@ -373,6 +637,7 @@ export function createAmbient(scene, terrain) {
         b.scatterTimer = Math.max(0, b.scatterTimer - safeDt);
         b.x += b.vx * safeDt;
         b.z += b.vz * safeDt;
+        resolveAmbientWalls(b, 0.7);
         b.vx *= Math.pow(0.22, safeDt);
         b.vz *= Math.pow(0.22, safeDt);
         b.yaw += b.spinVel * safeDt;
@@ -452,6 +717,11 @@ export function createAmbient(scene, terrain) {
     // -----------------------------------------------------------------------
     // Update 12 Tercero Dairy Cows
     // -----------------------------------------------------------------------
+    cowEmitT -= safeDt;
+    if (cowEmitT <= 0) {
+      cowEmitT = 0.2; // 5 Hz: crime tips these live cows, minimap draws them
+      bus.emit('cows:update', { cows: cows.map((c, id) => ({ id, x: c.x, z: c.z, tipped: c.tipTimer > 0 })) });
+    }
     for (let i = 0; i < COW_COUNT; i++) {
       const c = cows[i];
       c.grazePhase += safeDt * 2.1;
@@ -539,12 +809,94 @@ export function createAmbient(scene, terrain) {
     cowHeadInst.instanceMatrix.needsUpdate = true;
 
     // -----------------------------------------------------------------------
-    // Update 12 Wild Davis Turkeys
+    // Update 12 Wild Davis Turkeys (including airborne roadkill tumble & respawn)
     // -----------------------------------------------------------------------
     for (let i = 0; i < TURKEY_COUNT; i++) {
       const tk = turkeys[i];
       tk.peckCooldown = Math.max(0, tk.peckCooldown - safeDt);
       tk.chaseCooldown = Math.max(0, tk.chaseCooldown - safeDt);
+
+      // Handle bowled-over airborne tumble + 15s respawn cooldown
+      if (tk.respawnTimer > 0) {
+        tk.respawnTimer = Math.max(0, tk.respawnTimer - safeDt);
+
+        if (tk.splatTimer > 0) {
+          tk.splatTimer = Math.max(0, tk.splatTimer - safeDt);
+          tk.x += tk.vx * safeDt;
+          tk.z += tk.vz * safeDt;
+          const airDrag = tk.airY > 0.05 ? 0.78 : 0.22;
+          tk.vx *= Math.pow(airDrag, safeDt);
+          tk.vz *= Math.pow(airDrag, safeDt);
+
+          tk.vy -= 19.5 * safeDt;
+          tk.airY += tk.vy * safeDt;
+          if (tk.airY < 0) {
+            tk.airY = 0;
+            if (Math.abs(tk.vy) > 2.2) {
+              tk.vy = -tk.vy * 0.42;
+              tk.spinX *= 0.72;
+              tk.spinZ *= 0.72;
+            } else {
+              tk.vy = 0;
+              tk.spinX *= Math.pow(0.18, safeDt);
+              tk.spinZ *= Math.pow(0.18, safeDt);
+            }
+          }
+
+          tk.rotX += tk.spinX * safeDt;
+          tk.rotZ += tk.spinZ * safeDt;
+          tk.y = safeGroundY(terrain, tk.x, tk.z);
+
+          const fadeScale = tk.splatTimer < 0.45 ? Math.max(0.01, tk.splatTimer / 0.45) : 1.0;
+          dummy.position.set(tk.x, tk.y + 0.36 + tk.airY, tk.z);
+          dummy.rotation.set(tk.rotX, tk.yaw, tk.rotZ);
+          dummy.scale.set(fadeScale, fadeScale, fadeScale);
+          dummy.updateMatrix();
+          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
+          matA.copy(dummy.matrix);
+
+          subDummy.position.set(0, 0.2, -0.34);
+          subDummy.rotation.set(-0.35, 0, 0);
+          subDummy.scale.set(1.35, 1.35, 1.35);
+          subDummy.updateMatrix();
+          matB.multiplyMatrices(matA, subDummy.matrix);
+          turkeyTailInst.setMatrixAt(i, matB);
+
+          subDummy.position.set(0, 0.32, 0.34);
+          subDummy.rotation.set(0.3, 0, 0);
+          subDummy.scale.set(1, 1, 1);
+          subDummy.updateMatrix();
+          matB.multiplyMatrices(matA, subDummy.matrix);
+          turkeyHeadInst.setMatrixAt(i, matB);
+        } else {
+          // Hidden cleanly while waiting for 15s respawn
+          dummy.position.set(tk.homeX, -50, tk.homeZ);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0, 0, 0);
+          dummy.updateMatrix();
+          turkeyBodyInst.setMatrixAt(i, dummy.matrix);
+          turkeyTailInst.setMatrixAt(i, dummy.matrix);
+          turkeyHeadInst.setMatrixAt(i, dummy.matrix);
+        }
+
+        if (tk.respawnTimer === 0) {
+          // Respawn back cleanly on home turf
+          tk.x = tk.homeX + (rng() - 0.5) * 26;
+          tk.z = tk.homeZ + (rng() - 0.5) * 26;
+          tk.y = safeGroundY(terrain, tk.x, tk.z);
+          tk.yaw = rng() * Math.PI * 2;
+          tk.airY = 0;
+          tk.vx = 0;
+          tk.vy = 0;
+          tk.vz = 0;
+          tk.rotX = 0;
+          tk.rotZ = 0;
+          tk.splatTimer = 0;
+          tk.chaseTimer = 0;
+          tk.fleeTimer = 0;
+        }
+        continue;
+      }
 
       let speed = 1.15;
       const fleeing = tk.fleeTimer > 0;
@@ -592,6 +944,7 @@ export function createAmbient(scene, terrain) {
       tk.strutPhase += safeDt * (fleeing ? 24.0 : (tk.chaseTimer > 0 ? 15.0 : 6.0));
       tk.x += Math.sin(tk.yaw) * speed * safeDt;
       tk.z += Math.cos(tk.yaw) * speed * safeDt;
+      resolveAmbientWalls(tk, 0.55);
       tk.y = safeGroundY(terrain, tk.x, tk.z);
 
       const angry = tk.chaseTimer > 0 || fleeing;
@@ -626,6 +979,58 @@ export function createAmbient(scene, terrain) {
     turkeyBodyInst.instanceMatrix.needsUpdate = true;
     turkeyTailInst.instanceMatrix.needsUpdate = true;
     turkeyHeadInst.instanceMatrix.needsUpdate = true;
+
+    // -----------------------------------------------------------------------
+    // Update 36 Pooled Tumbling Feathers (only writes when any feather active)
+    // -----------------------------------------------------------------------
+    let feathersDirty = false;
+    for (let i = 0; i < FEATHER_POOL_SIZE; i++) {
+      const f = feathers[i];
+      if (!f.active) continue;
+      feathersDirty = true;
+      f.life -= safeDt;
+      if (f.life <= 0) {
+        f.active = false;
+        dummy.position.set(0, -50, 0);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        featherInst.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+
+      // Gentle air drag + flutter drift + slow feather descent
+      const drag = Math.pow(0.28, safeDt);
+      f.vx *= drag;
+      f.vz *= drag;
+      f.vy = Math.max(-2.2, f.vy - 6.8 * safeDt);
+
+      const flutter = Math.sin(clock * 8.5 + f.flutterPhase) * 1.1;
+      f.x += (f.vx + flutter) * safeDt;
+      f.z += (f.vz + Math.cos(clock * 7.2 + f.flutterPhase) * 0.9) * safeDt;
+      f.y += f.vy * safeDt;
+      const fg = safeGroundY(terrain, f.x, f.z) + 0.04;
+      if (f.y < fg) {
+        f.y = fg;
+        f.vy = 0;
+        f.vx *= 0.5;
+        f.vz *= 0.5;
+      }
+
+      f.rx += f.vrx * safeDt;
+      f.ry += f.vry * safeDt;
+      f.rz += f.vrz * safeDt;
+
+      const s = Math.min(1, (f.life / f.maxLife) * 2.2);
+      dummy.position.set(f.x, f.y, f.z);
+      dummy.rotation.set(f.rx, f.ry, f.rz);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      featherInst.setMatrixAt(i, dummy.matrix);
+    }
+    if (feathersDirty) {
+      featherInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   function dispose() {
@@ -642,6 +1047,7 @@ export function createAmbient(scene, terrain) {
     getNearestCow,
     tipCow,
     checkCollisions,
+    checkTurkeyRunOver,
     scatterNearby,
     dispose,
   };

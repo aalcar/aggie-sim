@@ -12,6 +12,7 @@ import {
 import { LAKES, WATERWAY } from '../world/arboretum.js';
 import { buildingLayer, baseCache, mapLabels } from './cartography.js';
 import { SPOTS, CAMERAS, HIDE_ZONES, RESPAWN, cameraAngle } from '../crime/spots.js';
+import { LORE_ENTRIES } from '../crime/lore.js';
 
 const SPOT_COLORS = {
   REGISTER: '#FF453A',
@@ -22,18 +23,125 @@ const SPOT_COLORS = {
   COUNTERFEIT: '#fbbf24',
   COW: '#f4f1ea',
   COFFEE: '#d97706',
+  CAMPUS_HEIST: '#f43f5e',
 };
 
-const LANDMARKS = Object.values(CAMPUS_LANDMARKS).map((l) => ({
-  ...l,
-  ...latLonToWorld(l.lat, l.lon),
-  shortName: l.name.replace(/\s*\(.*?\)/g, '').replace(' & Sub-Basement Speakeasy', ''),
-}));
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {number} r
+ */
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
 
-const TARGETS = Object.values(PARODY_TARGETS).map((t) => ({
-  ...t,
-  ...latLonToWorld(t.lat, t.lon),
-}));
+const LANDMARKS = Object.values(CAMPUS_LANDMARKS).map((l) => {
+  const pos = latLonToWorld(l.lat, l.lon);
+  return {
+    id: l.id,
+    name: l.name,
+    lat: l.lat,
+    lon: l.lon,
+    x: pos.x,
+    z: pos.z,
+    shortName: l.name.replace(/\s*\(.*?\)/g, '').replace(' & Sub-Basement Speakeasy', ''),
+  };
+});
+
+const TARGETS = Object.values(PARODY_TARGETS).map((t) => {
+  const pos = latLonToWorld(t.lat, t.lon);
+  return {
+    id: t.id,
+    displayName: t.displayName,
+    parodyAddress: t.parodyAddress,
+    lat: t.lat,
+    lon: t.lon,
+    x: pos.x,
+    z: pos.z,
+  };
+});
+
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {number} cssW
+ * @param {number} cssH
+ */
+function fitCanvas(canvas, cssW, cssH) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(cssW * dpr));
+  const h = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  return { dpr, w: cssW, h: cssH };
+}
+
+/**
+ * Draw a crisp spotted Holstein (or Golden) cow icon on the map canvas.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} px
+ * @param {number} py
+ * @param {{ isFull?: boolean, tipped?: boolean, golden?: boolean }} [opts]
+ */
+function drawCowMarker(ctx, px, py, { isFull = false, tipped = false, golden = false } = {}) {
+  const r = isFull ? 5.6 : 4.4;
+  ctx.save();
+  ctx.translate(px, py);
+  if (tipped) ctx.rotate(0.65);
+
+  if (golden || tipped) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + (isFull ? 3.5 : 2.6), 0, Math.PI * 2);
+    ctx.fillStyle = golden ? 'rgba(255, 215, 0, 0.32)' : 'rgba(48, 209, 88, 0.28)';
+    ctx.fill();
+  }
+
+  // Body circle
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = golden ? '#ffd84d' : '#f7f4ec';
+  ctx.fill();
+
+  // Two Holstein black cow spots clipped inside body
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = golden ? '#b45309' : '#1e2229';
+  ctx.beginPath();
+  ctx.arc(-r * 0.42, -r * 0.28, r * 0.5, 0, Math.PI * 2);
+  ctx.arc(r * 0.46, r * 0.32, r * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+  if (isFull) {
+    // Tiny pink dairy nose accent at bottom
+    ctx.fillStyle = golden ? '#fef08a' : '#f4a4b0';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.68, r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Crisp border
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = golden ? '#fffbeb' : (tipped ? '#30D158' : '#0b1220');
+  ctx.lineWidth = isFull ? 1.35 : 1.1;
+  ctx.stroke();
+  ctx.restore();
+}
 
 const MAP_POIS = [
   ...LANDMARKS.map((l) => ({
@@ -70,19 +178,28 @@ function normalizePeers(detail) {
 }
 
 /**
- * @param {{ bus?: typeof DavisBus, landmarks?: any[], getRoadSegments?: () => any[], getClockT?: () => number }} [opts]
+ * @param {{ bus?: typeof DavisBus, landmarks?: any[], getRoadSegments?: () => any[], getClockT?: () => number, getLiveCows?: (() => any[] | null) | null }} [opts]
  */
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
   landmarks = [],
   getClockT = () => performance.now() / 1000,
+  getLiveCows = null,
 } = {}) {
   const mount = document.getElementById('ui-root') || document.body;
 
   const player = { x: RESPAWN.x, z: RESPAWN.z, yaw: 0 };
   let cops = [];
   let peers = [];
+  /** @type {{ id?: string, line?: string, x: number, z: number, yaw?: number, stopped?: boolean }[]} */
+  let unitransBuses = [];
+  /** @type {{ id?: string, x: number, z: number, tipped?: boolean, golden?: boolean }[]} */
+  let busCows = [];
+  /** @type {{ x: number, z: number, at: number }[]} */
+  const cowTipRipples = [];
+  /** @type {Set<string>} */
+  let unlockedLoreIds = new Set();
   /** @type {{ id: string, name: string, x: number, z: number } | null} */
   let gpsPin = null;
   /** @type {typeof MAP_POIS[number] | null} */
@@ -90,6 +207,7 @@ export function createMinimap({
   /** @type {{ fw: number, fh: number, cx: number, cz: number, scale: number } | null} */
   let lastFullTransform = null;
   let fullMapOpen = false;
+  let lastPointerWasDrag = false;
   let disposed = false;
   let layer;
   const miniBase=baseCache(), fullBase=baseCache();
@@ -140,6 +258,7 @@ export function createMinimap({
       </div>
       <div class="fullmap-canvas-wrap" id="fullmap-canvas-wrap">
         <canvas class="fullmap-canvas" id="fullmap-canvas"></canvas>
+        <div class="fullmap-tooltip hidden" id="fullmap-tooltip"></div>
         <div class="map-zoom"><button type="button" data-step="1" aria-label="Zoom map in">+</button><button type="button" data-step="-1" aria-label="Zoom map out">−</button></div>
         <span class="map-distance"></span>
       </div>
@@ -153,6 +272,9 @@ export function createMinimap({
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Counters</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f4f1ea"></span>Tercero Cows</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#d97706"></span>CoHo Coffee</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f43f5e"></span>Campus Heists</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#dc2626"></span>Unitrans</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#38bdf8;border:1px solid #FFBF00"></span>Lore Plaques</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA;border:1px solid #FFBF00"></span>GPS Pin</span>
       </div>
       <div class="fullmap-caption">Click any landmark to Warp (0★) or right-click to Pin GPS</div>
@@ -167,7 +289,9 @@ export function createMinimap({
   const fullCanvasWrap = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-canvas-wrap'));
   const fullCanvas = /** @type {HTMLCanvasElement} */ (fullOverlay.querySelector('#fullmap-canvas'));
   const fullCtx = /** @type {CanvasRenderingContext2D} */ (fullCanvas.getContext('2d'));
+  const fullTooltipEl = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-tooltip'));
   const fullCloseBtn = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-close-btn'));
+  const clearButton = /** @type {HTMLButtonElement} */ (fullOverlay.querySelector('[data-map="clear"]'));
 
   // Precompute full-map world bounds from all landmarks, targets, spots, waterway
   const bounds = (() => {
@@ -189,15 +313,11 @@ export function createMinimap({
     return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
   })();
 
-  function fitCanvas(canvas, cssW, cssH) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(cssW * dpr));
-    const h = Math.max(1, Math.round(cssH * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    return { dpr, w: cssW, h: cssH };
+  function resolveCowsList() {
+    if (busCows.length > 0) return busCows;
+    const ext = typeof getLiveCows === 'function' ? getLiveCows() : null;
+    if (Array.isArray(ext) && ext.length > 0) return ext;
+    return null;
   }
 
   function renderMap(ctx, w, h, toCanvas, scale, { isFull = false } = {}) {
@@ -302,11 +422,17 @@ export function createMinimap({
     }
     ctx.restore();
 
-    // 5. All Crime Spots (color-coded dots)
+    // 5. All Crime Spots (color-coded dots) + Spotted Holstein Cows
+    const dynamicCows = resolveCowsList();
     for (const s of SPOTS) {
-      if (s.kind==='REGISTER' || (scale<1 && s.storeId)) continue;
+      if (s.kind === 'REGISTER' || (scale < 1 && s.storeId)) continue;
+      if (s.kind === 'COW' && dynamicCows) continue;
       const p = toCanvas(s.x, s.z);
-      if (p.x < -12 || p.x > w + 12 || p.y < -12 || p.y > h + 12) continue;
+      if (p.x < -14 || p.x > w + 14 || p.y < -14 || p.y > h + 14) continue;
+      if (s.kind === 'COW') {
+        drawCowMarker(ctx, p.x, p.y, { isFull });
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(p.x, p.y, isFull ? 4 : 3.2, 0, Math.PI * 2);
       ctx.fillStyle = SPOT_COLORS[s.kind] || '#ffffff';
@@ -315,6 +441,70 @@ export function createMinimap({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+
+    if (dynamicCows) {
+      for (const cow of dynamicCows) {
+        const cx = Number(cow?.x);
+        const cz = Number(cow?.z);
+        if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
+        const p = toCanvas(cx, cz);
+        if (p.x < -14 || p.x > w + 14 || p.y < -14 || p.y > h + 14) continue;
+        const tipped = Boolean(cow?.tipped) || Number(cow?.tipTimer) > 0;
+        const golden = Boolean(cow?.golden || cow?.isGolden);
+        drawCowMarker(ctx, p.x, p.y, { isFull, tipped, golden });
+      }
+    }
+
+    // 5a. Expanding Methane / Cow-Tip Ripples (4s duration)
+    if (cowTipRipples.length > 0) {
+      const nowMs = performance.now();
+      ctx.save();
+      for (let i = cowTipRipples.length - 1; i >= 0; i--) {
+        const rip = cowTipRipples[i];
+        const age = (nowMs - rip.at) / 3800;
+        if (age >= 1) {
+          cowTipRipples.splice(i, 1);
+          continue;
+        }
+        const p = toCanvas(rip.x, rip.z);
+        if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+        const radius = (isFull ? 7 : 5) + age * (isFull ? 24 : 18);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(48, 209, 88, ${(0.9 * (1 - age)).toFixed(2)})`;
+        ctx.lineWidth = isFull ? 2.2 : 1.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5b. Undiscovered UC Davis Lore Plaques (glowing cyan/gold diamonds)
+    const lorePulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
+    ctx.save();
+    for (const entry of LORE_ENTRIES) {
+      if (unlockedLoreIds.has(entry.id)) continue;
+      const p = toCanvas(entry.x, entry.z);
+      if (p.x < -14 || p.x > w + 14 || p.y < -14 || p.y > h + 14) continue;
+      const glowR = (isFull ? 7.5 : 5.5) + lorePulse * 2.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(56, 189, 248, ${(0.2 + lorePulse * 0.16).toFixed(2)})`;
+      ctx.fill();
+
+      const sz = isFull ? 4.8 : 3.8;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - sz);
+      ctx.lineTo(p.x + sz, p.y);
+      ctx.lineTo(p.x, p.y + sz);
+      ctx.lineTo(p.x - sz, p.y);
+      ctx.closePath();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = '#FFBF00';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+    ctx.restore();
 
     // 6. Campus Landmarks & Parody Targets
     ctx.save();
@@ -476,6 +666,31 @@ export function createMinimap({
       }
     }
 
+    // 7b. Live Unitrans Buses (crimson red rounded rectangles with white route letter)
+    if (unitransBuses.length > 0) {
+      ctx.save();
+      const bw = isFull ? 14 : 11;
+      const bh = isFull ? 11 : 9;
+      ctx.font = isFull ? '700 8.5px Inter, sans-serif' : '700 7.5px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const busObj of unitransBuses) {
+        if (!Number.isFinite(busObj.x) || !Number.isFinite(busObj.z)) continue;
+        const p = toCanvas(busObj.x, busObj.z);
+        if (p.x < -18 || p.x > w + 18 || p.y < -18 || p.y > h + 18) continue;
+        roundedRectPath(ctx, p.x - bw / 2, p.y - bh / 2, bw, bh, 3);
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+        ctx.strokeStyle = '#fef2f2';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        const routeChar = String(busObj.line || 'U').slice(0, 2).toUpperCase();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(routeChar, p.x, p.y + 0.5);
+      }
+      ctx.restore();
+    }
+
     // 8. Live Cops & Chopper Spotlight
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.012);
     for (const cop of cops) {
@@ -519,27 +734,27 @@ export function createMinimap({
       }
     }
 
-    // 9. Oriented Aggie Gold Player Arrow
+    // 9. Oriented Aggie Gold Player Arrow + Route Line to Active GPS Pin
     const pp = toCanvas(player.x, player.z);
     ctx.save();
-    if (waypoint) {
-      const pin=toCanvas(waypoint.x,waypoint.z);
-      const dx=pin.x-pp.x, dy=pin.y-pp.y;
-      const ratio=isFull ? 1 : Math.min(1,(w/2-12)/Math.max(1,Math.abs(dx)),(h/2-12)/Math.max(1,Math.abs(dy)));
-      const x=pp.x+dx*ratio, y=pp.y+dy*ratio;
+    const activeTarget = gpsPin || waypoint;
+    if (activeTarget) {
+      const pin = toCanvas(activeTarget.x, activeTarget.z);
+      const dx = pin.x - pp.x;
+      const dy = pin.y - pp.y;
+      const ratio = isFull
+        ? 1
+        : Math.min(1, (w / 2 - 12) / Math.max(1, Math.abs(dx)), (h / 2 - 12) / Math.max(1, Math.abs(dy)));
+      const x = pp.x + dx * ratio;
+      const y = pp.y + dy * ratio;
       ctx.beginPath();
-      ctx.moveTo(pp.x,pp.y); ctx.lineTo(x,y);
-      ctx.setLineDash([4,5]);
-      ctx.lineWidth=2;
-      ctx.strokeStyle='#61f4da';
+      ctx.moveTo(pp.x, pp.y);
+      ctx.lineTo(x, y);
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#61f4da';
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(x,y,5,0,Math.PI*2);
-      ctx.fillStyle='#61f4da';
-      ctx.fill();
-      ctx.strokeStyle='#102031';
-      ctx.stroke();
     }
     ctx.translate(pp.x, pp.y);
     // Three.js rotation.y: forward = -Z (north = 0), east = -PI/2 -> canvas clockwise rotation is -yaw
@@ -582,7 +797,10 @@ export function createMinimap({
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
     const miniScale = cssW / miniWidth;
-    const distance=waypoint ? Math.round(Math.hypot(player.x-waypoint.x,player.z-waypoint.z))+' m to pin' : miniWidth+' m';
+    const activePin = gpsPin || waypoint;
+    const distance = activePin
+      ? `${Math.round(Math.hypot(player.x - activePin.x, player.z - activePin.z))} m to pin`
+      : `${miniWidth} m`;
     if (miniDistance && miniDistance.textContent!==distance) miniDistance.textContent=distance;
     const miniToCanvas = (wx, wz) => ({
       x: cssW / 2 + (wx - player.x) * miniScale,
@@ -660,29 +878,49 @@ export function createMinimap({
     };
   }
 
+  function syncClearButton() {
+    clearButton.hidden = !(gpsPin || waypoint);
+  }
+
   function pinAtEvent(e) {
     const { mx, my } = canvasPointFromEvent(e);
     const poi = findNearestPoi(mx, my, 28);
     if (poi) {
       gpsPin = { id: poi.id, name: poi.name, x: poi.x, z: poi.z };
+      waypoint = { x: poi.x, z: poi.z };
+      syncClearButton();
       bus.emit('gps:pin', { id: poi.id, name: poi.name, x: poi.x, z: poi.z });
-      bus.emit('toast', { text: `GPS pinned: ${poi.name}`, tone: 'info' });
+      bus.emit('toast', { text: `📍 GPS pinned: ${poi.name}`, tone: 'info' });
       update();
       return;
     }
     const worldPt = canvasToWorld(mx, my);
     if (worldPt) {
       gpsPin = { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z };
+      waypoint = { x: worldPt.x, z: worldPt.z };
+      syncClearButton();
       bus.emit('gps:pin', { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z });
-      bus.emit('toast', { text: 'GPS pinned: Custom Waypoint', tone: 'info' });
+      bus.emit('toast', { text: `📍 GPS pinned (${worldPt.x}, ${worldPt.z})`, tone: 'info' });
       update();
     }
   }
 
   function setFullMapOpen(open) {
-    fullMapOpen = Boolean(open);
+    const next = Boolean(open);
+    if (next === fullMapOpen) return;
+    fullMapOpen = next;
     fullOverlay.classList.toggle('hidden', !fullMapOpen);
+    if (fullMapOpen) {
+      fullOverlay.setAttribute('data-aggie-modal', 'open');
+    } else {
+      fullOverlay.removeAttribute('data-aggie-modal');
+      hoveredPoi = null;
+      fullTooltipEl.classList.add('hidden');
+    }
+    const anyOpen = typeof document !== 'undefined' && document.querySelectorAll('[data-aggie-modal="open"]').length > 0;
+    bus.emit('ui:modalOpen', { open: anyOpen });
     pointers.clear();
+    lastPointerWasDrag = false;
     if (fullMapOpen) locate();
     else update();
   }
@@ -695,8 +933,7 @@ export function createMinimap({
 
   const miniDistance=miniWrap.querySelector('.map-distance');
   const fullDistance=fullOverlay.querySelector('.map-distance');
-  const clearButton=fullOverlay.querySelector('[data-map="clear"]');
-  if (!(clearButton instanceof HTMLButtonElement)) throw new Error('Missing clear button');
+  if (!clearButton) throw new Error('Missing clear button');
   function locate() {
     center={x:player.x,z:player.z};
     zoom=Math.max(.75,fullCanvasWrap.clientWidth/560);
@@ -729,7 +966,13 @@ export function createMinimap({
     }
     if(map==='follow') locate();
     if(map==='all') {center=null;update();}
-    if(map==='clear') {waypoint=null;clearButton.hidden=true;update();}
+    if(map==='clear') {
+      waypoint = null;
+      gpsPin = null;
+      syncClearButton();
+      bus.emit('gps:pin', /** @type {any} */ (null));
+      update();
+    }
   },options);
   for (const canvas of [miniCanvas,fullCanvas]) {
     canvas.addEventListener('wheel',e=>{
@@ -739,6 +982,8 @@ export function createMinimap({
     },{...options,passive:false});
   }
   fullCanvas.addEventListener('pointerdown',e=>{
+    if (e.button !== undefined && e.button !== 0) return;
+    lastPointerWasDrag = false;
     fullCanvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,drag:false});
     if(pointers.size>1) for(const point of pointers.values()) point.drag=true;
@@ -749,6 +994,7 @@ export function createMinimap({
     const dx=e.clientX-point.x, dy=e.clientY-point.y;
     if(!point.drag && Math.hypot(dx,dy)<4) return;
     point.drag=true;
+    lastPointerWasDrag = true;
     const other=[...pointers.values()].find(p=>p!==point);
     if(other) {
       const ratio=Math.hypot(other.x-e.clientX,other.y-e.clientY)/Math.max(1,Math.hypot(other.x-point.x,other.y-point.y));
@@ -763,10 +1009,8 @@ export function createMinimap({
   fullCanvas.addEventListener('pointerup',e=>{
     const point=pointers.get(e.pointerId);
     pointers.delete(e.pointerId);
-    if(point && !point.drag) {
-      waypoint=worldPoint(e.clientX,e.clientY);
-      clearButton.hidden=false;
-      update();
+    if (point?.drag) {
+      lastPointerWasDrag = true;
     }
   },options);
   fullCanvas.addEventListener('lostpointercapture',e=>pointers.delete(e.pointerId),options);
@@ -781,25 +1025,35 @@ export function createMinimap({
   const onKeyDown = (e) => {
     const tag = e.target?.tagName;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || e.target?.isContentEditable || e.repeat) return;
+    if (fullMapOpen && (e.code === 'KeyM' || e.code === 'Escape')) {
+      e.preventDefault();
+      setFullMapOpen(false);
+      return;
+    }
     if (document.querySelector('[data-aggie-modal="open"]')) return;
     if (e.code === 'KeyM') {
       toggleFullMap();
-    } else if (e.code === 'Escape' && fullMapOpen) {
-      setFullMapOpen(false);
     }
   };
 
   const onFullCanvasClick = (e) => {
     if (!fullMapOpen) return;
+    if (lastPointerWasDrag) {
+      lastPointerWasDrag = false;
+      return;
+    }
     if (e.shiftKey) {
       pinAtEvent(e);
       return;
     }
     const { mx, my } = canvasPointFromEvent(e);
-    const poi = findNearestPoi(mx, my, 28);
-    if (!poi) return;
-    bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
-    setFullMapOpen(false);
+    const poi = findNearestPoi(mx, my, 26);
+    if (poi) {
+      bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
+      setFullMapOpen(false);
+      return;
+    }
+    pinAtEvent(e);
   };
 
   const onFullCanvasContextMenu = (e) => {
@@ -812,6 +1066,22 @@ export function createMinimap({
     if (!fullMapOpen) return;
     const { mx, my } = canvasPointFromEvent(e);
     const nextHover = findNearestPoi(mx, my, 28);
+    if (nextHover) {
+      const dist = Math.round(Math.hypot(nextHover.x - player.x, nextHover.z - player.z));
+      const icon = nextHover.id === 'TERCERO_COWS'
+        ? '🐄'
+        : nextHover.kind === 'target'
+          ? '🌶️'
+          : nextHover.id === 'SILO_CASINO'
+            ? '🎰'
+            : '📍';
+      fullTooltipEl.textContent = `${icon} ${nextHover.name} (${dist}m) — Click to Warp · Right-click to Pin`;
+      fullTooltipEl.style.left = `${Math.min(Math.max(12, mx), Math.max(12, fullCanvasWrap.clientWidth - 280))}px`;
+      fullTooltipEl.style.top = `${Math.max(12, my - 38)}px`;
+      fullTooltipEl.classList.remove('hidden');
+    } else {
+      fullTooltipEl.classList.add('hidden');
+    }
     if (nextHover !== hoveredPoi) {
       hoveredPoi = nextHover;
       fullCanvas.style.cursor = hoveredPoi ? 'pointer' : 'crosshair';
@@ -820,6 +1090,7 @@ export function createMinimap({
   };
 
   const onFullCanvasLeave = () => {
+    fullTooltipEl.classList.add('hidden');
     if (hoveredPoi) {
       hoveredPoi = null;
       fullCanvas.style.cursor = 'crosshair';
@@ -848,6 +1119,34 @@ export function createMinimap({
     bus.on('net:peers', (d) => {
       peers = normalizePeers(d);
     }),
+    bus.on('unitrans:update', (d) => {
+      unitransBuses = Array.isArray(d?.buses) ? d.buses : [];
+    }),
+    bus.on('cows:update', (d) => {
+      busCows = Array.isArray(d?.cows) ? d.cows : [];
+    }),
+    bus.on('cow:tipped', (d) => {
+      const cx = Number.isFinite(Number(d?.x)) ? Number(d.x) : player.x;
+      const cz = Number.isFinite(Number(d?.z)) ? Number(d.z) : player.z;
+      cowTipRipples.push({ x: cx, z: cz, at: performance.now() });
+      update();
+    }),
+    bus.on('cow:remoteTipped', (d) => {
+      if (Number.isFinite(Number(d?.x)) && Number.isFinite(Number(d?.z))) {
+        cowTipRipples.push({ x: Number(d.x), z: Number(d.z), at: performance.now() });
+        update();
+      }
+    }),
+    bus.on('lore:update', (d) => {
+      unlockedLoreIds = new Set(Array.isArray(d?.unlockedIds) ? d.unlockedIds : []);
+      update();
+    }),
+    bus.on('lore:discovered', (d) => {
+      if (d?.entry?.id) {
+        unlockedLoreIds.add(d.entry.id);
+        update();
+      }
+    }),
     bus.on('gps:pin', (d) => {
       if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {
         gpsPin = {
@@ -856,9 +1155,12 @@ export function createMinimap({
           x: Number(d.x),
           z: Number(d.z),
         };
+        waypoint = { x: gpsPin.x, z: gpsPin.z };
       } else {
         gpsPin = null;
+        waypoint = null;
       }
+      syncClearButton();
       update();
     }),
   ];

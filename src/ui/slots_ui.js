@@ -129,6 +129,32 @@ function injectStyles() {
       display: flex;
       flex-direction: column;
       gap: 13px;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .as-slots-shell.is-cow-cabinet {
+      border-color: rgba(244, 241, 234, 0.62);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72), 0 0 46px rgba(255, 215, 0, 0.24);
+      background:
+        radial-gradient(circle at 96% 10%, rgba(244, 241, 234, 0.08) 0 26px, transparent 27px),
+        radial-gradient(circle at 4% 90%, rgba(244, 241, 234, 0.07) 0 32px, transparent 33px),
+        linear-gradient(165deg, rgba(18, 30, 44, 0.94), rgba(8, 13, 24, 0.96));
+    }
+    .as-cow-mascot {
+      font-size: 28px;
+      line-height: 1;
+      display: inline-block;
+      transition: transform 0.22s ease;
+    }
+    .as-slots-shell.is-cow-cabinet .as-cow-mascot {
+      animation: as-cow-graze 2.2s ease-in-out infinite;
+    }
+    @keyframes as-cow-graze {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-3px) rotate(-6deg) scale(1.07); }
+    }
+    .as-jp-amount.is-pop {
+      transform: scale(1.08);
+      color: #fff3a3;
     }
     .as-slots-top {
       display: flex;
@@ -194,6 +220,7 @@ function injectStyles() {
       font-variant-numeric: tabular-nums;
       text-shadow: 0 0 18px rgba(255, 191, 0, 0.55);
       line-height: 1.05;
+      transition: transform 0.18s ease, color 0.18s ease;
     }
     .as-wallet-stats {
       display: flex;
@@ -598,9 +625,9 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
 
       <div class="as-slots-marquee">
         <div class="as-jp-block">
-          <span style="font-size:26px;">🐄</span>
+          <span class="as-cow-mascot">🐄</span>
           <div>
-            <div class="as-jp-label">Tercero Cow Progressive Jackpot</div>
+            <div class="as-jp-label">Tercero Cow Progressive Jackpot · 4% Live P2P Feed</div>
             <div class="as-jp-amount" data-sl-jackpot>${fmtMoney(state.jackpotPot)}</div>
           </div>
         </div>
@@ -658,6 +685,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   `;
   document.body.appendChild(backdrop);
 
+  const shellEl = /** @type {HTMLElement} */ (backdrop.querySelector('.as-slots-shell'));
   const cabTabs = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-cab]')]);
   const jackpotEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-jackpot]'));
   const bucksEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bucks]'));
@@ -727,6 +755,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   function updateControls() {
     const cab = currentCabinet();
     const bet = state.bets[cab.id];
+    shellEl.classList.toggle('is-cow-cabinet', cab.id === 'COW_JACKPOT');
     betValEl.textContent = fmtMoney(bet);
     bucksEl.textContent = fmtMoney(state.wallet.aggieBucks);
     spinsEl.textContent = String(state.wallet.freeSpins);
@@ -740,6 +769,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     betBtns.forEach((b) => { b.disabled = locked; });
     spinBtn.disabled = locked;
     spinBtn.textContent = state.spinning ? 'SPINNING…' : `SPIN (${fmtMoney(bet)})`;
+    spinBtn.title = 'Pull Spin (or press Space)';
 
     freeSpinBtn.disabled = locked || state.wallet.freeSpins <= 0;
     freeSpinBtn.textContent = state.wallet.freeSpins > 0
@@ -873,7 +903,14 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       if (state.bonus && !state.bonus.ended) renderBonusOverlay();
     } else if (res.payout > 0) {
       playSfx('win');
-      setBanner(`🔥 WINNER! +${fmtMoney(res.payout)} AggieBucks!`, 'win');
+      const lead = Array.isArray(res.stops) ? res.stops[0] : '';
+      if (res.cabinetId === 'COW_JACKPOT' && (lead === 'GOLDEN_COW' || lead === 'MILK_JUG')) {
+        playSfx('cowMoo');
+        launchConfetti(2200);
+        setBanner(`🐄 DAIRY WINNER! +${fmtMoney(res.payout)} AggieBucks!`, 'win');
+      } else {
+        setBanner(`🔥 WINNER! +${fmtMoney(res.payout)} AggieBucks!`, 'win');
+      }
     } else {
       setBanner('No match — spin again!');
     }
@@ -1075,9 +1112,17 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       if (document.querySelector('[data-aggie-top-modal="open"]')) return;
       e.preventDefault();
       close();
-    } else if (e.code === 'Space' && state.bonus && !state.bonus.ended && !e.repeat) {
-      e.preventDefault();
-      bus.emit('slots:bonusSmash', {});
+    } else if (e.code === 'Space' && !e.repeat) {
+      if (document.querySelector('[data-aggie-top-modal="open"]')) return;
+      if (state.bonus && !state.bonus.ended) {
+        e.preventDefault();
+        bus.emit('slots:bonusSmash', {});
+      } else if (!state.spinning && !state.bonus) {
+        e.preventDefault();
+        const cab = currentCabinet();
+        const useFree = state.wallet.aggieBucks < state.bets[cab.id] && state.wallet.freeSpins > 0;
+        triggerSpin(useFree);
+      }
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -1093,8 +1138,13 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     bus.on('slots:bonusEnd', (d) => handleBonusEnd(d)),
     bus.on('jackpot:update', (d) => {
       if (Number.isFinite(d?.pot)) {
+        const grew = d.pot > state.jackpotPot;
         state.jackpotPot = d.pot;
         jackpotEl.textContent = fmtMoney(state.jackpotPot);
+        if (grew && state.open) {
+          jackpotEl.classList.add('is-pop');
+          setTimeout(() => jackpotEl.classList.remove('is-pop'), 220);
+        }
       }
     }),
     bus.on('jackpot:remoteWon', () => {

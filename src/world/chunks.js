@@ -4,7 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
-import {loadCampus,campusChunks} from './campus.js';
+import { loadCampus, campusChunks, RESERVED_ZONES } from './campus.js';
 import {
   WORLD_ORIGIN,
   CAMPUS_LANDMARKS,
@@ -16,6 +16,59 @@ import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 const P = STYLE_GUIDE.palette;
 const BUDGET = STYLE_GUIDE.performanceBudgets;
 const CHUNK_SIZE = WORLD_ORIGIN.chunkSizeMeters; // 250m
+const RAMP_CLEAR_ZONES = RESERVED_ZONES.filter((z) => z.kind === 'ramp');
+
+function isValidCollider(box) {
+  return Boolean(
+    box &&
+    Number.isFinite(box.minX) &&
+    Number.isFinite(box.maxX) &&
+    Number.isFinite(box.minZ) &&
+    Number.isFinite(box.maxZ) &&
+    box.maxX - box.minX >= 0.25 &&
+    box.maxZ - box.minZ >= 0.25,
+  );
+}
+
+function aabbOverlaps(a, b, margin = 0) {
+  return (
+    a.minX < b.maxX + margin &&
+    a.maxX + margin > b.minX &&
+    a.minZ < b.maxZ + margin &&
+    a.maxZ + margin > b.minZ
+  );
+}
+
+/** Liang-Barsky 2D segment vs AABB intersection test */
+function segmentIntersectsAabb(x0, z0, x1, z1, box) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const edges = [
+    [-dx, x0 - box.minX],
+    [dx, box.maxX - x0],
+    [-dz, z0 - box.minZ],
+    [dz, box.maxZ - z0],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = edges[i][0];
+    const q = edges[i][1];
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
 
 // Deterministic small hash for subtle color / tree variation
 function hashVal(x, z) {
@@ -155,19 +208,67 @@ function appendConeTier(b, cx, baseY, cz, radius, height, sides, color) {
   }
 }
 
+/** Clean a 2D polygon ring: remove consecutive near-duplicate vertices and normalize signed area sign */
+function cleanRing(rawRing, wantPositiveArea) {
+  if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
+  const pts = [];
+  for (let i = 0; i < rawRing.length; i++) {
+    const p = rawRing[i];
+    const x = Array.isArray(p) ? Number(p[0]) : Number(p?.x);
+    const z = Array.isArray(p) ? Number(p[1]) : Number(p?.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    if (pts.length > 0 && Math.hypot(x - pts[pts.length - 1][0], z - pts[pts.length - 1][1]) < 0.05) {
+      continue;
+    }
+    pts.push([x, z]);
+  }
+  while (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.05) {
+    pts.pop();
+  }
+  // Strip zero-area hairline spikes (A -> B -> A where prev & next vertices coincide within 8cm)
+  let strippedSpike = true;
+  while (strippedSpike && pts.length > 3) {
+    strippedSpike = false;
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[(i - 1 + pts.length) % pts.length];
+      const next = pts[(i + 1) % pts.length];
+      if (Math.hypot(prev[0] - next[0], prev[1] - next[1]) < 0.08) {
+        pts.splice(i, 1);
+        if (pts.length > 3) {
+          const idx = i % pts.length;
+          const prev2 = pts[(idx - 1 + pts.length) % pts.length];
+          if (Math.hypot(pts[idx][0] - prev2[0], pts[idx][1] - prev2[1]) < 0.08) {
+            pts.splice(idx, 1);
+          }
+        }
+        strippedSpike = true;
+        break;
+      }
+    }
+  }
+  if (pts.length < 3) return null;
+
+  let area2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i];
+    const [x1, z1] = pts[(i + 1) % pts.length];
+    area2 += x0 * z1 - x1 * z0;
+  }
+  if (Math.abs(area2) < 0.001) return null;
+  if ((wantPositiveArea && area2 < 0) || (!wantPositiveArea && area2 > 0)) {
+    pts.reverse();
+  }
+  return pts;
+}
+
 /** Normalize a building entry from JSON into { footprint: [[x,z],...], height, style, aabb } */
 function normalizeBuilding(raw) {
   if (!raw) return null;
   let pts = raw.footprint || raw.polygon || raw.points || raw.pts;
 
   if (Array.isArray(pts) && pts.length >= 3) {
-    pts = pts.map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p.x), Number(p.z)]));
-    // Strip duplicate closing vertex if present
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    if (pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.05) {
-      pts = pts.slice(0, -1);
-    }
+    pts = cleanRing(pts, true);
+    if (!pts) return null;
   } else {
     // Box-format building { x, z, w/width, d/depth, h/height, rot/yaw }
     const cx = Number(raw.x ?? raw.cx ?? 0);
@@ -185,20 +286,20 @@ function normalizeBuilding(raw) {
       [hw, hd],
       [-hw, hd],
     ];
-    pts = corners.map(([lx, lz]) => [cx + lx * c - lz * s, cz + lx * s + lz * c]);
+    pts = cleanRing(
+      corners.map(([lx, lz]) => [cx + lx * c - lz * s, cz + lx * s + lz * c]),
+      true,
+    );
+    if (!pts) return null;
   }
 
-  if (pts.length < 3) return null;
-
-  // Ensure positive signed area in XZ so outward normals are consistent
-  let area2 = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x0, z0] = pts[i];
-    const [x1, z1] = pts[(i + 1) % pts.length];
-    area2 += x0 * z1 - x1 * z0;
+  // Normalize courtyard holes to negative signed area (opposite of outer ring) so inner walls face into courtyards
+  const rawHoles = Array.isArray(raw.holes) ? raw.holes : [];
+  const holes = [];
+  for (let i = 0; i < rawHoles.length; i++) {
+    const cleaned = cleanRing(rawHoles[i], false);
+    if (cleaned) holes.push(cleaned);
   }
-  if (Math.abs(area2) < .001) return null;
-  if (area2 < 0) pts = [...pts].reverse();
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -216,13 +317,24 @@ function normalizeBuilding(raw) {
     sumZ += z;
   }
 
+  if (
+    !Number.isFinite(minX) ||
+    !Number.isFinite(maxX) ||
+    !Number.isFinite(minZ) ||
+    !Number.isFinite(maxZ) ||
+    maxX - minX < 0.25 ||
+    maxZ - minZ < 0.25
+  ) {
+    return null;
+  }
+
   const height = Math.max(3.2, Number(raw.height ?? raw.h ?? (raw.levels != null ? raw.levels * 3.5 : 8)));
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
     name:raw.name || '',
     campusId:typeof raw.photo==='boolean' ? raw.id : null,
-    footprint: pts, holes:raw.holes || [], pitched:raw.pitched, levels:raw.levels,
+    footprint: pts, holes, pitched:raw.pitched, levels:raw.levels,
     cx: sumX / pts.length,
     cz: sumZ / pts.length,
     height,
@@ -752,6 +864,8 @@ export function createChunkManager(scene, terrain, lighting) {
   const chunkMap = new Map();
   let roadSegments = [];
   let facesStreet=streetFronts([]);
+  let usingFallbackData = false;
+  let isCampusOnlyMode = false;
   /** @type {number} */
   let chunkSize = CHUNK_SIZE;
   let lastPlayerCx = Number.NaN;
@@ -762,6 +876,26 @@ export function createChunkManager(scene, terrain, lighting) {
   let totalTrees = 0;
 
   const getGround = (x, z) => (terrain && typeof terrain.getGroundHeight === 'function' ? terrain.getGroundHeight(x, z) : 0);
+
+  function overlapsAnyRamp(box) {
+    for (let i = 0; i < RAMP_CLEAR_ZONES.length; i++) {
+      if (aabbOverlaps(box, RAMP_CLEAR_ZONES[i], 0)) return true;
+    }
+    return false;
+  }
+
+  function overlapsAnyRoadCenterline(box) {
+    for (let i = 0; i < roadSegments.length; i++) {
+      const pts = roadSegments[i].points;
+      if (!Array.isArray(pts) || pts.length < 2) continue;
+      for (let k = 0; k < pts.length - 1; k++) {
+        if (segmentIntersectsAabb(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], box)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /** Build merged corridor roads, green bike lanes, Silo roundabouts, and Amtrak rails */
   function buildRoadNetwork(roads, roundabouts) {
@@ -948,8 +1082,15 @@ export function createChunkManager(scene, terrain, lighting) {
     return autoLampsByChunk;
   }
 
-  /** Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call) */
-  function buildChunkRecord(cx, cz, chunkData, autoLamps) {
+  /**
+   * Build one 250m chunk's full-detail group (<=4 draw calls) + silhouette mesh (1 draw call)
+   * @param {number} cx
+   * @param {number} cz
+   * @param {any} chunkData
+   * @param {any[] | undefined} autoLamps
+   * @param {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }> | null} [globalBuildingBoxes]
+   */
+  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingBoxes = null) {
     const key = `${cx},${cz}`;
     const fullGroup = new THREE.Group();
     fullGroup.name = `Chunk_${key}`;
@@ -973,7 +1114,20 @@ export function createChunkManager(scene, terrain, lighting) {
       const baseY = getGround(b.cx, b.cz);
       if(b.name==='Pence Gallery') { b.height=8.6; b.levels=2; }
       appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
-      colliders.push({...b.aabb,footprint:b.footprint,holes:b.holes});
+      if (
+        isValidCollider(b.aabb) &&
+        (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
+        (!usingFallbackData || !overlapsAnyRoadCenterline(b.aabb))
+      ) {
+        colliders.push({
+          ...b.aabb,
+          footprint: b.footprint,
+          holes: b.holes,
+          baseY,
+          topY: baseY + b.height,
+          height: b.height,
+        });
+      }
       totalBuildings++;
     }
 
@@ -1034,7 +1188,28 @@ export function createChunkManager(scene, terrain, lighting) {
       const l = rawLamps[i];
       const lx = Array.isArray(l) ? Number(l[0]) : Number(l.x ?? 0);
       const lz = Array.isArray(l) ? Number(l[1]) : Number(l.z ?? 0);
+      if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
       if (terrain?.isWater?.(lx, lz)) continue;
+      let blockedLamp = false;
+      const checkBoxes = globalBuildingBoxes || colliders;
+      for (let cIdx = 0; cIdx < checkBoxes.length; cIdx++) {
+        const col = checkBoxes[cIdx];
+        if (lx >= col.minX - 1.2 && lx <= col.maxX + 1.2 && lz >= col.minZ - 1.2 && lz <= col.maxZ + 1.2) {
+          blockedLamp = true;
+          break;
+        }
+      }
+      if (blockedLamp) continue;
+      if (!isCampusOnlyMode) {
+        for (let zIdx = 0; zIdx < RESERVED_ZONES.length; zIdx++) {
+          const rz = RESERVED_ZONES[zIdx];
+          if (lx >= rz.minX && lx <= rz.maxX && lz >= rz.minZ && lz <= rz.maxZ) {
+            blockedLamp = true;
+            break;
+          }
+        }
+        if (blockedLamp) continue;
+      }
       const baseY = getGround(lx, lz);
       const lh = Number(l.height ?? 5.6);
 
@@ -1160,15 +1335,24 @@ export function createChunkManager(scene, terrain, lighting) {
       || (data.chunks && typeof data.chunks === 'object' && Object.keys(data.chunks).length > 0)
     );
 
+    usingFallbackData = !hasChunks;
     if (!hasChunks) {
       data = createFallbackCorridorData();
     }
 
-    if (campusRecords) data=campusChunks(campusRecords);
-    else {
-      try { data=campusChunks(await loadCampus(),data); }
-      catch(error) { console.warn('Campus layer unavailable',error); }
+    if (campusRecords) {
+      data = campusChunks(campusRecords);
+      usingFallbackData = false;
+    } else {
+      try {
+        data = campusChunks(await loadCampus(), data);
+      } catch (error) {
+        console.warn('Campus layer unavailable', error);
+        usingFallbackData = true;
+        data = campusChunks([], data);
+      }
     }
+    isCampusOnlyMode = Boolean(data.campusOnly);
     clearChunks();
     chunkSize = Number(data.chunkSizeMeters ?? data.chunkSize ?? CHUNK_SIZE) || CHUNK_SIZE;
 
@@ -1197,19 +1381,31 @@ export function createChunkManager(scene, terrain, lighting) {
     const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
     const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
 
+    // Pre-collect all building AABBs across every chunk so roadside auto-lamps never clip cross-chunk buildings
+    /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
+    const globalBuildingBoxes = [];
+    for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+      const chBldgs = entries[eIdx][2]?.buildings;
+      if (!Array.isArray(chBldgs)) continue;
+      for (let bIdx = 0; bIdx < chBldgs.length; bIdx++) {
+        const nb = normalizeBuilding(chBldgs[bIdx]);
+        if (nb && isValidCollider(nb.aabb)) globalBuildingBoxes.push(nb.aabb);
+      }
+    }
+
     // Build every chunk from JSON
     const builtKeys = new Set();
     for (const [cx, cz, ch] of entries) {
       const key = `${cx},${cz}`;
       builtKeys.add(key);
-      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key));
+      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingBoxes);
     }
 
     // Ensure roadside lamp-only chunks along corridor roads also materialize
     for (const [key, lamps] of autoLampsByChunk) {
       if (builtKeys.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
-      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps);
+      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingBoxes);
     }
 
     // Activate initial chunks around spawn (0, 0)
@@ -1280,7 +1476,10 @@ export function createChunkManager(scene, terrain, lighting) {
         const cols = rec.colliders;
         for (let i = 0; i < cols.length; i++) {
           const c = cols[i];
+          if (!isValidCollider(c)) continue;
           if (c.maxX >= x - r && c.minX <= x + r && c.maxZ >= z - r && c.minZ <= z + r) {
+            if (!isCampusOnlyMode && overlapsAnyRamp(c)) continue;
+            if (usingFallbackData && overlapsAnyRoadCenterline(c)) continue;
             out.push(c);
           }
         }

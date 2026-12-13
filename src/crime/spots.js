@@ -7,7 +7,7 @@ import { PARODY_TARGETS, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts
 
 const at = (o) => latLonToWorld(o.lat, o.lon);
 
-/** kind: REGISTER | BATHROOM | COUNTERFEIT | COW | COFFEE | BIKE_RACK | FENCE | CHOP */
+/** kind: REGISTER | BATHROOM | COUNTERFEIT | COW | COFFEE | BIKE_RACK | FENCE | CHOP | CAMPUS_HEIST */
 export const SPOTS = [];
 
 for (const s of Object.values(PARODY_TARGETS)) {
@@ -23,10 +23,7 @@ for (const s of Object.values(PARODY_TARGETS)) {
   SPOTS.push({ id: `${s.id}:COUNTER`, kind: 'COUNTERFEIT', storeId: s.id, x: x - 6, z, radius: 3, name: `${s.displayName} counter` });
 }
 
-const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
-[[-16, -8], [-6, 10], [4, -12], [14, 6], [22, -4]].forEach(([dx, dz], i) => SPOTS.push({
-  id: `TERCERO_COW_${i}`, kind: 'COW', x: cows.x + dx, z: cows.z + dz, radius: 3, name: 'Tercero cow',
-}));
+// Cows are not fixed spots: crime tips the live wandering herd from 'cows:update' (src/world/ambient.js).
 
 const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
 SPOTS.push({ id: 'COHO_COFFEE', kind: 'COFFEE', x: mu.x + 10, z: mu.z + 4, radius: 4, name: 'CoHo' });
@@ -41,6 +38,14 @@ SPOTS.push({ id: 'ARBORETUM_FENCE', kind: 'FENCE', x: fence.x, z: fence.z, radiu
 
 const depot = at(CAMPUS_LANDMARKS.AMTRAK_DEPOT);
 SPOTS.push({ id: 'DEPOT_CHOP', kind: 'CHOP', x: depot.x, z: depot.z + 10, radius: 6, name: 'Depot chop shop' });
+
+const silo = at(CAMPUS_LANDMARKS.SILO_CASINO);
+SPOTS.push(
+  { id: 'MU_BOOKSTORE_CART', kind: 'CAMPUS_HEIST', x: mu.x - 18, z: mu.z - 8, radius: 4, name: 'MU Bookstore Textbook Cart', holdMs: 3200, payout: [180, 420], heatStars: 1, cooldownS: 150 },
+  { id: 'COHO_TIPJAR', kind: 'CAMPUS_HEIST', x: mu.x + 14, z: mu.z + 9, radius: 3.5, name: 'CoHo Espresso Tip Jar', holdMs: 2000, payout: [65, 150], heatStars: 1, cooldownS: 120 },
+  { id: 'TAPS_CITATION_VAULT', kind: 'CAMPUS_HEIST', x: 135, z: 235, radius: 4.5, name: 'TAPS Citation Lockbox', holdMs: 4800, payout: [500, 1350], heatStars: 2, cooldownS: 210 },
+  { id: 'SILO_FOOD_TRUCK', kind: 'CAMPUS_HEIST', x: silo.x + 28, z: silo.z + 18, radius: 4, name: 'Silo Food Truck Cashbox', holdMs: 3000, payout: [140, 340], heatStars: 1, cooldownS: 150 },
+);
 
 /** One sweeping camera per store, out front, covering the getaway path. */
 export const CAMERAS = Object.values(PARODY_TARGETS).map((s) => {

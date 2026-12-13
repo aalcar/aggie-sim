@@ -87,6 +87,13 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let sendJackpotWon = null;
   /** @type {SendAction} */
   let sendEmoteAction = null;
+  /** @type {SendAction} */
+  let sendTimeSyncAction = null;
+  /** @type {SendAction} */
+  let sendCowTipAction = null;
+  /** @type {number | null} */
+  let latestTimeOffset = null;
+  let lastRemoteCowToastMs = 0;
   let disposed = false;
 
   // Cached local state fallback from player:move events
@@ -101,7 +108,12 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   };
 
   function snapshotPeers() {
-    return [...peers.values()].map((p) => ({ ...p }));
+    /** @type {any[]} */
+    const out = [];
+    for (const p of peers.values()) {
+      out.push(Object.assign({}, p));
+    }
+    return out;
   }
 
   let lastEmitMs = 0;
@@ -167,8 +179,37 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     }),
     bus.on('jackpot:won', (d) => {
       const amount = Math.round(Number(d?.amount) || 0);
+      sendEmote('🐄');
       if (!sendJackpotWon || connectedPeerIds.size === 0) return;
       try { sendJackpotWon({ amount, winner: localName }); } catch { /* ignore */ }
+    }),
+    bus.on('emote:send', (d) => {
+      if (d?.emoji) sendEmote(d.emoji);
+    }),
+    bus.on('cow:tipped', (d) => {
+      if (!sendCowTipAction || connectedPeerIds.size === 0) return;
+      try {
+        sendCowTipAction({
+          spotId: typeof d?.spotId === 'string' ? d.spotId.slice(0, 32) : 'TERCERO_COW',
+          x: round2(d?.x),
+          z: round2(d?.z),
+          by: localName,
+        });
+      } catch { /* ignore */ }
+    }),
+    bus.on('time:broadcast', (d) => {
+      const offsetSeconds = Number(d?.offsetSeconds);
+      if (!Number.isFinite(offsetSeconds)) return;
+      latestTimeOffset = offsetSeconds;
+      if (!sendTimeSyncAction || connectedPeerIds.size === 0) return;
+      const hourFloat = Number(d?.hourFloat);
+      try {
+        sendTimeSyncAction({
+          offsetSeconds,
+          ...(Number.isFinite(hourFloat) ? { hourFloat } : {}),
+          setBy: localName,
+        });
+      } catch { /* ignore */ }
     }),
   ];
 
@@ -211,11 +252,15 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       const [sendJpC, getJpC] = room.makeAction('jpContrib');
       const [sendJpW, getJpW] = room.makeAction('jpWon');
       const [sendEm, getEm] = room.makeAction('emote');
+      const [sendTimeSync, getTimeSync] = room.makeAction('tSync');
+      const [sendCowTip, getCowTip] = room.makeAction('cowTip');
 
       sendStateAction = sendState;
       sendJackpotContrib = sendJpC;
       sendJackpotWon = sendJpW;
       sendEmoteAction = sendEm;
+      sendTimeSyncAction = sendTimeSync;
+      sendCowTipAction = sendCowTip;
 
       room.onPeerJoin((peerId) => {
         if (disposed) return;
@@ -238,6 +283,9 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
           });
         }
         try { sendState(buildLocalPacket(), peerId); } catch { /* ignore */ }
+        if (latestTimeOffset !== null) {
+          try { sendTimeSync({ offsetSeconds: latestTimeOffset, silent: true }, peerId); } catch { /* ignore */ }
+        }
         emitPeers(true);
       });
 
@@ -299,6 +347,41 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         emitPeers(true);
       });
 
+      getTimeSync((data) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const offsetSeconds = Number(data.offsetSeconds);
+        if (!Number.isFinite(offsetSeconds)) return;
+        latestTimeOffset = offsetSeconds;
+        const setBy = typeof data.setBy === 'string' ? data.setBy.slice(0, 28) : undefined;
+        bus.emit('time:remoteSync', { offsetSeconds, setBy });
+        if (!data.silent) {
+          bus.emit('toast', {
+            text: `⏰ ${setBy || 'A peer'} synced Davis time!`,
+            tone: 'info',
+          });
+        }
+      });
+
+      getCowTip((data, peerId) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const existing = peers.get(peerId);
+        const by = typeof data.by === 'string'
+          ? data.by.slice(0, 28)
+          : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
+        const x = Number.isFinite(Number(data.x)) ? Number(data.x) : 0;
+        const z = Number.isFinite(Number(data.z)) ? Number(data.z) : 0;
+        const spotId = typeof data.spotId === 'string' ? data.spotId.slice(0, 32) : 'TERCERO_COW';
+        bus.emit('cow:remoteTipped', { peerId, by, spotId, x, z });
+        const now = Date.now();
+        if (now - lastRemoteCowToastMs > 4500) {
+          lastRemoteCowToastMs = now;
+          bus.emit('toast', {
+            text: `🐄 ${by} just tipped a Tercero dairy cow!`,
+            tone: 'info',
+          });
+        }
+      });
+
       emitPeers(true);
     } catch {
       status = 'solo';
@@ -345,6 +428,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       offs.forEach((f) => f());
       try { room?.leave?.(); } catch { /* ignore */ }
       room = null;
+      sendTimeSyncAction = null;
+      sendCowTipAction = null;
       peers.clear();
       connectedPeerIds.clear();
     },
