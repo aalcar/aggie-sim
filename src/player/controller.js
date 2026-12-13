@@ -14,6 +14,10 @@ import {
   getColliderCeilingY,
 } from './collisions.js';
 import {
+  BIKE_COLOR_HEX,
+  HOODIE_COLOR_HEX,
+  resolveColorHex,
+  isCowColor,
   buildPlayerVisuals,
   syncGarageVisuals,
   createParticleEmitter,
@@ -1527,6 +1531,39 @@ export function createPlayerController({
 
   function getState() {
     const snap = stunts.getSnapshot();
+    const rawStyle = bikeSpec.frameStyle || 'rusty';
+    const bikeFrame = (hasCargoEbike || nitroActive) && rawStyle === 'rusty' ? 'cargo' : rawStyle;
+    const defaultFrameHex =
+      bikeFrame === 'cargo'
+        ? P.aggieNavy
+        : bikeFrame === 'cruiser'
+          ? P.aggieGold
+          : bikeFrame === 'bmx'
+            ? 0xd93829
+            : bikeFrame === 'fixie'
+              ? 0x1e2430
+              : 0x9b4b2b;
+    const bikeCowPrint = isCowColor(bikeColorVal);
+    const bikeHex = bikeCowPrint ? 0xf7f5ef : resolveColorHex(bikeColorVal, BIKE_COLOR_HEX, defaultFrameHex);
+    const hoodieHex = resolveColorHex(hoodieColorVal, HOODIE_COLOR_HEX, P.aggieNavy);
+    const activeTrick =
+      snap.grindMode === 'feeble'
+        ? 'feeble'
+        : snap.grindMode === '50-50'
+          ? '50-50'
+          : snap.barspinAnim > 0.02
+            ? 'bar'
+            : snap.tailwhipAnim > 0.02
+              ? 'whip'
+              : snap.supermanHold > 0.2
+                ? 'super'
+                : snap.tabletopHold > 0.2
+                  ? 'table'
+                  : snap.manualMode === 'manual'
+                    ? 'manual'
+                    : snap.manualMode === 'nose'
+                      ? 'nose'
+                      : '';
     return {
       x: phys.x,
       y: phys.y,
@@ -1556,6 +1593,16 @@ export function createPlayerController({
       tokensCollected,
       lightsOn,
       equippedBike: equippedBikeId,
+      bikeFrame,
+      bikeHex,
+      bikeCowPrint,
+      hoodieHex,
+      accessory: accessoryId,
+      airSpin: pose.visualSpin,
+      airFlip: pose.visualFlip,
+      leanRoll: pose.visualRoll + pose.currentLean + (phys.isBiking ? snap.tabletopHold * 0.92 : 0),
+      wheeliePitch: pose.wheeliePitch,
+      activeTrick,
     };
   }
 

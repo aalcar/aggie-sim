@@ -55,6 +55,43 @@ function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+const VALID_FRAMES = new Set(['rusty', 'fixie', 'bmx', 'cargo', 'cruiser']);
+const VALID_ACCESSORIES = new Set(['none', 'crate', 'underglow', 'cowbell', 'crown']);
+const VALID_TRICKS = new Set(['', 'bar', 'whip', 'super', 'table', '50-50', 'feeble', 'manual', 'nose']);
+const VALID_BOSS_KINDS = new Set(['awaken', 'state', 'hit', 'defeat']);
+const VALID_BOSS_REASONS = new Set(['', 'trick', 'orb', 'bell', 'spray']);
+
+/** @param {any} v */
+function sanitizeFrame(v) {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return VALID_FRAMES.has(s) ? s : 'rusty';
+}
+
+/** @param {any} v */
+function sanitizeAccessory(v) {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return VALID_ACCESSORIES.has(s) ? s : 'none';
+}
+
+/** @param {any} v */
+function sanitizeTrick(v) {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return VALID_TRICKS.has(s) ? s : '';
+}
+
+/** @param {any} v @returns {number | null} */
+function sanitizeHex(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const n = Math.round(v);
+  return n >= 0 && n <= 0xffffff ? n : null;
+}
+
+/** @param {any} v @param {number} lo @param {number} hi @param {number} [fallback] */
+function clampNum(v, lo, hi, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+}
+
 async function loadTrystero() {
   try {
     const mod = await import('trystero/nostr');
@@ -91,12 +128,25 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let sendTimeSyncAction = null;
   /** @type {SendAction} */
   let sendCowTipAction = null;
+  /** @type {SendAction} */
+  let sendStuntHiAction = null;
+  /** @type {SendAction} */
+  let sendEggBossAction = null;
   /** @type {number | null} */
   let latestTimeOffset = null;
   let lastRemoteCowToastMs = 0;
+  let lobbyBestScore = 0;
+  let lobbyBestHolder = '';
+  let localBestSent = 0;
+  let lastStuntSendMs = 0;
+  let lastRemoteStuntToastMs = 0;
+  const peerStuntCooldown = new Map();
+  /** @type {{ active: boolean, x: number, z: number, hp: number, maxHp: number, dizzy: boolean } | null} */
+  let latestBossSnapshot = null;
   let disposed = false;
 
-  // Cached local state fallback from player:move events
+  // Cached local state fallback from player:move / garage:update events
+  /** @type {{ x: number, y: number, z: number, yaw: number, isBiking: boolean, carryingRegisterId: string | null, heatStars: number, bikeFrame: string, bikeHex: number | null, bikeCowPrint: boolean, hoodieHex: number | null, accessory: string, isAirborne: boolean, airSpin: number, airFlip: number, leanRoll: number, wheeliePitch: number, activeTrick: string }} */
   const cachedLocal = {
     x: 0,
     y: 0,
@@ -105,6 +155,17 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     isBiking: false,
     carryingRegisterId: null,
     heatStars: 0,
+    bikeFrame: 'rusty',
+    bikeHex: null,
+    bikeCowPrint: false,
+    hoodieHex: null,
+    accessory: 'none',
+    isAirborne: false,
+    airSpin: 0,
+    airFlip: 0,
+    leanRoll: 0,
+    wheeliePitch: 0,
+    activeTrick: '',
   };
 
   function snapshotPeers() {
@@ -135,6 +196,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     let raw = null;
     try { raw = typeof getPlayerState === 'function' ? getPlayerState() : null; } catch { raw = null; }
     const src = raw && typeof raw === 'object' ? { ...cachedLocal, ...raw } : cachedLocal;
+    const trick = sanitizeTrick(src.activeTrick);
     return {
       x: round2(src.x),
       y: round2(src.y),
@@ -143,6 +205,17 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       isBiking: Boolean(src.isBiking),
       carryingRegisterId: src.carryingRegisterId || null,
       heatStars: Math.max(0, Math.min(5, Math.round(Number(src.heatStars) || 0))),
+      frame: sanitizeFrame(src.bikeFrame),
+      bHex: sanitizeHex(src.bikeHex),
+      cow: Boolean(src.bikeCowPrint),
+      hHex: sanitizeHex(src.hoodieHex),
+      acc: sanitizeAccessory(src.accessory),
+      air: Boolean(src.isAirborne && trick !== '50-50' && trick !== 'feeble'),
+      spin: round2(clampNum(src.airSpin, -64, 64, 0)),
+      flip: round2(clampNum(src.airFlip, -64, 64, 0)),
+      roll: round2(clampNum(src.leanRoll, -3.2, 3.2, 0)),
+      pitch: round2(clampNum(src.wheeliePitch, -3.2, 3.2, 0)),
+      trick,
       name: localName,
     };
   }
@@ -171,6 +244,71 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     }),
     bus.on('heat:change', (d) => {
       if (Number.isFinite(d?.stars)) cachedLocal.heatStars = d.stars;
+    }),
+    bus.on('garage:update', (d) => {
+      if (!d) return;
+      if (typeof d.bikeSpec?.frameStyle === 'string') {
+        cachedLocal.bikeFrame = sanitizeFrame(d.bikeSpec.frameStyle);
+      }
+      if (typeof d.accessory === 'string') {
+        cachedLocal.accessory = sanitizeAccessory(d.accessory);
+      }
+    }),
+    bus.on('stunt:bank', (d) => {
+      if (!d || d.bailed) return;
+      const pts = Math.round(Number(d.totalPoints) || 0);
+      const mult = Math.max(1, Math.min(99, Math.round(Number(d.multiplier) || 1)));
+      if (pts > lobbyBestScore) {
+        lobbyBestScore = pts;
+        lobbyBestHolder = localName;
+      }
+      const now = Date.now();
+      if (pts >= 1000 && (pts > localBestSent || pts >= 2500) && now - lastStuntSendMs >= 2500) {
+        localBestSent = Math.max(localBestSent, pts);
+        lastStuntSendMs = now;
+        if (sendStuntHiAction && connectedPeerIds.size > 0) {
+          try {
+            sendStuntHiAction({
+              pts: Math.min(9999999, pts),
+              mult,
+              trick: String(d.bestTrick || 'FREESTYLE').slice(0, 36),
+              by: localName,
+            });
+          } catch { /* ignore */ }
+        }
+      }
+    }),
+    bus.on('egghead:bossState', (d) => {
+      if (d?.active) {
+        latestBossSnapshot = {
+          active: true,
+          x: round2(d.x),
+          z: round2(d.z),
+          hp: Math.round(Number(d.hp) || 0),
+          maxHp: Math.round(Number(d.maxHp) || 100),
+          dizzy: Boolean(d.dizzy),
+        };
+      } else {
+        latestBossSnapshot = null;
+      }
+    }),
+    bus.on('egghead:coopSync', (d) => {
+      if (!d || !sendEggBossAction || connectedPeerIds.size === 0) return;
+      const kind = String(d.kind || '').slice(0, 12);
+      if (!VALID_BOSS_KINDS.has(kind)) return;
+      try {
+        sendEggBossAction({
+          kind,
+          x: round2(d.x),
+          z: round2(d.z),
+          hp: Math.max(0, Math.min(1000, Math.round(Number(d.hp) || 0))),
+          maxHp: Math.max(100, Math.min(1000, Math.round(Number(d.maxHp) || 100))),
+          dmg: Math.max(0, Math.min(120, Math.round(Number(d.dmg) || 0))),
+          reason: VALID_BOSS_REASONS.has(String(d.reason || '')) ? String(d.reason || '') : '',
+          dizzy: Boolean(d.dizzy),
+          by: localName,
+        });
+      } catch { /* ignore */ }
     }),
     bus.on('jackpot:contribute', (d) => {
       const amount = Number(d?.amount);
@@ -254,6 +392,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       const [sendEm, getEm] = room.makeAction('emote');
       const [sendTimeSync, getTimeSync] = room.makeAction('tSync');
       const [sendCowTip, getCowTip] = room.makeAction('cowTip');
+      const [sendStuntHi, getStuntHi] = room.makeAction('stuntHi');
+      const [sendEggBoss, getEggBoss] = room.makeAction('eggBoss');
 
       sendStateAction = sendState;
       sendJackpotContrib = sendJpC;
@@ -261,6 +401,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       sendEmoteAction = sendEm;
       sendTimeSyncAction = sendTimeSync;
       sendCowTipAction = sendCowTip;
+      sendStuntHiAction = sendStuntHi;
+      sendEggBossAction = sendEggBoss;
 
       room.onPeerJoin((peerId) => {
         if (disposed) return;
@@ -277,6 +419,18 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
             isBiking: false,
             carryingRegisterId: null,
             heatStars: 0,
+            frame: 'rusty',
+            bHex: null,
+            cow: false,
+            hHex: null,
+            acc: 'none',
+            air: false,
+            spin: 0,
+            flip: 0,
+            roll: 0,
+            pitch: 0,
+            trick: '',
+            bestScore: 0,
             lastSeen: Date.now(),
             emote: null,
             emoteAt: 0,
@@ -286,12 +440,26 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         if (latestTimeOffset !== null) {
           try { sendTimeSync({ offsetSeconds: latestTimeOffset, silent: true }, peerId); } catch { /* ignore */ }
         }
+        if (latestBossSnapshot?.active && latestBossSnapshot.hp > 0) {
+          try {
+            sendEggBoss({
+              kind: 'state',
+              x: latestBossSnapshot.x,
+              z: latestBossSnapshot.z,
+              hp: latestBossSnapshot.hp,
+              maxHp: latestBossSnapshot.maxHp,
+              dizzy: latestBossSnapshot.dizzy,
+              by: localName,
+            }, peerId);
+          } catch { /* ignore */ }
+        }
         emitPeers(true);
       });
 
       room.onPeerLeave((peerId) => {
         if (disposed) return;
         connectedPeerIds.delete(peerId);
+        peerStuntCooldown.delete(peerId);
         if (peers.delete(peerId)) emitPeers(true);
       });
 
@@ -310,6 +478,18 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
           isBiking: Boolean(data.isBiking),
           carryingRegisterId: typeof data.carryingRegisterId === 'string' ? data.carryingRegisterId.slice(0, 32) : null,
           heatStars: Math.max(0, Math.min(5, Math.round(Number(data.heatStars) || 0))),
+          frame: data.frame !== undefined ? sanitizeFrame(data.frame) : (prev?.frame || 'rusty'),
+          bHex: data.bHex !== undefined ? sanitizeHex(data.bHex) : (prev?.bHex ?? null),
+          cow: data.cow !== undefined ? Boolean(data.cow) : Boolean(prev?.cow),
+          hHex: data.hHex !== undefined ? sanitizeHex(data.hHex) : (prev?.hHex ?? null),
+          acc: data.acc !== undefined ? sanitizeAccessory(data.acc) : (prev?.acc || 'none'),
+          air: Boolean(data.air),
+          spin: clampNum(data.spin, -64, 64, 0),
+          flip: clampNum(data.flip, -64, 64, 0),
+          roll: clampNum(data.roll, -3.2, 3.2, 0),
+          pitch: clampNum(data.pitch, -3.2, 3.2, 0),
+          trick: sanitizeTrick(data.trick),
+          bestScore: prev?.bestScore || 0,
           lastSeen: Date.now(),
           emote: prev?.emote || null,
           emoteAt: prev?.emoteAt || 0,
@@ -382,6 +562,75 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         }
       });
 
+      getStuntHi((data, peerId) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const pts = Math.round(Number(data.pts) || 0);
+        if (!(pts >= 500 && pts <= 9999999)) return;
+        const now = Date.now();
+        if (now - (peerStuntCooldown.get(peerId) || 0) < 2000) return;
+        peerStuntCooldown.set(peerId, now);
+
+        const existing = peers.get(peerId);
+        const by = typeof data.by === 'string'
+          ? data.by.slice(0, 28)
+          : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
+        const mult = Math.max(1, Math.min(99, Math.round(Number(data.mult) || 1)));
+        const trick = String(data.trick || 'FREESTYLE').slice(0, 36);
+        if (existing) {
+          existing.bestScore = Math.max(existing.bestScore || 0, pts);
+          existing.lastSeen = now;
+        }
+        const isLobbyRecord = pts > lobbyBestScore;
+        if (isLobbyRecord) {
+          lobbyBestScore = pts;
+          lobbyBestHolder = by;
+        }
+        bus.emit('stunt:remoteHighScore', {
+          peerId,
+          by,
+          totalPoints: pts,
+          multiplier: mult,
+          bestTrick: trick,
+          isLobbyRecord,
+          lobbyBestScore,
+        });
+        if (now - lastRemoteStuntToastMs > 2500) {
+          lastRemoteStuntToastMs = now;
+          bus.emit('toast', {
+            text: isLobbyRecord
+              ? `🏆 NEW LOBBY RECORD! ${by} landed ${pts.toLocaleString()} PTS (×${mult} • ${trick})!`
+              : `🚲 ${by} banked ${pts.toLocaleString()} PTS (×${mult} • ${trick})!`,
+            tone: isLobbyRecord ? 'good' : 'info',
+          });
+        }
+      });
+
+      getEggBoss((data, peerId) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const kind = String(data.kind || '');
+        if (!VALID_BOSS_KINDS.has(kind)) return;
+        const existing = peers.get(peerId);
+        const by = typeof data.by === 'string'
+          ? data.by.slice(0, 28)
+          : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
+        const maxHp = Math.max(100, Math.min(1000, Math.round(Number(data.maxHp) || 100)));
+        const hp = Math.max(0, Math.min(maxHp, Math.round(Number(data.hp) || 0)));
+        const dmg = Math.max(0, Math.min(120, Math.round(Number(data.dmg) || 0)));
+        const reason = VALID_BOSS_REASONS.has(String(data.reason || '')) ? String(data.reason || '') : '';
+        bus.emit('egghead:remoteSync', {
+          peerId,
+          by,
+          kind,
+          x: clampNum(data.x, -5000, 30000, 14),
+          z: clampNum(data.z, -5000, 30000, 150),
+          hp,
+          maxHp,
+          dmg,
+          reason,
+          dizzy: Boolean(data.dizzy),
+        });
+      });
+
       emitPeers(true);
     } catch {
       status = 'solo';
@@ -416,6 +665,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         localName,
         status,
         peerCount: peers.size,
+        lobbyBestScore,
+        lobbyBestHolder,
       };
     },
     sendEmote,
@@ -430,8 +681,11 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       room = null;
       sendTimeSyncAction = null;
       sendCowTipAction = null;
+      sendStuntHiAction = null;
+      sendEggBossAction = null;
       peers.clear();
       connectedPeerIds.clear();
+      peerStuntCooldown.clear();
     },
   };
 }
