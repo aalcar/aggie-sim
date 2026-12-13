@@ -77,6 +77,33 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let baseDistance = 10.5;  // User-controlled zoom distance in [6, 18]
   let currentDist = 10.5;
 
+  // Dynamic speed FOV & micro camera shake
+  let targetFov = 60;
+  let currentFov = 60;
+  let shakeIntensity = 0;
+  let shakeTimeLeft = 0;
+  let shakeDuration = 0;
+  let shakeClock = 0;
+
+  function setSpeedRatio(ratio = 0) {
+    const r = THREE.MathUtils.clamp(Number(ratio) || 0, 0, 1.4);
+    if (r <= 1.0) {
+      targetFov = 60 + r * 16; // 60 -> 76
+    } else {
+      const over = Math.min(1, (r - 1.0) / 0.35);
+      targetFov = 76 + over * 8; // 76 -> 84 at 1.35+
+    }
+  }
+
+  function addShake(intensity = 0.4, duration = 0.28) {
+    const add = Math.max(0, Number(intensity) || 0);
+    if (add <= 0) return;
+    const dur = Math.max(0.05, Number(duration) || 0.28);
+    shakeIntensity = Math.min(1.2, shakeIntensity + add);
+    shakeTimeLeft = Math.max(shakeTimeLeft, dur);
+    shakeDuration = Math.max(shakeDuration, shakeTimeLeft);
+  }
+
   const smoothCamPos = new THREE.Vector3(0, 6, 12);
   const smoothLookAt = new THREE.Vector3(0, 1.8, 0);
   const desiredCamPos = new THREE.Vector3();
@@ -226,6 +253,30 @@ export function createEngine({ container = null, lighting = null, terrain = null
     }
 
     camera.position.copy(smoothCamPos);
+
+    // Subtle high-frequency micro camera shake (applied strictly after copy so smoothCamPos never drifts)
+    if (shakeTimeLeft > 0 && shakeIntensity > 0.001) {
+      shakeClock += safeDt;
+      shakeTimeLeft = Math.max(0, shakeTimeLeft - safeDt);
+      const frac = shakeDuration > 0 ? (shakeTimeLeft / shakeDuration) : 0;
+      const amp = shakeIntensity * frac * frac * 0.42;
+      camera.position.x += (Math.sin(shakeClock * 63.7) * 0.65 + Math.cos(shakeClock * 107.3) * 0.35) * amp;
+      camera.position.y += (Math.cos(shakeClock * 71.9) * 0.65 + Math.sin(shakeClock * 119.1) * 0.35) * amp * 0.85;
+      camera.position.z += (Math.sin(shakeClock * 53.3 + 1.3) * 0.65 + Math.cos(shakeClock * 97.7) * 0.35) * amp * 0.7;
+      if (shakeTimeLeft <= 0) {
+        shakeIntensity = 0;
+        shakeDuration = 0;
+      }
+    }
+
+    // Dynamic speed FOV smoothing — only rebuild projection matrix when delta > 0.02 deg
+    const fovLerp = 1 - Math.exp(-7.5 * safeDt);
+    currentFov += (targetFov - currentFov) * fovLerp;
+    if (Math.abs(currentFov - camera.fov) > 0.02) {
+      camera.fov = currentFov;
+      camera.updateProjectionMatrix();
+    }
+
     camera.lookAt(smoothLookAt);
   }
 
@@ -327,6 +378,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
     renderer,
     canvas,
     updateCamera,
+    setSpeedRatio,
+    addShake,
     getCameraYaw,
     wasLastPointerDrag,
     raycastClick,

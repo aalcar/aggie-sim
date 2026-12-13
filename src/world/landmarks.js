@@ -1300,11 +1300,15 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     storeSignMesh.rotation.y = -Math.PI / 2;
     sGroup.add(storeSignMesh);
 
-    // Side-projecting neon blade sign readable while biking down G Street
-    const bladeSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.8, 0.9)), storeSign.material);
-    bladeSign.position.set(1.2, 5.1, -4.15);
-    bladeSign.material.side = THREE.DoubleSide;
-    sGroup.add(bladeSign);
+    // Side-projecting neon blade sign readable from both North and South (no mirrored back text)
+    const bladeGeo = trackGeo(new THREE.PlaneGeometry(1.8, 0.9));
+    const bladeFront = new THREE.Mesh(bladeGeo, storeSign.material);
+    bladeFront.position.set(1.2, 5.1, -4.11);
+    sGroup.add(bladeFront);
+    const bladeBack = new THREE.Mesh(bladeGeo, storeSign.material);
+    bladeBack.position.set(1.2, 5.1, -4.19);
+    bladeBack.rotation.y = Math.PI;
+    sGroup.add(bladeBack);
 
     // Back Alley Restroom Door & Glowing "RESTROOM" Sign facing +X right at (x + 7, z)
     addBox(sGroup, 0.18, 2.35, 1.15, 6.24, 1.175, 0, mats.darkMetal, false, false);
