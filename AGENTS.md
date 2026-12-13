@@ -63,6 +63,8 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `ads:showing` | ads | `{ showing }` — pause game audio while true (Google H5 policy) |
 | `ads:offer` | casino | `{ placementId, cabinetId }` — player is broke: show the "+5 Free Spins" ad button |
 | `buff:nitro` | ads/crime | `{ active, secondsLeft }` |
+| `cow:guardian` | crime | `{ x, z }` — every 20th tipped cow; world spawns the giant Herd Enforcer near the player |
+| `player:knockback` | world | `{ dirX, dirZ, force, message? }` — controller ragdolls the player and launches them |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

@@ -658,6 +658,122 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   // =========================================================================
+  // HERD ENFORCER: colossal bull that answers every 20th tipped cow ('cow:guardian').
+  // Bursts out of the ground, charges, punts the player across campus, sinks away.
+  // =========================================================================
+  const GUARDIAN_SPEED = 34;
+  const enforcer = (() => {
+    const hide = trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1414, roughness: 0.85 }));
+    const patch = trackMat(new THREE.MeshStandardMaterial({ color: 0xe9e2d6, roughness: 0.8 }));
+    const bone = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.5 }));
+    const iron = trackMat(new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.3, metalness: 0.8 }));
+    const eye = trackMat(new THREE.MeshStandardMaterial({ color: 0xff2200, emissive: new THREE.Color(0xff2200), emissiveIntensity: 4 }));
+    const hornGeo = trackGeo(new THREE.ConeGeometry(1.1, 9, 10));
+    const spikeGeo = trackGeo(new THREE.ConeGeometry(0.6, 3, 6));
+    const eyeGeo = trackGeo(new THREE.SphereGeometry(0.7, 10, 10));
+    const ringGeo = trackGeo(new THREE.TorusGeometry(1.4, 0.3, 8, 18));
+    const part = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, parent = group) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      m.castShadow = true;
+      parent.add(m);
+      return m;
+    };
+    const group = new THREE.Group();
+    group.name = 'HerdEnforcer';
+    group.visible = false;
+    // Body (faces +Z): ~22 m tall, ~30 m long. Player is ~1.8 m.
+    part(unitBox, hide, 0, 14, 0, 14, 11, 28);
+    part(unitBox, hide, 0, 20, 6, 15, 6, 12);           // shoulder hump
+    part(unitBox, patch, 7.05, 14, -3, 0.2, 6, 9);       // hide patches
+    part(unitBox, patch, -7.05, 15, 4, 0.2, 5, 7);
+    for (let i = 0; i < 6; i++) part(spikeGeo, bone, 0, 23.5 + (i % 2) * 0.5, 10 - i * 3.5, 1, 1.2, 1); // spine spikes
+    const legs = [];
+    for (const [lx, lz] of [[-5, 10], [5, 10], [-5, -10], [5, -10]]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(lx, 9, lz);
+      group.add(pivot);
+      part(unitBox, hide, 0, -4.5, 0, 3.6, 9, 3.6, pivot);
+      part(unitBox, iron, 0, -8.6, 0, 4.2, 1, 4.2, pivot); // hooves
+      legs.push(pivot);
+    }
+    const head = new THREE.Group();
+    head.position.set(0, 17, 15.5);
+    group.add(head);
+    part(unitBox, hide, 0, 0, 3, 9, 8, 8, head);
+    part(unitBox, patch, 0, -1.8, 7.2, 6.5, 4, 1.2, head); // muzzle
+    part(ringGeo, iron, 0, -3.4, 7.9, 1, 1, 1, head);       // nose ring
+    part(eyeGeo, eye, -3, 1.6, 7.05, 1, 0.6, 0.6, head);
+    part(eyeGeo, eye, 3, 1.6, 7.05, 1, 0.6, 0.6, head);
+    for (const side of [-1, 1]) {
+      const horn = part(hornGeo, bone, side * 7, 4.5, 2, 1, 1, 1, head);
+      horn.rotation.set(0.5, 0, -side * 1.05);
+    }
+    const tail = part(unitBox, hide, 0, 16, -15, 1, 1, 9);
+    tail.rotation.x = 0.6;
+    const glow = new THREE.PointLight(0xff3010, 0, 60, 1.6);
+    glow.position.set(0, 18, 24);
+    group.add(glow);
+    root.add(group);
+    return { group, legs, head, tail, glow, phase: 'idle', t: 0, x: 0, z: 0, yaw: 0, hit: false };
+  })();
+
+  function summonEnforcer(px, pz) {
+    const ang = Math.random() * Math.PI * 2;
+    enforcer.x = px + Math.cos(ang) * 55;
+    enforcer.z = pz + Math.sin(ang) * 55;
+    enforcer.yaw = Math.atan2(px - enforcer.x, pz - enforcer.z);
+    enforcer.phase = 'rise';
+    enforcer.t = 0;
+    enforcer.hit = false;
+    enforcer.group.visible = true;
+  }
+
+  function updateEnforcer(dt) {
+    const e = enforcer;
+    if (e.phase === 'idle') return;
+    e.t += dt;
+    let sink = 0;
+    if (e.phase === 'rise') {
+      sink = (1 - Math.min(1, e.t / 1.6)) * 26;
+      e.head.rotation.x = -0.35 + Math.sin(e.t * 9) * 0.08; // roar shake
+      if (e.t >= 2.2) { e.phase = 'charge'; e.t = 0; }
+    } else if (e.phase === 'charge' || e.phase === 'leave') {
+      if (e.phase === 'charge' && lastPlayer.valid) {
+        e.yaw = lerpAngle(e.yaw, Math.atan2(lastPlayer.x - e.x, lastPlayer.z - e.z), Math.min(1, dt * 4));
+      }
+      e.x += Math.sin(e.yaw) * GUARDIAN_SPEED * dt;
+      e.z += Math.cos(e.yaw) * GUARDIAN_SPEED * dt;
+      e.head.rotation.x = 0.25; // horns down
+      if (e.phase === 'charge') {
+        const dx = lastPlayer.x - e.x, dz = lastPlayer.z - e.z;
+        if (!e.hit && (Math.hypot(dx, dz) < 16 || e.t > 6)) {
+          e.hit = true;
+          const l = Math.hypot(dx, dz) || 1;
+          bus.emit('player:knockback', {
+            dirX: dx / l || Math.sin(e.yaw), dirZ: dz / l || Math.cos(e.yaw), force: 38,
+            message: 'BOVINE JUSTICE. The herd has been avenged. 🐂💥',
+          });
+          e.phase = 'leave';
+          e.t = 0;
+        }
+      } else {
+        sink = Math.max(0, e.t - 1.2) * 22;
+        if (e.t > 2.6) { e.phase = 'idle'; e.group.visible = false; e.glow.intensity = 0; return; }
+      }
+      const gait = e.phase === 'leave' && e.t > 1.2 ? 0 : Math.sin(e.t * 11) * 0.55;
+      e.legs[0].rotation.x = e.legs[3].rotation.x = gait;
+      e.legs[1].rotation.x = e.legs[2].rotation.x = -gait;
+    }
+    e.tail.rotation.y = Math.sin(e.t * 6) * 0.5;
+    e.glow.intensity = 60 + Math.sin(e.t * 20) * 25;
+    const gY = safeGroundY(terrain, e.x, e.z);
+    e.group.position.set(e.x, gY - sink + (e.phase === 'charge' ? Math.abs(Math.sin(e.t * 11)) * 0.8 : 0), e.z);
+    e.group.rotation.y = e.yaw;
+  }
+
+  // =========================================================================
   // BUS SUBSCRIPTIONS
   // =========================================================================
   const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
@@ -687,6 +803,11 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       }
     };
     unsubs.push(bus.on('jackpot:won', onJackpotCelebration));
+    unsubs.push(bus.on('cow:guardian', (detail) => {
+      const px = Number.isFinite(detail?.x) ? detail.x : lastPlayer.x;
+      const pz = Number.isFinite(detail?.z) ? detail.z : lastPlayer.z;
+      summonEnforcer(px, pz);
+    }));
     unsubs.push(bus.on('jackpot:remoteWon', onJackpotCelebration));
   }
 
@@ -746,6 +867,8 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
         }
       }
     }
+
+    updateEnforcer(safeDt);
 
     // 2. Update Multiplayer Peers
     for (const entry of activePeers.values()) {

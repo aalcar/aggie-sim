@@ -1455,6 +1455,21 @@ export function createPlayerController({
       wheeliePitch = 0;
       carryingRegisterId = null;
     }),
+    bus.on('player:knockback', (d) => {
+      if (ride || isBusted || !d) return;
+      ragdollTimer = 0;
+      ragdollCooldown = 0;
+      triggerRagdoll(Number(d.dirX) || 0, Number(d.dirZ) || 0, d.message);
+      const f = Number.isFinite(d.force) ? d.force : 0;
+      if (f > 0) {
+        const l = Math.hypot(vx, vz) || 1;
+        vx = (vx / l) * f;
+        vz = (vz / l) * f;
+        vy = f * 0.55;
+        ragdollTimer = Math.max(ragdollTimer, 2.2);
+      }
+      engine?.addShake?.(1.1, 0.7);
+    }),
     bus.on('player:teleport', (d) => {
       if (ride) return;
       if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.z)) return;
