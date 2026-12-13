@@ -9,11 +9,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: prod-smoke
-  cancel-in-progress: false
 jobs:
   prod-smoke:
+    # Job-level, not workflow-level: every preview deploy fires a status event, and those skipped
+    # runs used to join a workflow-level group and cancel the queued real production check.
+    concurrency:
+      group: prod-smoke
+      cancel-in-progress: false
     if: >-
       github.event_name != 'status' ||
       (github.event.context == 'Vercel' && github.event.state == 'success' &&
