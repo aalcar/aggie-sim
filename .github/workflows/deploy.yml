@@ -2,7 +2,11 @@ name: deploy
 # One-click deploy for anyone with write access: Actions tab -> deploy -> Run workflow.
 # Deploys with the owner's VERCEL_TOKEN, so Vercel Hobby's "commit author must be the owner"
 # rule never blocks a teammate. Production only from main, only after the gate passes.
+# Vercel's Git integration is off (vercel.json): production ships from the hourly batch below,
+# so the Hobby cap of 100 deployments/day is never hit (max 24 scheduled + manual runs).
 on:
+  schedule:
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -13,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: deploy-${{ inputs.target }}
+  group: deploy-${{ inputs.target || 'production' }}
   cancel-in-progress: false
 jobs:
   deploy:
@@ -23,32 +27,54 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      TARGET: ${{ inputs.target || 'production' }}
     steps:
       - name: Preflight
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then echo "::error::VERCEL_TOKEN secret is not set (repo owner: gh secret set VERCEL_TOKEN)."; exit 1; fi
-          if [ "${{ inputs.target }}" = production ] && [ "${{ github.ref }}" != refs/heads/main ]; then echo "::error::Production deploys only from main."; exit 1; fi
+          if [ "$TARGET" = production ] && [ "${{ github.ref }}" != refs/heads/main ]; then echo "::error::Production deploys only from main."; exit 1; fi
       - uses: actions/checkout@v7
+      - name: Skip the hourly run if production already serves this commit
+        id: changed
+        run: |
+          [ "${{ github.event_name }}" = schedule ] || exit 0
+          LIVE=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v6/deployments?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&target=production&state=READY&limit=1" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')).deployments; console.log(d[0]?.meta?.githubCommitSha||'')") || LIVE=
+          if [ "$LIVE" = "$GITHUB_SHA" ]; then echo "Production already at $GITHUB_SHA."; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v7
+        if: steps.changed.outputs.skip != 'true'
         with: { node-version: 22 }
       - run: node tools/verify.mjs
+        if: steps.changed.outputs.skip != 'true'
       - name: Deploy
+        if: steps.changed.outputs.skip != 'true'
         id: deploy
         run: |
-          out=$(npx --yes vercel@latest deploy ${{ inputs.target == 'production' && '--prod' || '' }} --yes --token "$VERCEL_TOKEN" 2>&1) || { echo "$out"; exit 1; }
+          out=$(npx --yes vercel@latest deploy $([ "$TARGET" = production ] && echo --prod) --yes --token "$VERCEL_TOKEN" 2>&1) || { echo "$out"; exit 1; }
           echo "$out" | tail -5
           url=https://$(echo "$out" | grep -oE '[a-z0-9-]+\.vercel\.app' | head -1)  # newer CLI prints it without a scheme
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "### Deployed ${{ inputs.target }}: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Deployed $TARGET: $url" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke production
-        if: inputs.target == 'production'
+        id: smoke
+        if: steps.deploy.outcome == 'success' && env.TARGET == 'production'
         run: |
           npm i --no-save --no-package-lock playwright@1.49.1
           npx playwright install --with-deps chromium
           sleep 20
           node .github/scripts/smoke.mjs https://aggie-sim.vercel.app
+      - name: Roll back production
+        if: failure() && steps.smoke.conclusion == 'failure'
+        run: |
+          # Previous READY production deployment = second newest (newest is the one that just failed).
+          PREV=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v6/deployments?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&target=production&state=READY&limit=2" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')).deployments; if(!d[1]) process.exit(1); console.log(d[1].url)")
+          npx --yes vercel@latest rollback "$PREV" --yes --token "$VERCEL_TOKEN" --scope aalcars-projects
+          echo "::error::Production smoke failed: rolled back to the previous production deployment."
       - uses: actions/upload-artifact@v7
-        if: always() && inputs.target == 'production'
+        if: always() && env.TARGET == 'production'
         with:
           name: deploy-smoke-screenshots
           path: smoke-artifacts/
