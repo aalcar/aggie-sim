@@ -47,7 +47,7 @@ jobs:
           npx --yes vercel@latest rollback "$PREV" --yes --token "$VERCEL_TOKEN" --scope aalcars-projects
           echo "::error::Production smoke failed: rolled back to the previous production deployment."
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: prod-smoke-screenshots
