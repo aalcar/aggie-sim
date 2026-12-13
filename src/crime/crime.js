@@ -23,7 +23,7 @@ export const CRIME_TUNING = {
   bustDecisionS: 30, citationPerStar: 65,
   nitroMultiplier: 1.35,
   counterfeitHoldMs: 2000, counterfeitCooldownS: 90, counterfeitValue: [40, 90], counterfeitCatchChance: 0.35, storeOpenHour: 7,
-  cowHoldMs: 1500, cowCooldownS: 60, cowPayout: 10, cowWitnessChance: 0.25, cowGuardianEvery: 20,
+  cowHoldMs: 1500, cowCooldownS: 7, cowPayout: 10, cowWitnessChance: 0.25, cowGuardianEvery: 20,
   coffeeCost: 5, coffeeHoldMs: 800, caffeineSeconds: 60, caffeineMultiplier: 1.25,
   doubleHaulWindowS: 30,
 };
@@ -230,7 +230,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     cooldowns.set(spot.id, tuning.cowCooldownS);
     wallet.add(tuning.cowPayout);
     bus.emit('cow:tipped', { spotId: spot.id, x: spot.x, z: spot.z, cowIndex: spot.cowIndex });
-    toast(`Cow tipped. +$${tuning.cowPayout} (a dairy student paid you to stop).`, 'good');
+    toast(`Cow tipped (${(cowTips % tuning.cowGuardianEvery) + 1}/${tuning.cowGuardianEvery}). +$${tuning.cowPayout}`, 'good');
     done('COW_TIP', { value: tuning.cowPayout });
     if (rng() < tuning.cowWitnessChance) { heat.atLeast(1); toast('An Aggie Host saw that. 1★', 'bad'); }
     if (++cowTips % tuning.cowGuardianEvery === 0) {
