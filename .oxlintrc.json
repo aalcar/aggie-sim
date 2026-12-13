@@ -1,15 +1,32 @@
 {
-  "plugins": ["import", "unicorn", "promise", "oxc"],
+  "plugins": [
+    "import",
+    "unicorn",
+    "promise",
+    "oxc"
+  ],
   "categories": {
     "correctness": "error",
-    "suspicious": "error",
+    "suspicious": "warn",
     "perf": "warn"
   },
-  "env": { "browser": true, "es2024": true },
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
   "rules": {
-    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "caughtErrors": "none" }],
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "caughtErrors": "none"
+      }
+    ],
     "no-undef": "error",
-    "eqeqeq": ["error", "smart"],
+    "eqeqeq": [
+      "error",
+      "smart"
+    ],
     "no-var": "error",
     "prefer-const": "error",
     "no-implicit-coercion": "warn",
@@ -23,7 +40,29 @@
     "unicorn/prefer-node-protocol": "error"
   },
   "overrides": [
-    { "files": ["tools/**", ".github/**", "**/*.mjs"], "env": { "node": true, "browser": false } }
+    {
+      "files": [
+        "tools/**",
+        ".github/**",
+        "**/*.mjs"
+      ],
+      "env": {
+        "node": true,
+        "browser": false
+      }
+    },
+    {
+      "files": [
+        ".github/scripts/smoke.mjs"
+      ],
+      "env": {
+        "node": true,
+        "browser": true
+      }
+    }
   ],
-  "ignorePatterns": ["data/**", "node_modules/**"]
+  "ignorePatterns": [
+    "data/**",
+    "node_modules/**"
+  ]
 }

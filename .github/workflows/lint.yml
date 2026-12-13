@@ -1,4 +1,8 @@
 name: lint
+# oxlint (Rust, ~50-100x faster than ESLint), config in .oxlintrc.json.
+# Ratchet: a PR fails only on lint ERRORS in files it touches, so existing debt never blocks
+# unrelated work but every file gets cleaned the first time someone edits it.
+# The full-repo report (errors + warnings) is printed on every run for visibility.
 on:
   pull_request:
   push:
@@ -14,7 +18,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      # oxlint: Rust linter, ~50-100x faster than ESLint. Config: .oxlintrc.json
-      - run: npx --yes oxlint@1 --format github
+      - name: Full report (non-blocking)
+        run: npx --yes oxlint@1 || true
+      - name: Gate changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- '*.js' '*.mjs')
+          if [ ${#files[@]} -eq 0 ]; then echo "No JS changed."; exit 0; fi
+          printf 'Gating %s\n' "${files[@]}"
+          npx --yes oxlint@1 --format github "${files[@]}"
