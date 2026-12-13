@@ -197,7 +197,7 @@ export function batchArchitecture(group,disposables) {
   group.updateMatrixWorld(true);
   const inverse=group.matrixWorld.clone().invert();
   group.traverse(mesh=>{
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || mesh.userData?.dynamic) return;
     const key=mesh.geometry.uuid+mesh.material.uuid;
     if (!sets.has(key)) sets.set(key,[]);
     sets.get(key).push(mesh);
