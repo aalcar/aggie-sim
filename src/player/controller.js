@@ -889,6 +889,8 @@ export function createPlayerController({
   let caffeineTimer = 0;
   let methaneTimer = 0;
   let ragdollTimer = 0;
+  /** @type {{ x: number, z: number } | null} ballistic Herd Enforcer launch: no drag, no input until landing */
+  let launch = null;
   let ragdollCooldown = 0;
   let ragdollSpinVelX = 0;
   let ragdollSpinVelZ = 0;
@@ -1028,6 +1030,7 @@ export function createPlayerController({
     visualSpin = 0;
     visualFlip = 0;
     ragdollTimer = 0;
+    launch = null;
     ragdollCooldown = 0;
     ragdollAngleX = 0;
     ragdollAngleZ = 0;
@@ -1448,6 +1451,7 @@ export function createPlayerController({
       visualSpin = 0;
       visualFlip = 0;
       ragdollTimer = 0;
+      launch = null;
       ragdollCooldown = 0;
       ragdollAngleX = 0;
       ragdollAngleZ = 0;
@@ -1458,6 +1462,7 @@ export function createPlayerController({
     bus.on('player:knockback', (d) => {
       if (ride || isBusted || !d) return;
       ragdollTimer = 0;
+      launch = null;
       ragdollCooldown = 0;
       triggerRagdoll(Number(d.dirX) || 0, Number(d.dirZ) || 0, d.message);
       const f = Number.isFinite(d.force) ? d.force : 0;
@@ -1465,8 +1470,9 @@ export function createPlayerController({
         const l = Math.hypot(vx, vz) || 1;
         vx = (vx / l) * f;
         vz = (vz / l) * f;
-        vy = f * 0.55;
+        vy = Number.isFinite(d.lift) ? d.lift : f * 0.55;
         ragdollTimer = Math.max(ragdollTimer, 2.2);
+        launch = { x, z };
       }
       engine?.addShake?.(1.1, 0.7);
     }),
@@ -1492,6 +1498,7 @@ export function createPlayerController({
       visualSpin = 0;
       visualFlip = 0;
       ragdollTimer = 0;
+      launch = null;
       ragdollCooldown = 0;
       ragdollAngleX = 0;
       ragdollAngleZ = 0;
@@ -1623,6 +1630,7 @@ export function createPlayerController({
         if (godModeActive) {
           isBusted = false;
           ragdollTimer = 0;
+          launch = null;
         }
         bus.emit('toast', {
           text: `[ADMIN] God Mode ${godModeActive ? 'ENABLED 🛡️ (immune to busts & crashes)' : 'DISABLED'}`,
@@ -2117,6 +2125,8 @@ export function createPlayerController({
       vx = 0;
       vz = 0;
       if (isPowerDrifting) resetDriftState(true);
+    } else if (launch) {
+      // Ballistic flight: keep tumbling and keep every bit of speed until we hit the ground.
     } else if (ragdollTimer > 0) {
       ragdollTimer = Math.max(0, ragdollTimer - dt);
       const drag = Math.exp(-3.2 * dt);
@@ -2519,6 +2529,15 @@ export function createPlayerController({
         y = floorY;
         vy = 0;
         isGrounded = true;
+        if (launch) {
+          const km = Math.hypot(x - launch.x, z - launch.z) / 1000;
+          launch = null;
+          vx *= 0.15;
+          vz *= 0.15;
+          ragdollTimer = 1.4;
+          engine?.addShake?.(1.2, 0.8);
+          bus.emit('toast', { text: `You flew ${km.toFixed(2)} km. The herd thanks you for your cooperation. 🐄`, tone: 'bad' });
+        }
       }
     } else {
       y = floorY;
