@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aggie Simulator</title>
+<style>
+body { margin:0; background:#022851; color:white; font:300 15px system-ui }
+canvas { display:block }
+header,footer,aside { position:fixed; left:16px; max-width:calc(100% - 64px); background:#0d1321de; padding:12px 16px; border-radius:14px; line-height:1.65 }
+header { top:16px } footer { bottom:16px; font-size:13px }
+aside { top:105px } aside:empty { display:none }
+strong,output { color:#ffbf00 } a { color:inherit }
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}
+</script>
+<header><strong>Aggie Simulator</strong> · <span id="clock">Loading…</span> · <span id="wallet"></span> <span id="heat"></span><br>
+<span id="route"></span></header>
+<aside></aside>
+<footer><output></output><br>WASD move · B bike · Hold E interact · G next destination<br>
+<a href="preview.html">Explore map</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer>
+<script type="module" src="play.js"></script>
+</html>
