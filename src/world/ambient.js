@@ -1,6 +1,6 @@
 /**
  * Ambient Davis Life for Aggie Simulator (InstancedMesh for minimal draw calls):
- *  - 20 Silo Roundabout & Campus Loop Bikers (scatter & tumble on collision!)
+ *  - 80 Surveyed Campus Roundabout & Bike Boulevard Cyclists (scatter & tumble on collision!)
  *  - 12 Tercero Dairy Cows (wandering, head-bob grazing, 6s dramatic tipCow() + spring recovery)
  *  - 12 Wild Davis Turkeys (strutting around Arboretum & Quad, briefly chasing nearby players)
  *  - 20 Strolling Aggie Backpack Pedestrians along campus walks & malls
@@ -30,6 +30,430 @@ function seededRng(seed = 2026) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/**
+ * @typedef {{
+ *   name: string,
+ *   closed: boolean,
+ *   verts: Array<[number, number]>,
+ *   segTx: Float64Array,
+ *   segTz: Float64Array,
+ *   segLen: Float64Array,
+ *   cumDist: Float64Array,
+ *   vNx: Float64Array,
+ *   vNz: Float64Array,
+ *   totalLen: number,
+ *   segCount: number,
+ *   laneOffsets: number[],
+ *   speedMin: number,
+ *   speedMax: number,
+ * }} CompiledBikeRoute
+ */
+
+/**
+ * Precompute segment lengths, tangents, cumulative distances, and smooth mitered
+ * right-hand normals for a surveyed bike route polyline.
+ * @param {string} name
+ * @param {Array<[number, number]>} pts
+ * @param {boolean} closed
+ * @param {number[]} laneOffsets
+ * @param {number} speedMin
+ * @param {number} speedMax
+ * @returns {CompiledBikeRoute}
+ */
+function compileBikeRoute(name, pts, closed, laneOffsets, speedMin, speedMax) {
+  /** @type {Array<[number, number]>} */
+  const verts = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (verts.length > 0) {
+      const prev = verts[verts.length - 1];
+      if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < 1e-4) continue;
+    }
+    verts.push([p[0], p[1]]);
+  }
+  if (closed && verts.length > 2) {
+    const first = verts[0];
+    const last = verts[verts.length - 1];
+    if (Math.hypot(last[0] - first[0], last[1] - first[1]) < 1e-4) {
+      verts.pop();
+    }
+  }
+
+  const nVerts = verts.length;
+  const segCount = closed ? nVerts : Math.max(1, nVerts - 1);
+  const segTx = new Float64Array(segCount);
+  const segTz = new Float64Array(segCount);
+  const segNx = new Float64Array(segCount);
+  const segNz = new Float64Array(segCount);
+  const segLen = new Float64Array(segCount);
+  const cumDist = new Float64Array(segCount + 1);
+
+  let totalLen = 0;
+  for (let k = 0; k < segCount; k++) {
+    const p0 = verts[k];
+    const p1 = verts[(k + 1) % nVerts];
+    const dx = p1[0] - p0[0];
+    const dz = p1[1] - p0[1];
+    const len = Math.hypot(dx, dz) || 1;
+    const tx = dx / len;
+    const tz = dz / len;
+    segTx[k] = tx;
+    segTz[k] = tz;
+    segNx[k] = -tz;
+    segNz[k] = tx;
+    segLen[k] = len;
+    cumDist[k] = totalLen;
+    totalLen += len;
+  }
+  cumDist[segCount] = totalLen;
+
+  const vNx = new Float64Array(nVerts);
+  const vNz = new Float64Array(nVerts);
+  for (let k = 0; k < nVerts; k++) {
+    const prevSeg = closed ? (k - 1 + segCount) % segCount : Math.max(0, k - 1);
+    const nextSeg = closed ? k % segCount : Math.min(segCount - 1, k);
+    const ax = segNx[prevSeg] + segNx[nextSeg];
+    const az = segNz[prevSeg] + segNz[nextSeg];
+    const aLen = Math.hypot(ax, az);
+    if (aLen > 1e-5) {
+      const ux = ax / aLen;
+      const uz = az / aLen;
+      const dot = ux * segNx[nextSeg] + uz * segNz[nextSeg];
+      const miter = Math.min(1.35, 1 / Math.max(0.65, dot));
+      vNx[k] = ux * miter;
+      vNz[k] = uz * miter;
+    } else {
+      vNx[k] = segNx[nextSeg];
+      vNz[k] = segNz[nextSeg];
+    }
+  }
+
+  return {
+    name,
+    closed,
+    verts,
+    segTx,
+    segTz,
+    segLen,
+    cumDist,
+    vNx,
+    vNz,
+    totalLen,
+    segCount,
+    laneOffsets,
+    speedMin,
+    speedMax,
+  };
+}
+
+/**
+ * Sample centerline position, forward unit tangent, and right-hand normal at distance `s`.
+ * @param {CompiledBikeRoute} route
+ * @param {number} s
+ * @param {{ x: number, z: number, tx: number, tz: number, nx: number, nz: number }} out
+ */
+function sampleBikeRoute(route, s, out) {
+  const total = route.totalLen;
+  const clamped = route.closed
+    ? ((s % total) + total) % total
+    : Math.max(0, Math.min(total, s));
+
+  let lo = 0;
+  let hi = route.segCount - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (route.cumDist[mid] <= clamped) lo = mid;
+    else hi = mid - 1;
+  }
+
+  const k = lo;
+  const sLen = route.segLen[k];
+  const u = sLen > 1e-6 ? Math.max(0, Math.min(1, (clamped - route.cumDist[k]) / sLen)) : 0;
+  const nVerts = route.verts.length;
+  const kNext = route.closed ? (k + 1) % nVerts : k + 1;
+  const p0 = route.verts[k];
+  const p1 = route.verts[kNext];
+
+  out.x = p0[0] + (p1[0] - p0[0]) * u;
+  out.z = p0[1] + (p1[1] - p0[1]) * u;
+  out.tx = route.segTx[k];
+  out.tz = route.segTz[k];
+  out.nx = route.vNx[k] + (route.vNx[kNext] - route.vNx[k]) * u;
+  out.nz = route.vNz[k] + (route.vNz[kNext] - route.vNz[k]) * u;
+}
+
+/**
+ * Signed shortest angular delta from `current` to `target` in radians.
+ * @param {number} target
+ * @param {number} current
+ */
+function shortestAngle(target, current) {
+  return Math.atan2(Math.sin(target - current), Math.cos(target - current));
+}
+
+const CIRCLE_LANES = [-1.05, -0.35, 0.35, 1.05];
+const WIDE_BLVD_LANES = [0.95, 1.55];
+const PATH_LANES = [0.65, 0.95];
+
+/** @type {Array<{ count: number, route: CompiledBikeRoute }>} */
+const SURVEYED_BIKE_ROUTE_SPECS = [
+  // 7 Closed Surveyed Bike Roundabouts (28 cyclists, CCW)
+  {
+    count: 10,
+    route: compileBikeRoute(
+      'Silo roundabout',
+      [[-229.6,317.1],[-227.5,319.1],[-224.8,320.7],[-221.4,321.6],[-218,321.9],[-214.7,321.2],[-212.9,319.7],[-211.6,317.5],[-211.5,313.8],[-212.1,311.1],[-214,308.1],[-217.4,305.7],[-221.5,304.5],[-225.3,304.5],[-228,305.5],[-229.5,306.5],[-230.6,308.1],[-231.4,311.1],[-231.1,314.3],[-229.6,317.1]],
+      true,
+      CIRCLE_LANES,
+      4.4,
+      6.2,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Bainer roundabout',
+      [[-402.7,459.8],[-403.1,457.8],[-404.1,456],[-405.5,454.5],[-406.9,453.7],[-408.5,453.2],[-410.6,453.1],[-412.7,453.7],[-414.5,454.9],[-415.9,456.5],[-416.7,458.5],[-416.9,460.9],[-416.3,463.1],[-415,465],[-413.2,466.4],[-411,467.1],[-408.8,467.2],[-407.2,466.6],[-405,465.3],[-403.7,463.7],[-402.9,461.8],[-402.7,459.8]],
+      true,
+      CIRCLE_LANES,
+      4.3,
+      5.9,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'California Ave roundabout',
+      [[-258.9,126.7],[-257.1,125.2],[-255.9,123.2],[-255.3,121],[-255.5,118.7],[-256.3,116.5],[-257.8,114.6],[-259.8,113.4],[-262.1,112.7],[-264.4,112.9],[-266.6,113.7],[-268.5,115.2],[-269.7,117.1],[-270.4,119.4],[-270.3,121.5],[-269.4,124],[-267.9,125.9],[-265.8,127.2],[-263.5,127.8],[-261.1,127.6],[-258.9,126.7]],
+      true,
+      CIRCLE_LANES,
+      4.3,
+      5.9,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Chemistry roundabout',
+      [[-242.2,221.8],[-242.6,223.4],[-242.5,225.1],[-241.9,226.6],[-240.8,227.9],[-239.4,228.7],[-237.7,229],[-236.1,228.8],[-234.6,228.1],[-233.4,227],[-232.7,225.6],[-232.4,224],[-232.6,222.3],[-233.3,221],[-234.3,219.9],[-235.6,219.1],[-237.1,218.8],[-238.5,218.9],[-240,219.4],[-241.3,220.4],[-242.2,221.8]],
+      true,
+      CIRCLE_LANES,
+      4.0,
+      5.4,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'North Quad roundabout',
+      [[-302,-59.5],[-298.5,-60.5],[-295.8,-63.2],[-294.7,-66],[-294.7,-69.5],[-295.5,-71.7],[-297.4,-73.8],[-302.7,-76.8],[-304.9,-77.3],[-307.4,-77.3],[-311,-75.7],[-312.8,-73.8],[-313.8,-71],[-313.7,-68.3],[-312.9,-66],[-311.6,-64.2],[-306.1,-60.5],[-304.2,-59.8],[-302,-59.5]],
+      true,
+      CIRCLE_LANES,
+      4.4,
+      6.1,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'West Quad roundabout',
+      [[-48.5,175],[-49.9,174.4],[-51.7,174],[-53.7,174.1],[-55.5,174.8],[-57.1,175.9],[-58.4,177.4],[-59.1,179.1],[-59.5,181.3],[-59.1,183.5],[-58.1,185.5],[-56.5,187.1],[-54.4,188.1],[-52.1,188.4],[-49.8,188],[-47.7,186.9],[-46.1,185.1],[-45.3,183.3],[-45,181.3],[-45.3,179.3],[-46.1,177.4],[-47.4,175.9],[-48.5,175]],
+      true,
+      CIRCLE_LANES,
+      4.3,
+      5.9,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'East Quad roundabout',
+      [[117.7,140.6],[116.5,138.8],[114.5,137.4],[112.1,136.7],[109.6,136.8],[107.3,137.7],[105.4,139.3],[104.6,140.6],[104,142.1],[103.8,144.2],[104.1,146.3],[105.1,148.2],[106.9,150.1],[108,150.7],[109.5,151.3],[112.1,151.3],[114.3,150.7],[116.3,149.4],[117.3,148.2],[118,146.9],[118.5,144.8],[118.4,142.6],[117.7,140.6]],
+      true,
+      CIRCLE_LANES,
+      4.3,
+      5.9,
+    ),
+  },
+  // Open Surveyed Campus Bike Boulevards (52 cyclists, bidirectional right-hand lanes)
+  {
+    count: 4,
+    route: compileBikeRoute(
+      'Hutchison Dr',
+      [[-253.7,313],[-283.2,312.8],[-292.1,312.6],[-302.3,312.6],[-342.9,312.3],[-389,311.4]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 2,
+    route: compileBikeRoute(
+      'California Ave',
+      [[-218.8,337.8],[-218.9,346],[-219,361.5],[-219.7,388.2],[-219.5,400.3],[-218,412.5]],
+      false,
+      PATH_LANES,
+      5.0,
+      6.8,
+    ),
+  },
+  {
+    count: 5,
+    route: compileBikeRoute(
+      'Hutchison Dr',
+      [[160.7,270.6],[155.7,273.6],[154,274.3],[151.3,275.2],[141,276.3],[135.4,276.8],[131.3,277.6],[127.2,278.9],[118.8,282.4],[111.5,285.5],[108.9,286.3],[5.9,309.2],[-14.1,313.4],[-22.8,314.8],[-28.9,315.4],[-49.2,315.1],[-123.6,314.4],[-187,313.7]],
+      false,
+      WIDE_BLVD_LANES,
+      5.6,
+      7.8,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Hutchison Dr',
+      [[-389,311.4],[-395.3,311.2],[-426.2,310.4],[-435.3,310.3],[-465.5,309.8],[-484.6,309.4],[-501.3,308.4],[-517.1,307.4],[-567.8,306.1],[-575,305.4]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 4,
+    route: compileBikeRoute(
+      'North Quad',
+      [[-294.7,-69.5],[-290.1,-70.3],[-134.3,-105.8],[-116.1,-108.5],[-42.8,-125.5],[-25.8,-129.5],[-21.2,-130.6],[46.2,-146]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 4,
+    route: compileBikeRoute(
+      'East Quad',
+      [[46.2,-146],[48.7,-135.2],[76.4,-16.1],[80,-0.1],[80.5,2.7],[90.1,49.6],[106,123.5]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 4,
+    route: compileBikeRoute(
+      'West Quad',
+      [[-116.1,-108.5],[-114.5,-99.5],[-85,37.5],[-74.1,84.8],[-56.7,160.7]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Shields Ave',
+      [[-232.6,222.3],[-226.4,220.8],[-159.2,205.6],[-77.3,187.1]],
+      false,
+      WIDE_BLVD_LANES,
+      5.2,
+      7.4,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Shields Ave',
+      [[-26.9,176.3],[29.6,163.5],[85.6,151]],
+      false,
+      WIDE_BLVD_LANES,
+      5.2,
+      7.4,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'California Ave',
+      [[-302,-59.5],[-301.2,-53.7],[-300.1,-46.9],[-285.7,17.4],[-282.4,31.5],[-272.6,76.3],[-266.1,104.8],[-264.4,112.9]],
+      false,
+      WIDE_BLVD_LANES,
+      5.2,
+      7.4,
+    ),
+  },
+  {
+    count: 2,
+    route: compileBikeRoute(
+      'California Ave',
+      [[-261.1,127.6],[-260,132.7],[-244.5,202.4],[-241.1,215.5],[-240,219.4]],
+      false,
+      WIDE_BLVD_LANES,
+      5.0,
+      7.0,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Bioletti Way',
+      [[-582.7,311.2],[-582.7,318.9],[-581.8,339.6],[-580.3,349.3],[-562.6,431.6],[-557.8,452.4],[-551,487],[-551.1,492.1]],
+      false,
+      WIDE_BLVD_LANES,
+      5.4,
+      7.4,
+    ),
+  },
+  {
+    count: 2,
+    route: compileBikeRoute(
+      'Bainer Hall Dr',
+      [[-522.6,622.7],[-511.3,619.9],[-486,613.8],[-447.9,605.3],[-405.3,595.8],[-401.6,595]],
+      false,
+      WIDE_BLVD_LANES,
+      5.2,
+      7.2,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'Sprocket Bikeway',
+      [[-531.5,-73.8],[-489.5,-62.2],[-478.9,-61.4],[-469.2,-62.3],[-444.5,-68.3],[-434.3,-69.6],[-428.3,-69.9],[-411.7,-71.5],[-399.3,-71.6],[-364.2,-67.1],[-347.7,-66.1],[-321.1,-66.8],[-313.7,-68.3]],
+      false,
+      PATH_LANES,
+      5.2,
+      7.4,
+    ),
+  },
+  {
+    count: 3,
+    route: compileBikeRoute(
+      'North Dairy Bikeway',
+      [[-805.3,-67.4],[-806.1,-61.1],[-806.3,-51.8],[-806.3,-49.2],[-807.1,7.8],[-807.6,46.5],[-807.9,80.3],[-808.6,135.5],[-810.2,229.4],[-810,232.3]],
+      false,
+      PATH_LANES,
+      5.4,
+      7.6,
+    ),
+  },
+  {
+    count: 4,
+    route: compileBikeRoute(
+      'Arboretum Dr',
+      [[323.5,303.5],[308.4,313.5],[299.5,320.1],[288.8,329.3],[284.9,332.9],[257.3,360],[249.6,368.7],[235.8,385],[228.2,396.7],[221.8,407.4],[215.3,420],[210,433.5],[199.8,466.8],[189.3,505.7],[184.8,522.4],[176.1,550.3],[170.8,565.4],[161.4,585.3],[153.6,600.6],[140.7,621.9],[130.9,636.6],[93.5,692.5],[84,705.5],[77.9,713.1],[76.6,714.7],[69.5,722.6]],
+      false,
+      PATH_LANES,
+      5.2,
+      7.2,
+    ),
+  },
+];
 
 /**
  * @param {any} scene
@@ -120,7 +544,6 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
 
-  const silo = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
   const cowsHome = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
   const arbHome = latLonToWorld(CAMPUS_LANDMARKS.ARBORETUM_FENCE.lat, CAMPUS_LANDMARKS.ARBORETUM_FENCE.lon);
   const muHome = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
@@ -131,75 +554,116 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   const matB = new THREE.Matrix4();
 
   // =========================================================================
-  // 1. SILO ROUNDABOUT & CAMPUS LOOP BIKERS (20 cyclists, 4 InstancedMeshes)
+  // 1. SURVEYED CAMPUS ROUNDABOUT & BIKE BOULEVARD CYCLISTS (80 cyclists, 5 InstancedMeshes)
   // =========================================================================
-  const BIKER_COUNT = 20;
+  const bikeInitSample = { x: 0, z: 0, tx: 0, tz: 0, nx: 1, nz: 0 };
+  /**
+   * @type {Array<{
+   *   route: CompiledBikeRoute,
+   *   routeLabel: string,
+   *   s: number,
+   *   dir: number,
+   *   laneRight: number,
+   *   latOffset: number,
+   *   speed: number,
+   *   x: number,
+   *   y: number,
+   *   z: number,
+   *   yaw: number,
+   *   roll: number,
+   *   turnSlow: number,
+   *   scatterTimer: number,
+   *   swerveTimer: number,
+   *   swerveDir: number,
+   *   vx: number,
+   *   vz: number,
+   *   spinVel: number,
+   *   pedalPhase: number,
+   *   wheelPhase: number,
+   * }>}
+   */
   const bikers = [];
-
-  const QUAD_YAW = 0.2189;
-  const QUAD_COS = Math.cos(QUAD_YAW);
-  const QUAD_SIN = Math.sin(QUAD_YAW);
-
-  // 10 orbit the painted Silo Bike Circle (silo.x, silo.z - 36); 10 cruise the rotated 0.2189 rad Quad Perimeter Loop
-  for (let i = 0; i < BIKER_COUNT; i++) {
-    const isSilo = i < 10;
-    const lane = i % 3;
-    bikers.push({
-      isSilo,
-      centerX: isSilo ? silo.x : 11.3,
-      centerZ: isSilo ? silo.z - 36 : 86.2,
-      radiusX: isSilo ? (7.0 + lane * 1.8) : (72 + lane * 2.5),
-      radiusZ: isSilo ? (7.0 + lane * 1.8) : (67 + lane * 2.5),
-      cosTilt: isSilo ? 1 : QUAD_COS,
-      sinTilt: isSilo ? 0 : QUAD_SIN,
-      angle: (i / 10) * Math.PI * 2 + rng() * 0.4,
-      angSpeed: (isSilo ? 0.46 : 0.14) * (0.85 + rng() * 0.3), // counter-clockwise
-      x: 0,
-      y: 0,
-      z: 0,
-      yaw: 0,
-      // Scatter / pileup state
-      scatterTimer: 0,
-      swerveTimer: 0,
-      swerveDir: 1,
-      vx: 0,
-      vz: 0,
-      roll: 0,
-      spinVel: 0,
-      pedalPhase: rng() * Math.PI * 2,
-    });
+  for (let rIdx = 0; rIdx < SURVEYED_BIKE_ROUTE_SPECS.length; rIdx++) {
+    const spec = SURVEYED_BIKE_ROUTE_SPECS[rIdx];
+    const rt = spec.route;
+    for (let j = 0; j < spec.count; j++) {
+      const s = ((j + 0.15 + rng() * 0.7) / spec.count) * rt.totalLen;
+      const dir = rt.closed ? 1 : (j % 2 === 0 ? 1 : -1);
+      const laneRight = rt.laneOffsets[j % rt.laneOffsets.length];
+      const latOffset = rt.closed ? laneRight : dir * laneRight;
+      const speed = rt.speedMin + rng() * (rt.speedMax - rt.speedMin);
+      sampleBikeRoute(rt, s, bikeInitSample);
+      const ux = dir * bikeInitSample.tx;
+      const uz = dir * bikeInitSample.tz;
+      bikers.push({
+        route: rt,
+        routeLabel: rt.name,
+        s,
+        dir,
+        laneRight,
+        latOffset,
+        speed,
+        x: bikeInitSample.x + bikeInitSample.nx * latOffset,
+        y: 0,
+        z: bikeInitSample.z + bikeInitSample.nz * latOffset,
+        yaw: Math.atan2(ux, uz),
+        roll: 0,
+        turnSlow: 0,
+        scatterTimer: 0,
+        swerveTimer: 0,
+        swerveDir: 1,
+        vx: 0,
+        vz: 0,
+        spinVel: 0,
+        pedalPhase: rng() * Math.PI * 2,
+        wheelPhase: rng() * Math.PI * 2,
+      });
+    }
   }
+  const BIKER_COUNT = bikers.length;
 
   const bikeFrameGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.48, 1.45));
   const bikeWheelGeo = trackGeo(new THREE.TorusGeometry(0.32, 0.06, 6, 12));
   bikeWheelGeo.rotateY(Math.PI / 2);
   const riderTorsoGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.72, 0.34));
   const riderHeadGeo = trackGeo(new THREE.SphereGeometry(0.2, 8, 8));
+  const bikerPackGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.42, 0.2));
 
   const bikeFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.35 }));
   const bikeWheelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.7 }));
   const riderTorsoMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }));
-  const riderHeadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4e8d4, roughness: 0.6 }));
+  const riderHeadMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }));
+  const bikerPackMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
 
   const bikerFrameInst = new THREE.InstancedMesh(bikeFrameGeo, bikeFrameMat, BIKER_COUNT);
   const bikerWheelInst = new THREE.InstancedMesh(bikeWheelGeo, bikeWheelMat, BIKER_COUNT * 2);
   const bikerTorsoInst = new THREE.InstancedMesh(riderTorsoGeo, riderTorsoMat, BIKER_COUNT);
   const bikerHeadInst = new THREE.InstancedMesh(riderHeadGeo, riderHeadMat, BIKER_COUNT);
+  const bikerPackInst = new THREE.InstancedMesh(bikerPackGeo, bikerPackMat, BIKER_COUNT);
   bikerFrameInst.castShadow = true;
   bikerTorsoInst.castShadow = true;
+  bikerPackInst.castShadow = true;
 
   const jerseyColors = [P.aggieNavy, P.aggieGold, P.crazyHotRed, P.bikeLaneGreen, 0x3b82f6, 0xf97316, 0x9333ea];
+  const helmetColors = [0xf8fafc, P.aggieGold, P.aggieNavy, 0xef4444, 0x3b82f6, 0x10b981, 0xf97316, 0x1e293b];
+  const bikerPackColors = [0x1e293b, P.aggieNavy, P.aggieGold, 0xd97706, 0x0f766e, 0x7c2d12, 0x4338ca, 0xbe123c];
   const colorTmp = new THREE.Color();
   for (let i = 0; i < BIKER_COUNT; i++) {
     colorTmp.setHex(jerseyColors[i % jerseyColors.length]);
     bikerTorsoInst.setColorAt(i, colorTmp);
     colorTmp.setHex(jerseyColors[(i + 2) % jerseyColors.length]);
     bikerFrameInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(helmetColors[(i * 3 + 1) % helmetColors.length]);
+    bikerHeadInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(bikerPackColors[(i * 5 + 2) % bikerPackColors.length]);
+    bikerPackInst.setColorAt(i, colorTmp);
   }
   bikerTorsoInst.instanceColor.needsUpdate = true;
   bikerFrameInst.instanceColor.needsUpdate = true;
+  bikerHeadInst.instanceColor.needsUpdate = true;
+  bikerPackInst.instanceColor.needsUpdate = true;
 
-  root.add(bikerFrameInst, bikerWheelInst, bikerTorsoInst, bikerHeadInst);
+  root.add(bikerFrameInst, bikerWheelInst, bikerTorsoInst, bikerHeadInst, bikerPackInst);
 
   // =========================================================================
   // 2. TERCERO DAIRY COWS (12 spotted cows, 3 InstancedMeshes)
@@ -723,8 +1187,8 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       const dz = b.z - z;
       const d = Math.hypot(dx, dz);
       if (d < bikerHitDist) {
-        const bx = d > 0.01 ? dx / d : Math.cos(b.angle);
-        const bz = d > 0.01 ? dz / d : Math.sin(b.angle);
+        const bx = d > 0.01 ? dx / d : Math.sin(b.yaw);
+        const bz = d > 0.01 ? dz / d : Math.cos(b.yaw);
         const impulse = Math.max(6.5, Math.min(16, (speed || 6) * 1.15));
         b.scatterTimer = 3.5;
         b.swerveTimer = 0;
@@ -743,8 +1207,8 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
           pushZ: -bz * 2.5,
           pileupCount,
           message: pileupCount >= 2
-            ? `Silo roundabout bike pileup! x${pileupCount}`
-            : 'Silo roundabout bike pileup!',
+            ? `${b.routeLabel} bike pileup! x${pileupCount}`
+            : `${b.routeLabel} bike pileup!`,
         };
       }
     }
@@ -839,12 +1303,13 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     const pz = hasPlayer ? /** @type {number} */ (playerPos?.z) : 0;
 
     // -----------------------------------------------------------------------
-    // Update 20 Silo & Campus Loop Bikers
+    // Update 80 Surveyed Campus Roundabout & Bike Boulevard Cyclists
     // -----------------------------------------------------------------------
+    const bikeSample = { x: 0, z: 0, tx: 0, tz: 0, nx: 1, nz: 0 };
     let bikerMinDistSq = Infinity;
     for (let i = 0; i < BIKER_COUNT; i++) {
       const b = bikers[i];
-      b.pedalPhase += safeDt * 7.5;
+      b.pedalPhase += safeDt * (b.speed * 1.45);
 
       if (b.scatterTimer > 0) {
         b.scatterTimer = Math.max(0, b.scatterTimer - safeDt);
@@ -857,6 +1322,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         b.vz *= Math.pow(0.22, safeDt);
         b.yaw += b.spinVel * safeDt;
         b.spinVel *= Math.pow(0.3, safeDt);
+        b.wheelPhase += Math.hypot(b.vx, b.vz) * safeDt * 2.0;
         // Dramatic tumble on ground then spring back up in last 0.8s
         if (b.scatterTimer > 0.8) {
           b.roll = THREE.MathUtils.lerp(b.roll, Math.PI * 0.46, Math.min(1, safeDt * 10));
@@ -865,43 +1331,74 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
           b.roll = Math.PI * 0.46 * rec;
         }
       } else {
-        b.angle -= b.angSpeed * safeDt; // counter-clockwise orbit
-        let swerveRad = 0;
+        const rt = b.route;
+        const speedScale = b.turnSlow > 0 ? 0.55 : 1.0;
+        b.s += b.dir * b.speed * speedScale * safeDt;
+        if (rt.closed) {
+          b.s = ((b.s % rt.totalLen) + rt.totalLen) % rt.totalLen;
+        } else if (b.s >= rt.totalLen) {
+          b.s = rt.totalLen;
+          b.dir = -1;
+        } else if (b.s <= 0) {
+          b.s = 0;
+          b.dir = 1;
+        }
+
+        sampleBikeRoute(rt, b.s, bikeSample);
+        const ux = b.dir * bikeSample.tx;
+        const uz = b.dir * bikeSample.tz;
+        const rx = -uz;
+        const rz = ux;
+
+        const targetLat = rt.closed ? b.laneRight : b.dir * b.laneRight;
+        const latLerp = 1 - Math.exp(-safeDt * 5.8);
+        b.latOffset = THREE.MathUtils.lerp(b.latOffset, targetLat, latLerp);
+
+        let swerveLat = 0;
         let swerveRoll = 0;
         if (b.swerveTimer > 0) {
           b.swerveTimer = Math.max(0, b.swerveTimer - safeDt);
           const swFrac = b.swerveTimer / 1.8;
-          swerveRad = b.swerveDir * Math.sin((1 - swFrac) * Math.PI) * 2.6;
+          swerveLat = b.swerveDir * Math.sin((1 - swFrac) * Math.PI) * 1.45;
           swerveRoll = Math.sin(clock * 22 + i * 1.7) * 0.34 * swFrac;
         }
-        const lu = Math.cos(b.angle) * (b.radiusX + swerveRad);
-        const lv = Math.sin(b.angle) * (b.radiusZ + swerveRad);
-        const targetX = b.centerX + lu * b.cosTilt + lv * b.sinTilt;
-        const targetZ = b.centerZ - lu * b.sinTilt + lv * b.cosTilt;
-        // Smoothly rejoin orbit after a scatter
-        b.x = b.x === 0 && b.z === 0 ? targetX : THREE.MathUtils.lerp(b.x, targetX, Math.min(1, safeDt * 4.5));
-        b.z = b.z === 0 && b.x === targetX ? targetZ : THREE.MathUtils.lerp(b.z, targetZ, Math.min(1, safeDt * 4.5));
-        // Tangent heading along rotated ellipse
-        const tu = Math.sin(b.angle) * b.radiusX;
-        const tv = -Math.cos(b.angle) * b.radiusZ;
-        const tx = tu * b.cosTilt + tv * b.sinTilt;
-        const tz = -tu * b.sinTilt + tv * b.cosTilt;
-        b.yaw = Math.atan2(tx, tz) + swerveRoll * 0.45;
-        b.roll = Math.sin(b.pedalPhase) * 0.06 + swerveRoll;
+
+        const targetX = bikeSample.x + bikeSample.nx * b.latOffset + rx * swerveLat;
+        const targetZ = bikeSample.z + bikeSample.nz * b.latOffset + rz * swerveLat;
+        const rejoinLerp = Math.min(1, safeDt * 6.5);
+        b.x = THREE.MathUtils.lerp(b.x, targetX, rejoinLerp);
+        b.z = THREE.MathUtils.lerp(b.z, targetZ, rejoinLerp);
+
+        const wantYaw = Math.atan2(ux, uz);
+        let dYaw = shortestAngle(wantYaw, b.yaw);
+        if (!rt.closed && Math.abs(Math.abs(dYaw) - Math.PI) < 0.08) {
+          dYaw = Math.PI - 0.08;
+        }
+        b.turnSlow = Math.abs(dYaw) > 0.65 ? 1 : 0;
+        b.yaw += dYaw * Math.min(1, safeDt * 8.5);
+        b.wheelPhase += b.speed * speedScale * safeDt * 3.1;
+
+        const cornerBank = THREE.MathUtils.clamp(-dYaw * 0.24, -0.3, 0.3);
+        const targetRoll = cornerBank + Math.sin(b.pedalPhase) * 0.05 + swerveRoll;
+        b.roll = THREE.MathUtils.lerp(b.roll, targetRoll, Math.min(1, safeDt * 10));
       }
 
-      b.y = safeGroundY(terrain, b.x, b.z);
+      let dSq = Infinity;
       if (hasPlayer) {
         const dx = b.x - px;
         const dz = b.z - pz;
-        const dSq = dx * dx + dz * dz;
+        dSq = dx * dx + dz * dz;
         if (dSq < bikerMinDistSq) bikerMinDistSq = dSq;
+      }
+      if (!hasPlayer || frameTick <= 2 || dSq <= 160 * 160 || ((i + frameTick) % 4) === 0) {
+        b.y = safeGroundY(terrain, b.x, b.z);
       }
     }
 
     const bikerShadow = hasPlayer ? bikerMinDistSq < SHADOW_DIST_SQ : true;
     bikerFrameInst.castShadow = bikerShadow;
     bikerTorsoInst.castShadow = bikerShadow;
+    bikerPackInst.castShadow = bikerShadow;
 
     if (shouldUpdateMatrices(bikerMinDistSq, hasPlayer)) {
       for (let i = 0; i < BIKER_COUNT; i++) {
@@ -914,9 +1411,9 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         bikerFrameInst.setMatrixAt(i, dummy.matrix);
         matA.copy(dummy.matrix);
 
-        // Front & rear wheels
+        // Front & rear wheels spinning around local X
         subDummy.position.set(0, -0.28, 0.56);
-        subDummy.rotation.set(0, 0, 0);
+        subDummy.rotation.set(b.wheelPhase, 0, 0);
         subDummy.scale.set(1, 1, 1);
         subDummy.updateMatrix();
         matB.multiplyMatrices(matA, subDummy.matrix);
@@ -935,6 +1432,13 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         matB.multiplyMatrices(matA, subDummy.matrix);
         bikerTorsoInst.setMatrixAt(i, matB);
 
+        // Student backpack on rider's back
+        subDummy.position.set(0, 0.69 + bob, -0.31);
+        subDummy.rotation.set(0.26, 0, 0);
+        subDummy.updateMatrix();
+        matB.multiplyMatrices(matA, subDummy.matrix);
+        bikerPackInst.setMatrixAt(i, matB);
+
         // Rider head / helmet
         subDummy.position.set(0, 1.12 + bob, 0.06);
         subDummy.rotation.set(0, 0, 0);
@@ -945,6 +1449,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       bikerFrameInst.instanceMatrix.needsUpdate = true;
       bikerWheelInst.instanceMatrix.needsUpdate = true;
       bikerTorsoInst.instanceMatrix.needsUpdate = true;
+      bikerPackInst.instanceMatrix.needsUpdate = true;
       bikerHeadInst.instanceMatrix.needsUpdate = true;
     }
 
@@ -1509,7 +2014,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
   }
 
   const roamingInsts = [
-    bikerFrameInst, bikerWheelInst, bikerTorsoInst, bikerHeadInst,
+    bikerFrameInst, bikerWheelInst, bikerTorsoInst, bikerHeadInst, bikerPackInst,
     cowBodyInst, cowSpotInst, cowHeadInst,
     turkeyBodyInst, turkeyTailInst, turkeyHeadInst, featherInst,
     studentTorsoInst, studentHeadInst, studentPackInst,

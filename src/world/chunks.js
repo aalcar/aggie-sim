@@ -1571,11 +1571,22 @@ export function createChunkManager(scene, terrain, lighting) {
       }
     }
 
-    // Silo bike roundabouts (always render iconic Silo circle even if JSON omits roundabouts)
-    const siloPos = latLonToWorld(CAMPUS_LANDMARKS.SILO_CASINO.lat, CAMPUS_LANDMARKS.SILO_CASINO.lon);
-    const circleList = Array.isArray(roundabouts)
+    // Surveyed campus bike roundabout center islands (concrete curb + Yolo turf)
+    /** @type {Array<{ x: number, z: number, innerRadius: number, outerRadius?: number, radius?: number, islandOnly?: boolean }>} */
+    const SURVEYED_CAMPUS_ROUNDABOUTS = [
+      { x: -221.45, z: 313.20, innerRadius: 5.15, islandOnly: true }, // Silo / Hutchison Bike Circle
+      { x: -409.80, z: 460.15, innerRadius: 3.95, islandOnly: true }, // Bainer / Engineering Bike Circle
+      { x: -262.85, z: 120.25, innerRadius: 4.50, islandOnly: true }, // California / Wellman Bike Circle
+      { x: -237.50, z: 223.90, innerRadius: 2.10, islandOnly: true }, // Chemistry / Rock Hall Bike Circle
+      { x: -304.25, z: -68.40, innerRadius: 5.10, islandOnly: true }, // North Quad / MU West Bike Circle
+      { x: -52.25, z: 181.20, innerRadius: 4.15, islandOnly: true },  // West Quad / Shields Bike Circle
+      { x: 111.15, z: 144.00, innerRadius: 4.35, islandOnly: true },  // East Quad / Shields Bike Circle
+      { x: -582.40, z: 305.25, innerRadius: 2.95, islandOnly: true }, // Hutchison / Bioletti West Bike Circle
+      { x: 42.80, z: 603.70, innerRadius: 19.60, islandOnly: true },  // Mrak / Law / Arboretum Circle
+    ];
+    const circleList = Array.isArray(roundabouts) && roundabouts.length > 0
       ? roundabouts
-      : [{ x: siloPos.x, z: siloPos.z - 36, innerRadius: 5.5, outerRadius: 11.5 }];
+      : SURVEYED_CAMPUS_ROUNDABOUTS;
 
     const cTurfIsland = new THREE.Color(P.yoloTurf);
     for (const rb of circleList) {
@@ -1583,10 +1594,14 @@ export function createChunkManager(scene, terrain, lighting) {
       const rz = Number(rb.z ?? 0);
       const innerR = Number(rb.innerRadius ?? 5.0);
       const outerR = Number(rb.outerRadius ?? rb.radius ?? 11.0);
-      appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, paint.street, getGround);
-      appendRing(asphaltBuilder, rx, rz, Math.max(0.2, innerR - 0.8), innerR, 20, 0.078, cIsland, getGround);
+      if (!rb.islandOnly) {
+        appendRing(bikeBuilder, rx, rz, innerR, outerR, 28, 0.07, paint.street, getGround);
+      }
+      const curbInner = Math.max(0.2, innerR - 0.65);
+      const segs = innerR > 10 ? 36 : 24;
+      appendRing(asphaltBuilder, rx, rz, curbInner, innerR, segs, 0.075, cIsland, getGround);
       if (innerR > 1.2) {
-        appendRing(asphaltBuilder, rx, rz, 0.1, innerR - 0.8, 20, 0.076, cTurfIsland, getGround);
+        appendRing(asphaltBuilder, rx, rz, 0.08, curbInner, segs, 0.074, cTurfIsland, getGround);
       }
     }
 
