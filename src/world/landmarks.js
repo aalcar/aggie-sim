@@ -6,6 +6,8 @@
  * so buildings, registers, restrooms, bike racks, hide zones, and camera cones align to the meter.
  */
 import * as THREE from 'three';
+import { buildSacramento } from './sacramento.js';
+import { SAC, STOPS, stationServices } from './rail.js';
 import { station, union, batchArchitecture } from './architecture.js';
 import {
   CAMPUS_LANDMARKS,
@@ -1179,6 +1181,42 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   }
 
   // =========================================================================
+  buildSacramento(root,{
+    box:addBox,cyl:addCyl,mats,geo:trackGeo,material:trackMat,collide:addCollider,disposables,
+    sign(parent,text,x,y,z,width,height,stone) {
+      const panel=createSignCanvas(1024,128,(ctx,w,h)=>{
+        ctx.fillStyle=stone?'#e6d5b4':'#05294b';
+        ctx.fillRect(0,0,w,h);
+        ctx.fillStyle=stone?'#462c21':'#fff6d4';
+        ctx.font=stone?'74px Georgia,serif':'bold 84px system-ui';
+        ctx.textAlign='center';
+        ctx.fillText(text,w/2,92,w-32);
+      },disposables,{doubleSide:true});
+      const plate=new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width,height)),panel.material);
+      plate.position.set(x,y,z);
+      parent.add(plate);
+    },
+  });
+  const services=stationServices(SPOTS);
+  let inSac=false;
+  let nearDepot=false;
+  let riding=false;
+  unsubs.push(services.unload,bus.on('player:move',({x,z})=>{
+    nearDepot=Math.hypot(x-STOPS[0].x,z-STOPS[0].z)<85;
+    const nearby=Math.hypot(x-SAC.x,z-SAC.z)<200;
+    if(nearby===inSac) return;
+    inSac=nearby;
+    if(inSac) services.load();
+    else services.unload();
+  }),bus.on('rail:motion',frame=>{
+    riding=frame.active;
+    if(riding) {
+      trainGroup.position.set(frame.x,0,frame.z);
+      trainGroup.rotation.y=frame.direction===1 ? 0 : Math.PI;
+      trainGroup.visible=true;
+    }
+  }));
+
   // 8. ALL 4 PARODY_TARGETS DOWNTOWN DAVIS STOREFRONTS
   // =========================================================================
   const STORE_THEMES = {
@@ -1483,16 +1521,13 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       fenceLanternMat.emissiveIntensity = 1.6 * flick;
     }
 
-    // 5. Animate the Capitol Corridor Commuter Train every ~35s
-    if (trainGroup) {
-      const cycle = 35.0;
-      const phase = (t % cycle) / cycle; // 0..1
-      // Smooth glide across [-160, +160] with a brief station slow-down in the middle
-      const u = phase * 2 - 1; // -1..+1
-      const eased = u + 0.18 * Math.sin(u * Math.PI); // slows slightly near center
-      const offsetX = eased * 155;
-      trainGroup.position.x = trainTrackCenterX + offsetX;
-      trainGroup.visible = Math.abs(offsetX) < 148;
+    // Trains wait on the platform when the player approaches.
+    if (!riding) {
+      const stop=STOPS[inSac?1:0];
+      const offset=inSac || nearDepot ? 0 : ((t%35)/35-.5)*310;
+      trainGroup.position.set(stop.x+offset,0,stop.track);
+      trainGroup.rotation.y=inSac?Math.PI:0;
+      trainGroup.visible=Math.abs(offset)<148;
     }
 
     // 6. Pulse spot marker rings

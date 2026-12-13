@@ -1,0 +1,44 @@
+import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+
+const depot = CAMPUS_LANDMARKS.AMTRAK_DEPOT;
+export const DAVIS = latLonToWorld(depot.lat, depot.lon);
+export const SAC = latLonToWorld(38.58452, -121.50094);
+export const STOPS = [
+  { ...DAVIS, name:'Davis', track:DAVIS.z-26, exit:DAVIS.z+1 },
+  { x:SAC.x, z:SAC.z+44, name:'Sacramento Valley Station', track:SAC.z+52, exit:SAC.z+36 },
+];
+export const FENCER = {x:SAC.x-13,z:SAC.z+34};
+export const RIDE_SECONDS = 6;
+
+// Use the same animation for the consist and the passenger camera. Cut between
+// the two station sets at full speed, then decelerate onto the destination track.
+export function rideFrame(from,elapsed) {
+  const progress = Math.min(1,Math.max(0,elapsed/RIDE_SECONDS));
+  const departing = progress<.5;
+  const station = STOPS[departing ? from : 1-from];
+  const direction = from===0 ? 1 : -1;
+  const u = departing ? progress*2 : (1-progress)*2;
+  return {x:station.x+direction*(departing ? 1 : -1)*64*u*u,
+    z:station.track, direction, done:progress>=1};
+}
+
+// Scope the two interaction points to the station level. The shared spot
+// registry drives both the minimap and the existing hold-E payout handlers.
+export function stationServices(spots) {
+  const services=['FENCE','CHOP'].map(kind=>({
+    ...FENCER,kind,id:'SAC_'+kind,radius:4,name:'Amtrak Fence',
+  }));
+  return {
+    load() {
+      for(const service of services) {
+        if(!spots.some(s=>s.id===service.id)) spots.push(service);
+      }
+    },
+    unload() {
+      for(const service of services) {
+        const index=spots.indexOf(service);
+        if(index>=0) spots.splice(index,1);
+      }
+    },
+  };
+}

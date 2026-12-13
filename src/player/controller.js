@@ -5,6 +5,7 @@
  * AABB slide collisions, boosts, and DavisBus synchronization.
  */
 import * as THREE from 'three';
+import { STOPS, rideFrame } from '../world/rail.js';
 import { DavisBus, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 
@@ -333,7 +334,17 @@ function buildPlayerVisuals() {
   fairing.position.set(0, 0.92, -0.56);
   const headlight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.05)), matHeadlight);
   headlight.position.set(0, 0.94, -0.63);
-  ebikeUpgradeGroup.add(fairing, headlight);
+  ebikeUpgradeGroup.add(fairing);
+  const beam = new THREE.SpotLight(0xfff5da, 62, 24, .34, .72, 1.4);
+  beam.position.set(0,.96,-.74);
+  beam.target.position.set(0,0,-7);
+  const rearLamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(.19,.085,.06)),
+    trackMat(new THREE.MeshStandardMaterial({color:0xff263c,emissive:0xff0612,emissiveIntensity:2})));
+  rearLamp.position.set(0,.77,.94);
+  addTube(bikeGroup,0,.78,.23,0,.77,.94,matBikeFrame,.65);
+  bikeGroup.add(headlight,beam,beam.target,rearLamp);
+  beam.name='Bike headlight';
+  rearLamp.name='Bike tail light';
 
   // ---- Carried Stolen Cash Register Mesh ----
   const registerGroup = new THREE.Group();
@@ -452,6 +463,13 @@ export function createPlayerController({
   let isDrifting = false;
   let isInWater = false;
   let isBusted = false;
+  /** @type {{from:number,elapsed:number}|null} */
+  let ride=null;
+  function endRide() {
+    ride=null;
+    visuals.root.visible=true;
+    bus.emit('rail:motion',{active:false});
+  }
   let modalOpen = false;
   let adShowing = false;
 
@@ -700,7 +718,7 @@ export function createPlayerController({
   }
 
   function toggleBike() {
-    if (isBusted || ragdollTimer > 0) return isBiking;
+    if (ride || isBusted || ragdollTimer > 0) return isBiking;
     if (isPowerDrifting) resetDriftState(true);
     isBiking = !isBiking;
     mountBounce = 0.16;
@@ -782,7 +800,23 @@ export function createPlayerController({
         crimeSpeedMult = d.multiplier;
       }
     }),
+    bus.on('rail:board', ({from})=>{
+      const stop=STOPS[from];
+      if (!stop || ride || isBusted || adShowing || modalOpen || ragdollTimer>0 ||
+          Math.hypot(stop.x-x,stop.z-z)>5) return;
+      if (heatStars>0) {
+        bus.emit('toast',{text:'Lose your heat before boarding Amtrak.',tone:'bad'});
+        return;
+      }
+      ride={from,elapsed:0};
+      vx=vy=vz=0;
+      resetDriftState(true);
+      resetAirStunt();
+      visuals.root.visible=false;
+      bus.emit('toast',{text:'Next stop · '+STOPS[1-from].name,tone:'info'});
+    }),
     bus.on('player:respawn', (d) => {
+      if (ride) endRide();
       x = Number.isFinite(d?.x) ? d.x : spawn.x;
       z = Number.isFinite(d?.z) ? d.z : spawn.z;
       groundY = sampleGround(x, z);
@@ -808,6 +842,7 @@ export function createPlayerController({
       carryingRegisterId = null;
     }),
     bus.on('player:teleport', (d) => {
+      if (ride) return;
       if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.z)) return;
       if (heatStars > 0) {
         bus.emit('toast', { text: "Can't fast-travel while cops are chasing you!", tone: 'bad' });
@@ -1231,6 +1266,24 @@ export function createPlayerController({
 
   function update(rawDt) {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0.016, 0, 0.1);
+
+    if (ride) {
+      ride.elapsed+=dt;
+      const frame=rideFrame(ride.from,ride.elapsed);
+      if (!frame.done) {
+        x=frame.x; z=frame.z; y=2;
+        bus.emit('rail:motion',{active:true,...frame});
+        bus.emit('player:move',{x,y,z,yaw,isBiking:false,carryingRegisterId,heatStars});
+        return;
+      }
+      const destination=STOPS[1-ride.from];
+      x=destination.x; z=destination.exit; yaw=0;
+      groundY=sampleGround(x,z);
+      y=groundY;
+      isGrounded=true;
+      endRide();
+      bus.emit('toast',{text:destination.name+(destination===STOPS[1]?' · Fence on your left, return train behind you.':' · Welcome back!'),tone:'good'});
+    }
 
     // Tick local buff & cooldown timers
     if (caffeineTimer > 0) caffeineTimer = Math.max(0, caffeineTimer - dt);
@@ -1694,6 +1747,7 @@ export function createPlayerController({
       nitroSecondsLeft,
       carryingRegisterId,
       heatStars,
+      ridingTrain: Boolean(ride),
       isRagdolling: ragdollTimer > 0,
       isDrifting,
       isInWater,
