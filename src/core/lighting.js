@@ -179,7 +179,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   scene.add(skyDome);
 
   // Tracked emissive materials (building windows, streetlamps, neon)
-  /** @type {Map<THREE.Material, { kind: 'window'|'streetlamp'|'neon', scale: number }>} */
+  /** @type {Map<any, { kind: 'window'|'streetlamp'|'neon', scale: number }>} */ // any: three is shimmed (types/shims.d.ts)
   const trackedMaterials = new Map();
 
   // Current interpolated state
@@ -402,7 +402,7 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     } else if (mat.userData?.lightingRole) {
       kind = mat.userData.lightingRole;
     }
-    trackedMaterials.set(mat, { kind, scale });
+    trackedMaterials.set(mat, { kind: /** @type {'window'|'streetlamp'|'neon'} */ (kind), scale });
     applyMaterialEmissives();
     return mat;
   }

@@ -421,6 +421,7 @@ function injectStyles() {
   document.head.appendChild(style);
 }
 
+/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> }} [opts] */
 export function createModals({ bus = DavisBus, audio } = {}) {
   injectStyles();
 
@@ -434,6 +435,7 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   let bustSecondsLeft = 30;
   let bustTotalSeconds = 30;
   let bustPausedByAd = false;
+  /** @type {ReturnType<typeof setInterval> | null} */
   let bustTimerId = null;
 
   const bustedBackdrop = document.createElement('div');
@@ -470,10 +472,10 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   `;
   document.body.appendChild(bustedBackdrop);
 
-  const bLootEl = bustedBackdrop.querySelector('[data-b-loot]');
-  const bTimeEl = bustedBackdrop.querySelector('[data-b-time]');
-  const bBarEl = bustedBackdrop.querySelector('[data-b-bar]');
-  const bStatusEl = bustedBackdrop.querySelector('[data-b-status]');
+  const bLootEl = /** @type {HTMLElement} */ (bustedBackdrop.querySelector('[data-b-loot]'));
+  const bTimeEl = /** @type {HTMLElement} */ (bustedBackdrop.querySelector('[data-b-time]'));
+  const bBarEl = /** @type {HTMLElement} */ (bustedBackdrop.querySelector('[data-b-bar]'));
+  const bStatusEl = /** @type {HTMLElement} */ (bustedBackdrop.querySelector('[data-b-status]'));
 
   function renderBustCountdown() {
     bTimeEl.textContent = bustPausedByAd ? 'PAUSED (AD)' : `${Math.max(0, Math.ceil(bustSecondsLeft))}s`;
@@ -524,12 +526,12 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   }
 
   bustedBackdrop.addEventListener('click', (e) => {
-    if (e.target.closest('[data-b-bail]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-b-bail]')) {
       playSfx('click');
       bustPausedByAd = true;
       renderBustCountdown();
       bus.emit('ads:watch', { placementId: AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId });
-    } else if (e.target.closest('[data-b-accept]')) {
+    } else if (/** @type {Element} */ (e.target).closest('[data-b-accept]')) {
       playSfx('click');
       bus.emit('bust:accept', {});
     }
@@ -578,13 +580,14 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   `;
   document.body.appendChild(houseAdBackdrop);
 
-  const haBadgeEl = houseAdBackdrop.querySelector('[data-ha-badge]');
-  const haHeadEl = houseAdBackdrop.querySelector('[data-ha-head]');
-  const haBodyEl = houseAdBackdrop.querySelector('[data-ha-body]');
-  const haCtaEl = houseAdBackdrop.querySelector('[data-ha-cta]');
-  const haSecsEl = houseAdBackdrop.querySelector('[data-ha-secs]');
-  const haRingEl = houseAdBackdrop.querySelector('[data-ha-ring]');
+  const haBadgeEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-badge]'));
+  const haHeadEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-head]'));
+  const haBodyEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-body]'));
+  const haCtaEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-cta]'));
+  const haSecsEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-secs]'));
+  const haRingEl = /** @type {HTMLElement} */ (houseAdBackdrop.querySelector('[data-ha-ring]'));
 
+  /** @param {{ placementId?: string, durationSeconds?: number, ctaLabel?: string }} [opts] */
   function openHouseAdModal({ placementId, durationSeconds = 15, ctaLabel = 'Reward' } = {}) {
     void placementId;
     if (houseAdRaf) cancelAnimationFrame(houseAdRaf);
@@ -628,11 +631,11 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   }
 
   houseAdBackdrop.addEventListener('click', (e) => {
-    if (e.target.closest('[data-ha-cancel]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-ha-cancel]')) {
       playSfx('click');
       closeHouseAdModal();
       bus.emit('ads:cancel', {});
-    } else if (e.target.closest('[data-ha-sponsor]')) {
+    } else if (/** @type {Element} */ (e.target).closest('[data-ha-sponsor]')) {
       playSfx('click');
       // Open Sponsor modal on top without cancelling the user's ad reward countdown
       openSponsorModal('billboard_silo_casino_wall', { aboveHouseAd: true });
@@ -722,17 +725,17 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   `;
   document.body.appendChild(sponsorBackdrop);
 
-  const spPreview = sponsorBackdrop.querySelector('[data-sp-preview]');
-  const spPrevLoc = sponsorBackdrop.querySelector('[data-sp-prev-loc]');
-  const spPrevTitle = sponsorBackdrop.querySelector('[data-sp-prev-title]');
-  const spPrevSub = sponsorBackdrop.querySelector('[data-sp-prev-sub]');
-  const spSelect = sponsorBackdrop.querySelector('[data-sp-select]');
-  const spTitleInput = sponsorBackdrop.querySelector('[data-sp-title]');
-  const spSubInput = sponsorBackdrop.querySelector('[data-sp-sub]');
-  const spColorInput = sponsorBackdrop.querySelector('[data-sp-color-input]');
-  const spInvoiceBox = sponsorBackdrop.querySelector('[data-sp-invoice-box]');
-  const spTiers = [...sponsorBackdrop.querySelectorAll('[data-sp-tier]')];
-  const spSwatches = [...sponsorBackdrop.querySelectorAll('[data-sp-color]')];
+  const spPreview = /** @type {HTMLElement} */ (sponsorBackdrop.querySelector('[data-sp-preview]'));
+  const spPrevLoc = /** @type {HTMLElement} */ (sponsorBackdrop.querySelector('[data-sp-prev-loc]'));
+  const spPrevTitle = /** @type {HTMLElement} */ (sponsorBackdrop.querySelector('[data-sp-prev-title]'));
+  const spPrevSub = /** @type {HTMLElement} */ (sponsorBackdrop.querySelector('[data-sp-prev-sub]'));
+  const spSelect = /** @type {HTMLSelectElement} */ (sponsorBackdrop.querySelector('[data-sp-select]'));
+  const spTitleInput = /** @type {HTMLInputElement} */ (sponsorBackdrop.querySelector('[data-sp-title]'));
+  const spSubInput = /** @type {HTMLInputElement} */ (sponsorBackdrop.querySelector('[data-sp-sub]'));
+  const spColorInput = /** @type {HTMLInputElement} */ (sponsorBackdrop.querySelector('[data-sp-color-input]'));
+  const spInvoiceBox = /** @type {HTMLElement} */ (sponsorBackdrop.querySelector('[data-sp-invoice-box]'));
+  const spTiers = /** @type {HTMLElement[]} */ ([...sponsorBackdrop.querySelectorAll('[data-sp-tier]')]);
+  const spSwatches = /** @type {HTMLElement[]} */ ([...sponsorBackdrop.querySelectorAll('[data-sp-color]')]);
 
   function syncSponsorUI() {
     const meta = BILLBOARD_META[sponsorState.billboardId] || BILLBOARD_META.billboard_g_street_arch;
@@ -747,7 +750,7 @@ export function createModals({ bus = DavisBus, audio } = {}) {
     spPrevSub.textContent = sponsorState.subtitle.trim() || 'Live in 3D Downtown Davis & UC Davis Campus';
 
     spTiers.forEach((btn) => btn.classList.toggle('is-selected', btn.dataset.spTier === meta.id));
-    spSwatches.forEach((btn) => btn.classList.toggle('is-selected', btn.dataset.spColor.toLowerCase() === sponsorState.accentColor.toLowerCase()));
+    spSwatches.forEach((btn) => btn.classList.toggle('is-selected', /** @type {string} */ (btn.dataset.spColor).toLowerCase() === sponsorState.accentColor.toLowerCase()));
   }
 
   function openSponsorModal(billboardId, { aboveHouseAd = false } = {}) {
@@ -795,25 +798,25 @@ export function createModals({ bus = DavisBus, audio } = {}) {
   });
 
   sponsorBackdrop.addEventListener('click', async (e) => {
-    if (e.target === sponsorBackdrop || e.target.closest('[data-sp-close]')) {
+    if (e.target === sponsorBackdrop || /** @type {Element} */ (e.target).closest('[data-sp-close]')) {
       closeSponsorModal();
       return;
     }
-    const tierBtn = e.target.closest('[data-sp-tier]');
+    const tierBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sp-tier]'));
     if (tierBtn) {
-      sponsorState.billboardId = tierBtn.dataset.spTier;
+      sponsorState.billboardId = /** @type {string} */ (tierBtn.dataset.spTier);
       playSfx('click');
       syncSponsorUI();
       return;
     }
-    const swBtn = e.target.closest('[data-sp-color]');
+    const swBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sp-color]'));
     if (swBtn) {
-      sponsorState.accentColor = swBtn.dataset.spColor;
+      sponsorState.accentColor = /** @type {string} */ (swBtn.dataset.spColor);
       playSfx('click');
       syncSponsorUI();
       return;
     }
-    if (e.target.closest('[data-sp-apply]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sp-apply]')) {
       const payload = {
         billboardId: sponsorState.billboardId,
         title: sponsorState.title.trim() || 'DAVIS SPONSOR',
@@ -825,7 +828,7 @@ export function createModals({ bus = DavisBus, audio } = {}) {
       playSfx('win');
       return;
     }
-    if (e.target.closest('[data-sp-invoice]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sp-invoice]')) {
       const meta = BILLBOARD_META[sponsorState.billboardId] || BILLBOARD_META.billboard_g_street_arch;
       const pitch = [
         `${GAME_TITLE} — 3D Billboard Sponsorship Inquiry`,

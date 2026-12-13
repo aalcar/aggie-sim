@@ -62,6 +62,9 @@ function normalizePeers(detail) {
     .filter(Boolean);
 }
 
+/**
+ * @param {{ bus?: typeof DavisBus, landmarks?: any[], getRoadSegments?: () => any[], getClockT?: () => number }} [opts]
+ */
 export function createMinimap({
   bus = DavisBus,
   getRoadSegments = () => [],
@@ -79,8 +82,10 @@ export function createMinimap({
   const miniBase=baseCache(), fullBase=baseCache();
   let miniWidth = 120;
   let zoom = 1;
+  /** @type {{x:number,z:number}|null} */
   let center = null;
   let viewScale = 1;
+  /** @type {{x:number,z:number}|null} */
   let waypoint = null;
   const pointers = new Map();
   const events = new AbortController();
@@ -142,12 +147,12 @@ export function createMinimap({
   mount.appendChild(miniWrap);
   mount.appendChild(fullOverlay);
 
-  const miniCanvas = miniWrap.querySelector('#minimap-canvas');
-  const miniCtx = miniCanvas.getContext('2d');
-  const fullCanvasWrap = fullOverlay.querySelector('#fullmap-canvas-wrap');
-  const fullCanvas = fullOverlay.querySelector('#fullmap-canvas');
-  const fullCtx = fullCanvas.getContext('2d');
-  const fullCloseBtn = fullOverlay.querySelector('#fullmap-close-btn');
+  const miniCanvas = /** @type {HTMLCanvasElement} */ (miniWrap.querySelector('#minimap-canvas'));
+  const miniCtx = /** @type {CanvasRenderingContext2D} */ (miniCanvas.getContext('2d'));
+  const fullCanvasWrap = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-canvas-wrap'));
+  const fullCanvas = /** @type {HTMLCanvasElement} */ (fullOverlay.querySelector('#fullmap-canvas'));
+  const fullCtx = /** @type {CanvasRenderingContext2D} */ (fullCanvas.getContext('2d'));
+  const fullCloseBtn = /** @type {HTMLElement} */ (fullOverlay.querySelector('#fullmap-close-btn'));
 
   // Precompute full-map world bounds from all landmarks, targets, spots, waterway
   const bounds = (() => {
@@ -465,7 +470,7 @@ export function createMinimap({
     miniCtx.scale(dpr, dpr);
     const miniScale = cssW / miniWidth;
     const distance=waypoint ? Math.round(Math.hypot(player.x-waypoint.x,player.z-waypoint.z))+' m to pin' : miniWidth+' m';
-    if (miniDistance.textContent!==distance) miniDistance.textContent=distance;
+    if (miniDistance && miniDistance.textContent!==distance) miniDistance.textContent=distance;
     const miniToCanvas = (wx, wz) => ({
       x: cssW / 2 + (wx - player.x) * miniScale,
       y: cssH / 2 + (wz - player.z) * miniScale,
@@ -495,7 +500,7 @@ export function createMinimap({
       const cx = center?.x ?? (bounds.minX+bounds.maxX)/2;
       const cz = center?.z ?? (bounds.minZ+bounds.maxZ)/2;
       const widthText = Math.round(fw/fullScale)+' m across';
-      if(fullDistance.textContent!==widthText) fullDistance.textContent=widthText;
+      if(fullDistance && fullDistance.textContent!==widthText) fullDistance.textContent=widthText;
       const fullToCanvas = (wx, wz) => ({
         x: fw / 2 + (wx - cx) * fullScale,
         y: fh / 2 + (wz - cz) * fullScale,
@@ -523,6 +528,7 @@ export function createMinimap({
   const miniDistance=miniWrap.querySelector('.map-distance');
   const fullDistance=fullOverlay.querySelector('.map-distance');
   const clearButton=fullOverlay.querySelector('[data-map="clear"]');
+  if (!(clearButton instanceof HTMLButtonElement)) throw new Error('Missing clear button');
   function locate() {
     center={x:player.x,z:player.z};
     zoom=Math.max(.75,fullCanvasWrap.clientWidth/560);
@@ -547,6 +553,7 @@ export function createMinimap({
     update();
   }
   fullOverlay.addEventListener('click',e=>{
+    if (!(e.target instanceof HTMLElement)) return;
     const {step,map}=e.target.dataset;
     if (step) {
       const rect=fullCanvas.getBoundingClientRect();

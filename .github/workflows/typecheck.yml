@@ -1,0 +1,24 @@
+name: typecheck
+# TypeScript 7 (native Go compiler) type-checks the plain JS via JSDoc: tsconfig.json, strict mode.
+# The repo is at 0 errors: any new type error anywhere fails the check. Fix with JSDoc, never @ts-ignore.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: typecheck-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm i --no-save --no-package-lock typescript@7.0.2 @types/node@22
+      - name: Type-check (whole repo must be clean)
+        run: npx tsc -p .

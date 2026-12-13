@@ -4,11 +4,11 @@ import { GAME_TITLE, CAMPUS_LANDMARKS, PARODY_TARGETS, latLonToWorld } from '../
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { loadDavis } from './davis.js';
 
-const nav = document.querySelector('nav');
+const nav = /** @type {HTMLElement} */ (document.querySelector('nav'));
 try {
   const world = await loadDavis();
   const scene = new THREE.Scene();
-  const noon = STYLE_GUIDE.lightingKeyframes.find(k => k.hour === 12);
+  const noon = /** @type {typeof STYLE_GUIDE.lightingKeyframes[number]} */ (STYLE_GUIDE.lightingKeyframes.find(k => k.hour === 12));
   scene.background = new THREE.Color(noon.skyHex);
   const sun = new THREE.DirectionalLight(noon.sunHex,noon.sunIntensity*2);
   sun.position.set(-4,8,3);
@@ -35,7 +35,7 @@ try {
     render();
   }
   window.addEventListener('resize',resize);
-  nav.querySelector('strong').textContent = document.title = GAME_TITLE;
+  /** @type {HTMLElement} */ (nav.querySelector('strong')).textContent = document.title = GAME_TITLE;
   function button(label,action) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -102,6 +102,6 @@ try {
   focus(0,75,370);
   resize();
 } catch (error) {
-  nav.textContent = 'Could not display Davis. ' + error.message;
+  nav.textContent = 'Could not display Davis. ' + (error instanceof Error ? error.message : String(error));
   console.error(error);
 }

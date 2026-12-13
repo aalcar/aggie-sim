@@ -30,12 +30,24 @@ export const HEAT_TUNING = {
 
 export const inHideZone = (x, z) => HIDE_ZONES.find((h) => Math.hypot(x - h.x, z - h.z) <= h.radius) || null;
 
+/**
+ * @typedef {{ chaserType: string, unit: string, speed: number, count: number, chopper?: boolean }} Tier
+ * @typedef {{ id: string, type: string, x: number, z: number, yaw: number, stunned: number, catchT: number }} Cop
+ */
+
+/**
+ * @param {{ bus?: import('./wallet.js').Bus, rng?: () => number, getPlayer: () => { x: number, z: number },
+ *   onBusted?: (stars: number) => void, tuning?: typeof HEAT_TUNING }} opts
+ */
 export function createHeat({ bus = DavisBus, rng = Math.random, getPlayer, onBusted, tuning = HEAT_TUNING }) {
   let stars = 0, cool = 0, sprayCd = 0, nextId = 1, frozen = false;
-  let cops = []; // { id, type, x, z, yaw, stunned, catchT }
+  /** @type {Cop[]} */
+  let cops = [];
+  /** @type {Cop | null} */
   let chopper = null;
 
-  const tier = () => tuning.tiers[stars];
+  // Only called while stars > 0, where tiers[stars] is set (tiers[0] is the null placeholder).
+  const tier = () => /** @type {Tier} */ (tuning.tiers[stars]);
   const emitHeat = () => bus.emit('heat:change', { stars, chaserType: stars ? tier().chaserType : 'NONE' });
   const emitCops = () => bus.emit('cops:update', {
     cops: [...cops, ...(chopper ? [chopper] : [])].map(({ id, type, x, z, yaw, stunned }) => ({ id, type, x, z, yaw, stunned: stunned > 0 })),

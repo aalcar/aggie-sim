@@ -8,6 +8,7 @@ const { elements } = process.argv[2]
   ? JSON.parse(await readFile(process.argv[2], 'utf8'))
   : await (await fetch(source)).json();
 const nodes = new Map(), ways = new Map();
+/** @type {{ bbox: any, source: any, credit: string, buildings: any[], paths: any[], areas: any[], trees: number[][] }} */
 const map = { bbox, source, credit: '© OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright',
   buildings: [], paths: [], areas: [], trees: [] };
 for (const e of elements) {

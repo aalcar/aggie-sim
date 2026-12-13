@@ -17,6 +17,7 @@ import { startMultiplayer } from '../net/multiplayer.js';
 const isTyping = (el) =>
   !!(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
 
+/** @param {{ getCrimeClockT?: (() => number) | null }} [opts] */
 export async function bootApp({ getCrimeClockT = null } = {}) {
   document.title = GAME_TITLE;
 
@@ -33,9 +34,10 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   let currentCrimeGetter = getCrimeClockT;
   const resolveClockT = () => {
     const ext = typeof currentCrimeGetter === 'function' ? currentCrimeGetter() : null;
-    return Number.isFinite(ext) ? ext : fallbackClockT;
+    return Number.isFinite(ext) ? /** @type {number} */ (ext) : fallbackClockT;
   };
 
+  /** @param {(() => number) | null} fn */
   function setCrimeClockGetter(fn) {
     currentCrimeGetter = fn;
     world.setCrimeClockGetter?.(fn);
@@ -51,7 +53,9 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     });
   }
 
+  /** @type {ReturnType<typeof createPhone> | null} */
   let phone = null;
+  /** @type {ReturnType<typeof createMinimap> | null} */
   let minimap = null;
 
   const hud = createHud({
@@ -133,14 +137,14 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     touch.dispose();
     modals.dispose();
     slotsUI.dispose();
-    phone.dispose();
-    minimap.dispose();
+    phone?.dispose();
+    minimap?.dispose();
     hud.dispose();
     audio.dispose();
     world.dispose();
   }
 
-  window.__AGGIE_SIM__ = {
+  /** @type {Window & { __AGGIE_SIM__?: object }} */ (window).__AGGIE_SIM__ = {
     ...world,
     audio,
     hud,

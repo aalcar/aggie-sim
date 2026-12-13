@@ -10,6 +10,11 @@ import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
 const POT_KEY = 'davisSim.cowPot.v1';
 const TIMED_KEY = 'davisSim.timedSpins.v1';
 
+/**
+ * @param {{ bus?: import('../crime/wallet.js').Bus, rng?: () => number, wallet?: ReturnType<typeof sharedWallet>,
+ *   storage?: import('../crime/wallet.js').KV | null, setTimeoutFn?: (fn: () => void, ms: number) => any,
+ *   clearTimeoutFn?: (id: any) => void, now?: () => number }} [opts]
+ */
 export function createCasino({
   bus = DavisBus, rng = Math.random, wallet = sharedWallet(), storage = globalThis.localStorage,
   setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, now = Date.now,
@@ -18,14 +23,17 @@ export function createCasino({
   let lastTimed = Number(storage?.getItem(TIMED_KEY)) || 0;
   const timedReadyAt = () => lastTimed + TIMED.cooldownHours * 3600e3;
   let pot = Number(storage?.getItem(POT_KEY)) || JACKPOT_SEED;
-  let bonus = null; // { cabinetId, bet, total, smashesLeft, timer }
+  /** @type {{ cabinetId: string, bet: number, total: number, smashesLeft: number, timer: any } | null} */
+  let bonus = null;
   const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
   const savePot = () => { try { storage?.setItem(POT_KEY, String(Math.round(pot))); } catch { /* ignore */ } };
   const emitPot = () => { savePot(); bus.emit('jackpot:update', { pot: Math.round(pot) }); };
 
+  /** @param {{ cabinetId?: string, bet?: number, useFreeSpin?: boolean }} [req] */
   function spin({ cabinetId, bet, useFreeSpin } = {}) {
-    const cab = SLOT_CABINETS[cabinetId];
-    if (!cab || bonus) return null;
+    // Untrusted bus input: unknown ids fall through to undefined and are rejected.
+    const cab = cabinetId ? SLOT_CABINETS[/** @type {keyof typeof SLOT_CABINETS} */ (cabinetId)] : undefined;
+    if (!cab || !cabinetId || bonus) return null;
     let boost = 1;
     if (useFreeSpin) {
       if (!wallet.useSpin()) { toast('No free spins left.', 'bad'); return null; }
@@ -40,7 +48,7 @@ export function createCasino({
       }
     }
 
-    if (cab.progressiveContributionRate) {
+    if ('progressiveContributionRate' in cab && cab.progressiveContributionRate) {
       const amount = bet * cab.progressiveContributionRate;
       pot += amount;
       bus.emit('jackpot:contribute', { amount });

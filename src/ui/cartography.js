@@ -20,8 +20,8 @@ export async function buildingLayer(landmarks) {
         continue;
       }
       for (const ring of [b.footprint, ...b.holes]) {
-        path.moveTo(...ring[0]);
-        for (let i = 1; i < ring.length; i++) path.lineTo(...ring[i]);
+        path.moveTo(ring[0][0],ring[0][1]);
+        for (let i = 1; i < ring.length; i++) path.lineTo(ring[i][0],ring[i][1]);
         path.closePath();
       }
       if (b.name) labels.push({ ...bounds(b), name:b.name });
@@ -31,13 +31,13 @@ export async function buildingLayer(landmarks) {
   const trails=new Path2D(), lawns=new Path2D(), structures=new Path2D();
   for (const [kind,points] of survey.paths) {
     if (kind!=='walk' && kind!=='bike') continue;
-    trails.moveTo(...points[0]);
-    for(let i=1;i<points.length;i++) trails.lineTo(...points[i]);
+    trails.moveTo(points[0][0],points[0][1]);
+    for(let i=1;i<points.length;i++) trails.lineTo(points[i][0],points[i][1]);
   }
   for (const [kind,ring] of survey.areas) {
     if (kind!=='grass') continue;
-    lawns.moveTo(...ring[0]);
-    for(let i=1;i<ring.length;i++) lawns.lineTo(...ring[i]);
+    lawns.moveTo(ring[0][0],ring[0][1]);
+    for(let i=1;i<ring.length;i++) lawns.lineTo(ring[i][0],ring[i][1]);
     lawns.closePath();
   }
   for (const c of landmarks) structures.rect(c.minX,c.minZ,c.maxX-c.minX,c.maxZ-c.minZ);
@@ -148,6 +148,7 @@ export function mapLabels(ctx,w,h,player,full) {
 export function baseCache() {
   const bitmap=document.createElement('canvas');
   const buffer=bitmap.getContext('2d');
+  if (!buffer) throw new Error('Canvas 2D unavailable');
   let last;
   return (ctx,layer,roads,project,scale,w,h)=>{
     const dpr=ctx.getTransform().a;

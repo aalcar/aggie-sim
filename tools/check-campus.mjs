@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {bounds,campusChunks} from '../src/world/campus.js';
-const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url)));
+const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url), 'utf8'));
 const records=await read('campus');
 const ids=new Set(records.map(r=>r.id));
 assert(ids.size>=1490);

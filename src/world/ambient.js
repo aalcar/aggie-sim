@@ -34,6 +34,7 @@ export function createAmbient(scene, terrain) {
   scene.add(root);
 
   const rng = seededRng(530);
+  /** @type {{ geometries: any[], materials: any[] }} three objects (shimmed as any) */
   const disposables = { geometries: [], materials: [] };
   const trackGeo = (g) => { disposables.geometries.push(g); return g; };
   const trackMat = (m) => { disposables.materials.push(m); return m; };
@@ -72,6 +73,8 @@ export function createAmbient(scene, terrain) {
       yaw: 0,
       // Scatter / pileup state
       scatterTimer: 0,
+      swerveTimer: 0,
+      swerveDir: 1,
       vx: 0,
       vz: 0,
       roll: 0,
@@ -134,6 +137,7 @@ export function createAmbient(scene, terrain) {
       tipTimer: 0,
       tipDir: i % 2 === 0 ? 1 : -1,
       roll: 0,
+      mooTimer: 0,
     });
   }
 
@@ -173,6 +177,7 @@ export function createAmbient(scene, terrain) {
       chaseTimer: 0,
       chaseCooldown: 0,
       peckCooldown: 0,
+      fleeTimer: 0,
     });
   }
 
@@ -194,9 +199,13 @@ export function createAmbient(scene, terrain) {
   root.add(turkeyBodyInst, turkeyTailInst, turkeyHeadInst);
 
   // =========================================================================
-  // PUBLIC HELPERS: Cow Tipping & Collision Scatter
+  // PUBLIC HELPERS: Cow Tipping, Bike-Bell Scatter & Collision Pileup Combo
   // =========================================================================
+  let pileupCount = 0;
+  let pileupTimer = 0;
+
   function getNearestCow(x, z, maxDist = 4.5) {
+    /** @type {{ index: number, x: number, z: number, dist: number, tipped: boolean } | null} */
     let best = null;
     let bestDist = maxDist;
     for (let i = 0; i < cows.length; i++) {
@@ -218,6 +227,54 @@ export function createAmbient(scene, terrain) {
     return true;
   }
 
+  function scatterNearby(x, z, radius = 16) {
+    const r = Math.max(1, Number(radius) || 16);
+    let turkeysScattered = 0;
+    let bikersStartled = 0;
+    let cowsMooed = 0;
+
+    // 1. Wild turkeys squawk & sprint wildly away from (x, z) for 4 seconds!
+    for (let i = 0; i < turkeys.length; i++) {
+      const tk = turkeys[i];
+      const dx = tk.x - x;
+      const dz = tk.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d <= r) {
+        const awayYaw = d > 0.05 ? Math.atan2(dx, dz) : (rng() * Math.PI * 2);
+        tk.yaw = awayYaw + (rng() - 0.5) * 0.45;
+        tk.fleeTimer = 4.0;
+        tk.chaseTimer = 0;
+        tk.chaseCooldown = 5.0;
+        turkeysScattered += 1;
+      }
+    }
+
+    // 2. Nearby roundabout bikers swerve & wobble!
+    for (let i = 0; i < bikers.length; i++) {
+      const b = bikers[i];
+      if (b.scatterTimer > 0) continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d <= r) {
+        b.swerveTimer = 1.8;
+        b.swerveDir = rng() > 0.5 ? 1 : -1;
+        bikersStartled += 1;
+      }
+    }
+
+    // 3. Nearby Tercero cows lift their heads and moo!
+    for (let i = 0; i < cows.length; i++) {
+      const c = cows[i];
+      if (c.tipTimer > 0) continue;
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (d <= r) {
+        c.mooTimer = 2.2;
+        cowsMooed += 1;
+      }
+    }
+
+    return { turkeysScattered, bikersStartled, cowsMooed };
+  }
+
   function checkCollisions(x, z, arg3 = 0, arg4 = undefined) {
     const playerRadius = arg4 !== undefined && Number.isFinite(arg3) ? arg3 : 0.7;
     const speed = arg4 !== undefined ? (Number(arg4) || 0) : (Number(arg3) || 0);
@@ -236,9 +293,12 @@ export function createAmbient(scene, terrain) {
         const bz = d > 0.01 ? dz / d : Math.sin(b.angle);
         const impulse = Math.max(6.5, Math.min(16, (speed || 6) * 1.15));
         b.scatterTimer = 3.5;
+        b.swerveTimer = 0;
         b.vx = bx * impulse;
         b.vz = bz * impulse;
         b.spinVel = (rng() > 0.5 ? 1 : -1) * (5 + rng() * 4);
+        pileupCount = pileupTimer > 0 ? pileupCount + 1 : 1;
+        pileupTimer = 4.0;
         return {
           hit: true,
           type: 'BIKER',
@@ -247,7 +307,10 @@ export function createAmbient(scene, terrain) {
           nz: -bz,
           pushX: -bx * 2.5,
           pushZ: -bz * 2.5,
-          message: 'Silo roundabout bike pileup!',
+          pileupCount,
+          message: pileupCount >= 2
+            ? `Silo roundabout bike pileup! x${pileupCount}`
+            : 'Silo roundabout bike pileup!',
         };
       }
     }
@@ -290,6 +353,11 @@ export function createAmbient(scene, terrain) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     clock += safeDt;
 
+    if (pileupTimer > 0) {
+      pileupTimer = Math.max(0, pileupTimer - safeDt);
+      if (pileupTimer === 0) pileupCount = 0;
+    }
+
     const hasPlayer = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
     const px = hasPlayer ? playerPos.x : 0;
     const pz = hasPlayer ? playerPos.z : 0;
@@ -318,16 +386,24 @@ export function createAmbient(scene, terrain) {
         }
       } else {
         b.angle -= b.angSpeed * safeDt; // counter-clockwise orbit
-        const targetX = b.centerX + Math.cos(b.angle) * b.radiusX;
-        const targetZ = b.centerZ + Math.sin(b.angle) * b.radiusZ;
+        let swerveRad = 0;
+        let swerveRoll = 0;
+        if (b.swerveTimer > 0) {
+          b.swerveTimer = Math.max(0, b.swerveTimer - safeDt);
+          const swFrac = b.swerveTimer / 1.8;
+          swerveRad = b.swerveDir * Math.sin((1 - swFrac) * Math.PI) * 2.6;
+          swerveRoll = Math.sin(clock * 22 + i * 1.7) * 0.34 * swFrac;
+        }
+        const targetX = b.centerX + Math.cos(b.angle) * (b.radiusX + swerveRad);
+        const targetZ = b.centerZ + Math.sin(b.angle) * (b.radiusZ + swerveRad);
         // Smoothly rejoin orbit after a scatter
         b.x = b.x === 0 && b.z === 0 ? targetX : THREE.MathUtils.lerp(b.x, targetX, Math.min(1, safeDt * 4.5));
         b.z = b.z === 0 && b.x === targetX ? targetZ : THREE.MathUtils.lerp(b.z, targetZ, Math.min(1, safeDt * 4.5));
         // Tangent heading along ellipse
         const tx = Math.sin(b.angle) * b.radiusX;
         const tz = -Math.cos(b.angle) * b.radiusZ;
-        b.yaw = Math.atan2(tx, tz);
-        b.roll = Math.sin(b.pedalPhase) * 0.06;
+        b.yaw = Math.atan2(tx, tz) + swerveRoll * 0.45;
+        b.roll = Math.sin(b.pedalPhase) * 0.06 + swerveRoll;
       }
 
       b.y = safeGroundY(terrain, b.x, b.z);
@@ -444,8 +520,13 @@ export function createAmbient(scene, terrain) {
       matB.multiplyMatrices(matA, subDummy.matrix);
       cowSpotInst.setMatrixAt(i * 2 + 1, matB);
 
-      // Gentle grazing head-bob
-      const headPitch = c.tipTimer > 0 ? -0.35 : (0.28 + Math.sin(c.grazePhase) * 0.34);
+      // Gentle grazing head-bob (or startled moo lift!)
+      if (c.mooTimer > 0) c.mooTimer = Math.max(0, c.mooTimer - safeDt);
+      const headPitch = c.tipTimer > 0
+        ? -0.35
+        : (c.mooTimer > 0
+          ? (-0.42 + Math.sin(clock * 16 + i) * 0.14)
+          : (0.28 + Math.sin(c.grazePhase) * 0.34));
       subDummy.position.set(0, 0.18 - Math.max(0, headPitch) * 0.25, 1.16);
       subDummy.rotation.set(headPitch, 0, 0);
       subDummy.scale.set(1, 1, 1);
@@ -466,7 +547,13 @@ export function createAmbient(scene, terrain) {
       tk.chaseCooldown = Math.max(0, tk.chaseCooldown - safeDt);
 
       let speed = 1.15;
-      if (hasPlayer) {
+      const fleeing = tk.fleeTimer > 0;
+      if (fleeing) {
+        tk.fleeTimer = Math.max(0, tk.fleeTimer - safeDt);
+        // Wild zigzag sprint away from bike bell / airhorn!
+        tk.yaw += Math.sin(clock * 14 + i * 2.3) * 1.6 * safeDt;
+        speed = 8.2;
+      } else if (hasPlayer) {
         const dxP = px - tk.x;
         const dzP = pz - tk.z;
         const distP = Math.hypot(dxP, dzP);
@@ -488,7 +575,7 @@ export function createAmbient(scene, terrain) {
         }
       }
 
-      if (tk.chaseTimer <= 0) {
+      if (!fleeing && tk.chaseTimer <= 0) {
         tk.wanderTimer -= safeDt;
         if (tk.wanderTimer <= 0) {
           tk.wanderTimer = 1.6 + rng() * 3.2;
@@ -502,14 +589,14 @@ export function createAmbient(scene, terrain) {
         }
       }
 
-      tk.strutPhase += safeDt * (tk.chaseTimer > 0 ? 15.0 : 6.0);
+      tk.strutPhase += safeDt * (fleeing ? 24.0 : (tk.chaseTimer > 0 ? 15.0 : 6.0));
       tk.x += Math.sin(tk.yaw) * speed * safeDt;
       tk.z += Math.cos(tk.yaw) * speed * safeDt;
       tk.y = safeGroundY(terrain, tk.x, tk.z);
 
-      const angry = tk.chaseTimer > 0;
-      const waddle = Math.sin(tk.strutPhase) * (angry ? 0.24 : 0.12);
-      const hop = Math.abs(Math.sin(tk.strutPhase)) * (angry ? 0.14 : 0.05);
+      const angry = tk.chaseTimer > 0 || fleeing;
+      const waddle = Math.sin(tk.strutPhase) * (fleeing ? 0.32 : (angry ? 0.24 : 0.12));
+      const hop = Math.abs(Math.sin(tk.strutPhase)) * (fleeing ? 0.22 : (angry ? 0.14 : 0.05));
 
       dummy.position.set(tk.x, tk.y + 0.36 + hop, tk.z);
       dummy.rotation.set(0, tk.yaw, waddle);
@@ -555,6 +642,7 @@ export function createAmbient(scene, terrain) {
     getNearestCow,
     tipCow,
     checkCollisions,
+    scatterNearby,
     dispose,
   };
 }

@@ -52,7 +52,7 @@ function launchConfetti(durationMs = 4200) {
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   document.body.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   ctx.scale(dpr, dpr);
 
   const colors = ['#FFBF00', '#FFD700', '#022851', '#FF453A', '#34C759', '#FFFFFF', '#38BDF8'];
@@ -561,6 +561,7 @@ function injectStyles() {
   document.head.appendChild(style);
 }
 
+/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio> }} [opts] */
 export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   injectStyles();
 
@@ -576,7 +577,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     spinning: false,
     offerReload: false,
     offerTimedSpins: false,
-    bonus: null, // { cabinetId, bet, durationSeconds, maxSmashes, smashesLeft, total, startedAt, ended, rafId }
+    bonus: /** @type {{ cabinetId: string, bet: number, durationSeconds: number, maxSmashes: number, smashesLeft: number, total: number, startedAt: number, ended: boolean, rafId: number } | null} */ (null), // { cabinetId, bet, durationSeconds, maxSmashes, smashesLeft, total, startedAt, ended, rafId }
     pendingResult: null,
   };
 
@@ -657,20 +658,20 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   `;
   document.body.appendChild(backdrop);
 
-  const cabTabs = [...backdrop.querySelectorAll('[data-sl-cab]')];
-  const jackpotEl = backdrop.querySelector('[data-sl-jackpot]');
-  const bucksEl = backdrop.querySelector('[data-sl-bucks]');
-  const spinsEl = backdrop.querySelector('[data-sl-spins]');
-  const reelsEl = backdrop.querySelector('[data-sl-reels]');
-  const bannerEl = backdrop.querySelector('[data-sl-banner]');
-  const paytableEl = backdrop.querySelector('[data-sl-paytable]');
-  const timedEl = backdrop.querySelector('[data-sl-timed]');
-  const reloadEl = backdrop.querySelector('[data-sl-reload]');
-  const betValEl = backdrop.querySelector('[data-sl-bet-val]');
-  const spinBtn = backdrop.querySelector('[data-sl-spin]');
-  const freeSpinBtn = backdrop.querySelector('[data-sl-freespin]');
-  const betBtns = [...backdrop.querySelectorAll('[data-sl-bet]')];
-  const bonusEl = backdrop.querySelector('[data-sl-bonus]');
+  const cabTabs = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-cab]')]);
+  const jackpotEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-jackpot]'));
+  const bucksEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bucks]'));
+  const spinsEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-spins]'));
+  const reelsEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-reels]'));
+  const bannerEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-banner]'));
+  const paytableEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-paytable]'));
+  const timedEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-timed]'));
+  const reloadEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-reload]'));
+  const betValEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bet-val]'));
+  const spinBtn = /** @type {HTMLButtonElement} */ (backdrop.querySelector('[data-sl-spin]'));
+  const freeSpinBtn = /** @type {HTMLButtonElement} */ (backdrop.querySelector('[data-sl-freespin]'));
+  const betBtns = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-bet]')]);
+  const bonusEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bonus]'));
 
   function playSfx(name) {
     try { audio?.play?.(name); } catch { /* ignore */ }
@@ -811,9 +812,9 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       renderPaytable();
     }
 
-    const reelEls = [...reelsEl.querySelectorAll('.as-reel')];
+    const reelEls = /** @type {HTMLElement[]} */ ([...reelsEl.querySelectorAll('.as-reel')]);
     const pool = cab.symbols;
-    const stopped = new Array(reelEls.length).fill(false);
+    const stopped = Array.from({ length: reelEls.length }, () => false);
 
     reelEls.forEach((el) => {
       el.classList.remove('is-win', 'is-thud');
@@ -936,8 +937,8 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       </div>
     `;
 
-    const barEl = bonusEl.querySelector('[data-sl-bbar]');
-    const timeEl = bonusEl.querySelector('[data-sl-btime]');
+    const barEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-bbar]'));
+    const timeEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-btime]'));
 
     const tick = () => {
       if (!state.bonus || state.bonus.ended) return;
@@ -948,19 +949,20 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       if (timeEl) timeEl.textContent = `${Math.ceil(left)}s`;
       state.bonus.rafId = requestAnimationFrame(tick);
     };
-    state.bonus.rafId = requestAnimationFrame(tick);
+    /** @type {NonNullable<typeof state.bonus>} */ (state.bonus).rafId = requestAnimationFrame(tick);
   }
 
   function handleBonusSmashResult(d) {
     if (!state.bonus) return;
     state.bonus.total = Number(d?.total) || state.bonus.total;
-    state.bonus.smashesLeft = Number(d?.smashesLeft) ?? state.bonus.smashesLeft;
+    // Number() never returns null, so `??` never fell back: a missing field became NaN.
+    if (Number.isFinite(Number(d?.smashesLeft))) state.bonus.smashesLeft = Number(d.smashesLeft);
     playSfx('smash');
 
-    const leftEl = bonusEl.querySelector('[data-sl-bleft]');
-    const totalEl = bonusEl.querySelector('[data-sl-btotal]');
-    const stageEl = bonusEl.querySelector('[data-sl-stage]');
-    const btnEl = bonusEl.querySelector('[data-sl-smash]');
+    const leftEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-bleft]'));
+    const totalEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-btotal]'));
+    const stageEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-stage]'));
+    const btnEl = /** @type {HTMLElement} */ (bonusEl.querySelector('[data-sl-smash]'));
     if (leftEl) leftEl.textContent = String(state.bonus.smashesLeft);
     if (totalEl) totalEl.textContent = fmtMoney(state.bonus.total);
 
@@ -982,7 +984,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     if (!state.bonus) return;
     if (state.bonus.rafId) cancelAnimationFrame(state.bonus.rafId);
     state.bonus.ended = true;
-    state.bonus.total = Number(d?.total) ?? state.bonus.total;
+    if (Number.isFinite(Number(d?.total))) state.bonus.total = Number(d.total);
     playSfx('win');
     launchConfetti(2800);
     renderBonusOverlay();
@@ -1026,24 +1028,24 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
 
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) { close(); return; }
-    if (e.target.closest('[data-sl-close]')) { close(); return; }
+    if (/** @type {Element} */ (e.target).closest('[data-sl-close]')) { close(); return; }
 
-    const cabBtn = e.target.closest('[data-sl-cab]');
+    const cabBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sl-cab]'));
     if (cabBtn) { playSfx('click'); switchCabinet(cabBtn.dataset.slCab); return; }
 
-    const betBtn = e.target.closest('[data-sl-bet]');
+    const betBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sl-bet]'));
     if (betBtn) { adjustBet(betBtn.dataset.slBet); return; }
 
-    if (e.target.closest('[data-sl-spin]')) { triggerSpin(false); return; }
-    if (e.target.closest('[data-sl-freespin]')) { triggerSpin(true); return; }
+    if (/** @type {Element} */ (e.target).closest('[data-sl-spin]')) { triggerSpin(false); return; }
+    if (/** @type {Element} */ (e.target).closest('[data-sl-freespin]')) { triggerSpin(true); return; }
 
-    if (e.target.closest('[data-sl-watch-reload]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sl-watch-reload]')) {
       playSfx('click');
       bus.emit('ads:watch', { placementId: AD_PLACEMENTS.REWARDED_SLOT_SPINS.placementId });
       return;
     }
 
-    if (e.target.closest('[data-sl-watch-timed]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sl-watch-timed]')) {
       playSfx('click');
       state.offerTimedSpins = false;
       updateControls();
@@ -1051,12 +1053,12 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       return;
     }
 
-    if (e.target.closest('[data-sl-smash]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sl-smash]')) {
       bus.emit('slots:bonusSmash', {});
       return;
     }
 
-    if (e.target.closest('[data-sl-bonus-done]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-sl-bonus-done]')) {
       playSfx('click');
       state.bonus = null;
       bonusEl.classList.remove('is-active');
