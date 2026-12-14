@@ -17,9 +17,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 65, `Expected 65 building modules b01..b65, found ${files.length}`);
+assert.equal(files.length, 67, `Expected 67 building modules b01..b67, found ${files.length}`);
 
-// Verify index.js statically imports all 65 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 67 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -369,6 +369,12 @@ const colBlocked = (wx, wz) => {
   return false;
 };
 const isWalkBlocked = (wx, wz) => blocked(wx, wz) || colBlocked(wx, wz);
+// Check through both wash tunnels and into an open service bay.
+for(const [x,z] of [[-878.25,1030.85],[-869.63,1037.42]]){
+  for(let i=-12;i<=12;i++) assert(!isWalkBlocked(x,z+i),'Blocked wash at '+x+', '+(z+i));
+}
+for(let x=-916;x<=-890;x++) assert(!isWalkBlocked(x,1029.33),'Blocked Unitrans service bay at '+x);
+for(const [x,z] of [[-120,756],[-846,442]]) assert(!isWalkBlocked(x,z),'Blocked tower approach at '+x);
 // Follow the residence lobby, social lounge and double-room doorway. Sample
 // between turns to catch a stray pane or a solid survey extrusion at entry.
 for(const [ox,oz] of [[-765,673],[-603,528]]){
@@ -454,7 +460,6 @@ const ATTACHED_SLUGS = new Set([
   'b21_walker_hall', 'b22_student_community_center', 'b23_hickey_gym', 'b24_teaching_learning_complex',
   'b25_kemper_hall', 'b26_arc_recreation_center', 'b27_old_city_hall', 'b28_pence_gallery',
   'b29_us_bicycling_hall_of_fame', 'b30_hattie_weber_museum', 'b31_varsity_theatre',
-  'b33_uc_davis_water_tower',
   'b40_king_hall_law', 'b41_bainer_engineering', 'b42_roessler_physics', 'b43_chemistry_courtyard',
   'b44_freeborn_plaza', 'b45_young_hall_courtyard', 'b46_voorhies_literary_court',
   'b47_olson_hall_plaza', 'b48_clark_kerr_tower', 'b49_pitzer_recital_hall',
@@ -548,5 +553,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 65 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 67 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

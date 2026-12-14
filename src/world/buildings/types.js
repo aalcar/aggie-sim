@@ -30,6 +30,7 @@
 /**
  * @typedef {{
  *   ry?: number,
+ *   paintRadius?: number,
  *   bg?: string,
  *   fg?: string,
  *   subColor?: string,

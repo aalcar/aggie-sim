@@ -1954,7 +1954,7 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // The district supplies full models. Keep the survey collision polygons
       // here, and keep the plain extrusions for the standalone GIS catalog.
-      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1208,1209].includes(b.campusId)) continue;
+      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1208,1209,816,817,1006,1053,1054,309].includes(b.campusId)) continue;
       buildings.push({ b:study ? {...b,study} : b, baseY });
       if (
         isValidCollider(b.aabb) &&
@@ -2002,6 +2002,7 @@ export function createChunkManager(scene, terrain, lighting) {
       const bz = tz - 233;
       if (Math.abs(0.977 * bx - 0.213 * bz) < 15 && Math.abs(0.213 * bx + 0.977 * bz) < 4) continue;
       // Skip trees that land in deep water
+      if (tx > -945 && tx < -840 && tz > 1000 && tz < 1094) continue;
       if (clearOfTrees(tx,tz) || terrain?.isWater?.(tx,tz)) continue;
       const kind = String(t.kind || 'oak').toLowerCase();
       const hv = hashVal(tx * 0.7, tz * 0.7);

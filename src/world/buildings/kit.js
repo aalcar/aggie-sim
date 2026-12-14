@@ -511,7 +511,7 @@ export function createSharedBuildingResources(lighting = null) {
     const isEmissive = opts.emissive !== false;
     const textStr = String(text || '');
     const subStr = String(subtext || '');
-    const cacheKey = `${cw}x${ch}|${bg}|${fg}|${subColor}|${border}|${isEmissive ? 1 : 0}|${textStr}|${subStr}`;
+    const cacheKey = `${opts.paintRadius || 0}|${cw}x${ch}|${bg}|${fg}|${subColor}|${border}|${isEmissive ? 1 : 0}|${textStr}|${subStr}`;
     const existing = signMatCache.get(cacheKey);
     if (existing) return existing;
 
@@ -521,49 +521,57 @@ export function createSharedBuildingResources(lighting = null) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, cw, ch);
+    if (opts.paintRadius) {
+      ctx.fillStyle = fg;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.font = `900 ${ch}px Arial, sans-serif`;
+      ctx.fillText(textStr, cw / 2, ch * .54, cw * .98);
+    } else {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, cw, ch);
 
-    const sheen = ctx.createLinearGradient(0, 0, 0, ch);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
-    sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
-    sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(0, 0, cw, ch);
+      const sheen = ctx.createLinearGradient(0, 0, 0, ch);
+      sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+      sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, cw, ch);
 
-    const pad = Math.max(4, Math.round(ch * 0.055));
-    const lineW = Math.max(3, Math.round(ch * 0.045));
-    ctx.strokeStyle = border;
-    ctx.lineWidth = lineW;
-    ctx.strokeRect(pad, pad, cw - pad * 2, ch - pad * 2);
+      const pad = Math.max(4, Math.round(ch * 0.055));
+      const lineW = Math.max(3, Math.round(ch * 0.045));
+      ctx.strokeStyle = border;
+      ctx.lineWidth = lineW;
+      ctx.strokeRect(pad, pad, cw - pad * 2, ch - pad * 2);
 
-    const innerPad = pad + lineW + Math.max(2, Math.round(ch * 0.02));
-    ctx.save();
-    ctx.globalAlpha = 0.55;
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(innerPad, innerPad, cw - innerPad * 2, ch - innerPad * 2);
-    ctx.restore();
+      const innerPad = pad + lineW + Math.max(2, Math.round(ch * 0.02));
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(innerPad, innerPad, cw - innerPad * 2, ch - innerPad * 2);
+      ctx.restore();
 
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 4;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 4;
 
-    const hasSub = Boolean(subtext && subStr.trim().length > 0);
-    const mainSize = Math.max(20, Math.round(ch * (hasSub ? 0.38 : 0.48)));
-    ctx.font = `800 ${mainSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-    ctx.fillStyle = fg;
-    ctx.fillText(textStr, cw * 0.5, hasSub ? ch * 0.37 : ch * 0.5, cw - pad * 5);
+      const hasSub = Boolean(subtext && subStr.trim().length > 0);
+      const mainSize = Math.max(20, Math.round(ch * (hasSub ? 0.38 : 0.48)));
+      ctx.font = `800 ${mainSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.fillStyle = fg;
+      ctx.fillText(textStr, cw * 0.5, hasSub ? ch * 0.37 : ch * 0.5, cw - pad * 5);
 
-    if (hasSub) {
-      const subSize = Math.max(12, Math.round(ch * 0.21));
-      ctx.font = `600 ${subSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-      ctx.fillStyle = subColor;
-      ctx.fillText(subStr, cw * 0.5, ch * 0.72, cw - pad * 5);
+      if (hasSub) {
+        const subSize = Math.max(12, Math.round(ch * 0.21));
+        ctx.font = `600 ${subSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+        ctx.fillStyle = subColor;
+        ctx.fillText(subStr, cw * 0.5, ch * 0.72, cw - pad * 5);
+      }
+      ctx.shadowBlur = 0;
+
     }
-    ctx.shadowBlur = 0;
-
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 2;
@@ -589,6 +597,7 @@ export function createSharedBuildingResources(lighting = null) {
     if (isEmissive && lighting && typeof lighting.registerWindowMaterial === 'function') {
       lighting.registerWindowMaterial(faceMat, { kind: 'neon', scale: 0.75 });
     }
+    if (opts.paintRadius) faceMat.alphaTest = .35;
     signMatCache.set(cacheKey, faceMat);
     return faceMat;
   }
@@ -604,14 +613,17 @@ export function createSharedBuildingResources(lighting = null) {
    */
   function buildSignGroup(text, subtext, width, height, opts = {}, maxCanvasWidth = 512) {
     const signGroup = new THREE.Group();
-    const backing = new THREE.Mesh(unitBox, matMap.darkMetal);
-    backing.scale.set(width, height, 0.06);
-    backing.castShadow = false;
-    backing.receiveShadow = true;
-    backing.updateMatrix();
-    backing.matrixAutoUpdate = false;
-    signGroup.add(backing);
+    const radius = opts.paintRadius;
+    if (!radius) {
+      const backing = new THREE.Mesh(unitBox, matMap.darkMetal);
+      backing.scale.set(width, height, 0.06);
+      backing.castShadow = false;
+      backing.receiveShadow = true;
+      backing.updateMatrix();
+      backing.matrixAutoUpdate = false;
+      signGroup.add(backing);
 
+    }
     if (opts.ry) signGroup.rotation.y = opts.ry;
 
     let rasterized = false;
@@ -624,11 +636,12 @@ export function createSharedBuildingResources(lighting = null) {
       const faceMat = getOrCreateSignMaterial(text, subtext, cw, ch, opts);
       if (!faceMat) return;
 
-      const faceGeo = cachedGeo(`signface:${width.toFixed(2)}:${height.toFixed(2)}`, () =>
-        new THREE.PlaneGeometry(width * 0.96, height * 0.92),
+      const faceGeo = cachedGeo(`signface:${radius || 0}:${width.toFixed(2)}:${height.toFixed(2)}`, () =>
+        radius ? new THREE.CylinderGeometry(radius, radius, height, 40, 1, true, -width / (2 * radius), width / radius)
+          : new THREE.PlaneGeometry(width * 0.96, height * 0.92),
       );
       const frontFace = new THREE.Mesh(faceGeo, faceMat);
-      frontFace.position.z = 0.034;
+      frontFace.position.z = radius ? 0 : 0.034;
       frontFace.castShadow = false;
       frontFace.receiveShadow = false;
       frontFace.updateMatrix();
