@@ -907,15 +907,8 @@ function matchPinnedEgghead(d) {
   if (byId) return { x: byId.x, z: byId.z };
   const x = Number(d.x);
   const z = Number(d.z);
-  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  for (let i = 0; i < EGGHEAD_ORDER.length; i++) {
-    const def = EGGHEAD_BY_ID[EGGHEAD_ORDER[i]];
-    if (Math.hypot(x - def.x, z - def.z) <= 3.5) {
-      return { x: def.x, z: def.z };
-    }
-  }
-  if (Math.hypot(x - EGGHEAD_BY_ID.FINAL_OMEGA.x, z - EGGHEAD_BY_ID.FINAL_OMEGA.z) <= 3.5) {
-    return { x: EGGHEAD_BY_ID.FINAL_OMEGA.x, z: EGGHEAD_BY_ID.FINAL_OMEGA.z };
+  if (Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) < 5000) {
+    return { x, z };
   }
   return null;
 }

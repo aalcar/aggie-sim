@@ -89,6 +89,20 @@ function bearingArrow(px, pz, pyaw, tx, tz) {
   return COMPASS_ARROWS[idx];
 }
 
+/** @param {string} raw */
+function formatDistrictLabel(raw) {
+  return String(raw || 'Campus')
+    .toLowerCase()
+    .split('_')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
+/** @param {number} dist */
+function formatDistShort(dist) {
+  return dist >= 1000 ? `${(dist / 1000).toFixed(1)}km` : `${Math.round(dist)}m`;
+}
+
 function injectStyles() {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const t = STYLE_GUIDE.uiTokens;
@@ -795,6 +809,24 @@ function injectStyles() {
       border-color: rgba(255, 191, 0, 0.34);
       background: linear-gradient(155deg, rgba(255, 191, 0, 0.09), rgba(90, 200, 250, 0.07));
     }
+    .ap-bldg-scroll {
+      max-height: 265px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 2px;
+    }
+    .ap-bldg-scroll::-webkit-scrollbar { width: 4px; }
+    .ap-bldg-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 99px; }
+    .ap-bldg-row.is-visited {
+      border-color: rgba(52, 199, 89, 0.34);
+      background: rgba(52, 199, 89, 0.07);
+    }
+    .ap-bldg-row.is-pinned {
+      border-color: rgba(90, 200, 250, 0.55);
+      background: rgba(90, 200, 250, 0.12);
+    }
   `;
   document.head.appendChild(style);
 }
@@ -843,7 +875,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       eggheadsVisitedMask: 0,
       eggheadSealsMask: 0,
       buildingsInteracted: 0,
-      buildingsTotal: 60,
+      buildingsTotal: 65,
+    },
+    landmarksExplorer: {
+      catalog: /** @type {Array<{ id: string, num: number, code: string, name: string, district: string, x: number, z: number, warpX: number, warpZ: number, prompt: string }>} */ ([]),
+      interactedIds: /** @type {Set<string>} */ (new Set()),
+      filter: /** @type {'todo' | 'visited' | 'all'} */ ('todo'),
     },
   };
 
@@ -1313,10 +1350,37 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     `;
   }
 
+  /** Pin GPS to the nearest unvisited landmark in the 65-building catalog (Davis corridor preferred first). */
+  function locateNextLandmark() {
+    const { catalog, interactedIds } = state.landmarksExplorer;
+    if (!catalog.length) return null;
+    const unvisited = catalog.filter((lm) => !interactedIds.has(lm.id));
+    const pool = unvisited.length > 0 ? unvisited : catalog;
+    const davisPool = pool.filter((lm) => Math.abs(lm.x) < 5000);
+    const candidates = davisPool.length > 0 ? davisPool : pool;
+    const px = state.player.x;
+    const pz = state.player.z;
+    const target = candidates.reduce((best, cur) => (
+      Math.hypot(cur.x - px, cur.z - pz) < Math.hypot(best.x - px, best.z - pz) ? cur : best
+    ));
+    const pinId = `LANDMARK_${target.id}`;
+    const pinName = `${target.code} ${target.name}`;
+    state.gpsPin = { id: pinId, name: pinName, x: target.x, z: target.z };
+    bus.emit('gps:pin', { id: pinId, name: pinName, x: target.x, z: target.z });
+    const dist = Math.hypot(target.x - px, target.z - pz);
+    bus.emit('toast', {
+      text: `🏛️ GPS pinned: ${target.code} ${target.name} (${formatDistShort(dist)})`,
+      tone: 'good',
+    });
+    return target;
+  }
+
   function renderDavisTab() {
     const px = state.player.x;
     const pz = state.player.z;
     const pyaw = state.player.yaw;
+    const prevBldgList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bldg-list]'));
+    const prevBldgScroll = prevBldgList ? prevBldgList.scrollTop : 0;
 
     const sortedLandmarks = LANDMARK_LIST
       .map((lm) => ({
@@ -1379,6 +1443,57 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         </div>
       `;
     }).join('');
+
+    const bldgCatalog = state.landmarksExplorer.catalog;
+    const bldgVisited = state.landmarksExplorer.interactedIds;
+    const bldgTotal = bldgCatalog.length || state.achievements.buildingsTotal || 65;
+    const bldgVisitedCount = bldgCatalog.length
+      ? bldgCatalog.filter((b) => bldgVisited.has(b.id)).length
+      : state.achievements.buildingsInteracted;
+    const bldgPct = bldgTotal > 0 ? Math.round((bldgVisitedCount / bldgTotal) * 100) : 0;
+    const nextBldgTier = [5, 15, 30, 60].find((tier) => bldgVisitedCount < tier);
+    const bldgFilter = state.landmarksExplorer.filter;
+    const bldgFilterBtn = (key, label) => `
+      <button
+        type="button"
+        class="ap-ach-filter${bldgFilter === key ? ' is-active' : ''}"
+        data-ap-bldg-filter="${key}"
+      >${label}</button>
+    `;
+    const bldgRowsHtml = bldgCatalog
+      .filter((lm) => {
+        const done = bldgVisited.has(lm.id);
+        if (bldgFilter === 'visited') return done;
+        if (bldgFilter === 'todo') return !done;
+        return true;
+      })
+      .map((lm) => ({
+        lm,
+        done: bldgVisited.has(lm.id),
+        dist: Math.hypot(lm.x - px, lm.z - pz),
+        arrow: bearingArrow(px, pz, pyaw, lm.x, lm.z),
+      }))
+      .toSorted((a, b) => a.dist - b.dist)
+      .map(({ lm, done, dist, arrow }) => {
+        const pinId = `LANDMARK_${lm.id}`;
+        const isPinned = Boolean(state.gpsPin && (state.gpsPin.id === pinId || Math.hypot(state.gpsPin.x - lm.x, state.gpsPin.z - lm.z) < 2.5));
+        return `
+          <div class="ap-landmark-row ap-bldg-row${done ? ' is-visited' : ''}${isPinned ? ' is-pinned' : ''}">
+            <div class="ap-lm-left">
+              <span class="ap-lm-arrow">${arrow}</span>
+              <div style="min-width:0;">
+                <div class="ap-lm-name">${escHtml(lm.code)} · ${escHtml(lm.name)}${done ? ' <span style="font-size:10px;color:#6ee7b7;">(✓ Visited)</span>' : ''}</div>
+                <div class="ap-lm-tag">${escHtml(formatDistrictLabel(lm.district))} · <span class="ap-lm-dist">${formatDistShort(dist)}</span></div>
+              </div>
+            </div>
+            <div class="ap-lm-right">
+              <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-bldg-pin="${escHtml(lm.id)}" title="Pin GPS & 3D sky-beam to ${escHtml(lm.name)}">📍 Pin</button>
+              <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-bldg-warp="${escHtml(lm.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Warp safely to ${escHtml(lm.name)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
 
     const peers = state.net.peers || [];
     const statusLabel = state.net.status === 'connected'
@@ -1512,6 +1627,29 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         </div>
       </div>
 
+      <div class="ap-section-label">🏛️ 65-Landmark Explorer Checklist</div>
+      <div class="ap-card" style="gap:8px;" data-ap-landmarks-explorer>
+        <div class="ap-card-head">
+          <span class="ap-card-title">Detailed Buildings &amp; Plazas</span>
+          <span class="ap-pill ap-pill--gold">Visited ${bldgVisitedCount} / ${bldgTotal}</span>
+        </div>
+        <div class="ap-card-sub">${nextBldgTier ? `Next Trophy: Press E at ${nextBldgTier} landmarks (${nextBldgTier - bldgVisitedCount} more).` : 'All Architectural Trophies Unlocked!'}</div>
+        <div class="ap-rank-bar-track">
+          <div class="ap-lore-bar-fill" style="width:${bldgPct}%"></div>
+        </div>
+        <button type="button" class="ap-btn ap-btn--gold" data-ap-locate-next-bldg${bldgCatalog.length === 0 ? ' disabled' : ''}>
+          🧭 ${bldgVisitedCount < bldgTotal ? 'Locate Nearest Unvisited Landmark' : 'Locate Nearest Detailed Landmark'}
+        </button>
+        <div class="ap-ach-filters">
+          ${bldgFilterBtn('todo', `Unvisited (${Math.max(0, bldgTotal - bldgVisitedCount)})`)}
+          ${bldgFilterBtn('visited', `Visited (${bldgVisitedCount})`)}
+          ${bldgFilterBtn('all', `All (${bldgTotal})`)}
+        </div>
+        <div class="ap-bldg-scroll" data-ap-bldg-list>
+          ${bldgRowsHtml || `<div class="ap-card-sub" style="padding:8px;text-align:center;">${bldgCatalog.length === 0 ? 'Loading 65 landmarks…' : (bldgFilter === 'todo' ? '🎉 All 65 detailed landmarks visited!' : 'No landmarks in this filter yet — press E at any campus building!')}</div>`}
+        </div>
+      </div>
+
       <div class="ap-section-label">Key Davis Landmarks (Live Compass)</div>
       <div style="display:flex;flex-direction:column;gap:6px;" data-ap-landmarks>
         ${landmarkRows}
@@ -1534,6 +1672,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         ${peerRows}
       </div>
     `;
+    const nextBldgList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bldg-list]'));
+    if (nextBldgList && prevBldgScroll > 0) nextBldgList.scrollTop = prevBldgScroll;
   }
 
   function render() {
@@ -1793,6 +1933,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       } else if (actKind === 'slots') {
         state.tab = 'slots';
         render();
+      } else if (actKind === 'landmarks') {
+        locateNextLandmark();
+        state.tab = 'davis';
+        render();
+        const expEl = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-landmarks-explorer]'));
+        expEl?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       } else if (actKind === 'pin' && achActionBtn.dataset.apAchPin) {
         const lm = LANDMARK_LIST.find((item) => item.id === achActionBtn.dataset.apAchPin);
         if (lm) {
@@ -1839,6 +1985,54 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         bus.emit('player:teleport', { x: pt.x, z: pt.z, name: def.fullName });
         close();
       }
+      return;
+    }
+
+    const bldgFilterBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bldg-filter]'));
+    if (bldgFilterBtn) {
+      const nextF = bldgFilterBtn.dataset.apBldgFilter;
+      if (nextF === 'todo' || nextF === 'visited' || nextF === 'all') {
+        state.landmarksExplorer.filter = nextF;
+        playClick();
+        renderDavisTab();
+      }
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-locate-next-bldg]')) {
+      playClick();
+      locateNextLandmark();
+      renderDavisTab();
+      return;
+    }
+
+    const bldgPinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bldg-pin]'));
+    if (bldgPinBtn) {
+      const lm = state.landmarksExplorer.catalog.find((item) => item.id === bldgPinBtn.dataset.apBldgPin);
+      if (lm) {
+        playClick();
+        const pinId = `LANDMARK_${lm.id}`;
+        const pinName = `${lm.code} ${lm.name}`;
+        state.gpsPin = { id: pinId, name: pinName, x: lm.x, z: lm.z };
+        bus.emit('gps:pin', { id: pinId, name: pinName, x: lm.x, z: lm.z });
+        bus.emit('toast', { text: `📍 GPS & 3D sky-beam pinned: ${lm.code} ${lm.name}`, tone: 'info' });
+        renderDavisTab();
+      }
+      return;
+    }
+
+    const bldgWarpBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bldg-warp]'));
+    if (bldgWarpBtn) {
+      const lm = state.landmarksExplorer.catalog.find((item) => item.id === bldgWarpBtn.dataset.apBldgWarp);
+      if (lm) {
+        playClick();
+        if (state.heatStars > 0) {
+          bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+          return;
+        }
+        bus.emit('player:teleport', { x: lm.warpX, z: lm.warpZ, name: lm.name });
+        close();
+      }
     }
   });
 
@@ -1854,6 +2048,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   window.addEventListener('keydown', onKeyDown);
 
   let lastMoveRender = 0;
+  let lastRenderPx = NaN;
+  let lastRenderPz = NaN;
+  let lastRenderYaw = NaN;
   const offs = [
     bus.on('wallet:update', (d) => {
       if (!d) return;
@@ -1898,9 +2095,16 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (Number.isFinite(d.z)) state.player.z = d.z;
       if (Number.isFinite(d.yaw)) state.player.yaw = d.yaw;
       if (state.open && (state.tab === 'davis' || state.tab === 'lore')) {
+        const moved = !Number.isFinite(lastRenderPx)
+          || Math.hypot(state.player.x - lastRenderPx, state.player.z - lastRenderPz) > 1.2
+          || Math.abs(state.player.yaw - lastRenderYaw) > 0.14;
+        if (!moved) return;
         const now = performance.now();
-        if (now - lastMoveRender > 250) {
+        if (now - lastMoveRender > 400) {
           lastMoveRender = now;
+          lastRenderPx = state.player.x;
+          lastRenderPz = state.player.z;
+          lastRenderYaw = state.player.yaw;
           if (state.tab === 'davis') renderDavisTab();
           else renderLoreTab();
         }
@@ -1908,14 +2112,25 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }),
     bus.on('net:peers', (d) => {
       if (!d) return;
+      const nextPeers = Array.isArray(d.peers) ? d.peers : [];
+      const nextCount = Number(d.peerCount) || 0;
+      const nextRoom = d.roomId || state.net.roomId;
+      const nextName = d.localName || state.net.localName;
+      const nextStatus = d.status || 'solo';
+      const changed =
+        nextCount !== state.net.peerCount
+        || nextStatus !== state.net.status
+        || nextRoom !== state.net.roomId
+        || nextName !== state.net.localName
+        || (nextCount > 0 && nextPeers.length !== state.net.peers.length);
       state.net = {
-        peers: Array.isArray(d.peers) ? d.peers : [],
-        peerCount: Number(d.peerCount) || 0,
-        roomId: d.roomId || state.net.roomId,
-        localName: d.localName || state.net.localName,
-        status: d.status || 'solo',
+        peers: nextPeers,
+        peerCount: nextCount,
+        roomId: nextRoom,
+        localName: nextName,
+        status: nextStatus,
       };
-      if (state.open && state.tab === 'davis') renderDavisTab();
+      if (changed && state.open && state.tab === 'davis') renderDavisTab();
     }),
     bus.on('missions:update', (d) => {
       if (!d) return;
@@ -1991,6 +2206,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       const cnt = Number(d?.count) || 0;
       state.achievements.buildingsInteracted = Math.max(0, cnt);
       if (Number.isFinite(d?.total)) state.achievements.buildingsTotal = Number(d.total);
+      if (Array.isArray(d?.catalog) && d.catalog.length > 0) {
+        state.landmarksExplorer.catalog = d.catalog;
+      }
+      if (Array.isArray(d?.interactedIds)) {
+        state.landmarksExplorer.interactedIds = new Set(d.interactedIds.filter((id) => typeof id === 'string'));
+      }
       let credited = false;
       for (const tier of [5, 15, 30, 60]) {
         const aid = `CAMPUS_ARCHITECT_${tier}`;
@@ -2000,7 +2221,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         }
       }
       if (credited) saveUnlockedAchievements(state.achievements.unlockedIds);
-      if (state.open && state.tab === 'achievements') renderAchievementsTab();
+      if (state.open && (state.tab === 'achievements' || state.tab === 'davis')) render();
     }),
     bus.on('audio:mute', (d) => {
       if (typeof d?.muted === 'boolean') {

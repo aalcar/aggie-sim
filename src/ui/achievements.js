@@ -21,7 +21,7 @@ export const ACHIEVEMENT_CATEGORIES = Object.freeze([
  *   desc: string,
  *   progressKind?: 'eggheadsVisited' | 'eggheadSeals' | 'lore' | 'buildings' | 'xp',
  *   goal?: number,
- *   action?: { kind: 'eggheads' | 'lore' | 'slots' | 'pin', pinId?: string, label: string },
+ *   action?: { kind: 'eggheads' | 'lore' | 'slots' | 'landmarks' | 'pin', pinId?: string, label: string },
  * }} AchievementDef
  */
 
@@ -144,6 +144,7 @@ export const ACHIEVEMENT_CATALOG = Object.freeze([
     desc: 'Press E at 5 interactive campus or downtown landmarks.',
     progressKind: 'buildings',
     goal: 5,
+    action: Object.freeze({ kind: 'landmarks', label: 'Landmarks (65)' }),
   }),
   Object.freeze({
     id: 'CAMPUS_ARCHITECT_15',
@@ -153,6 +154,7 @@ export const ACHIEVEMENT_CATALOG = Object.freeze([
     desc: 'Press E at 15 interactive campus or downtown landmarks.',
     progressKind: 'buildings',
     goal: 15,
+    action: Object.freeze({ kind: 'landmarks', label: 'Landmarks (65)' }),
   }),
   Object.freeze({
     id: 'CAMPUS_ARCHITECT_30',
@@ -162,15 +164,17 @@ export const ACHIEVEMENT_CATALOG = Object.freeze([
     desc: 'Press E at 30 interactive campus or downtown landmarks.',
     progressKind: 'buildings',
     goal: 30,
+    action: Object.freeze({ kind: 'landmarks', label: 'Landmarks (65)' }),
   }),
   Object.freeze({
     id: 'CAMPUS_ARCHITECT_60',
     name: 'Grand Master of Davis',
     category: 'exploration',
     icon: '🌟',
-    desc: 'Press E at all 60 detailed UC Davis & Davis landmarks.',
+    desc: 'Press E at 60 interactive UC Davis & Davis landmarks (out of 65 total).',
     progressKind: 'buildings',
     goal: 60,
+    action: Object.freeze({ kind: 'landmarks', label: 'Landmarks (65)' }),
   }),
 
   // 5. Notoriety Ranks
