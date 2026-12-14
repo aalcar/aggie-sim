@@ -104,6 +104,7 @@ function getZonePos(z) {
  *   transit?: any,
  *   buildings?: any,
  *   eggheads?: any,
+ *   speakeasy?: any,
  *   engine?: any,
  * }} [options]
  */
@@ -116,6 +117,7 @@ export function createWorldInteract({
   transit,
   buildings = null,
   eggheads = null,
+  speakeasy = null,
   engine = null,
 } = {}) {
   const discoveryZones = buildDiscoveryZones();
@@ -130,7 +132,7 @@ export function createWorldInteract({
   let eggheadSealsCount = 0;
   /**
    * @typedef {{
-   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING'|'EGGHEAD_SHRINE',
+   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING'|'EGGHEAD_SHRINE'|'SPEAKEASY_TELEPORT'|'SPEAKEASY_BAR',
    *   stop?: any,
    *   from?: number,
    *   targetId: string,
@@ -228,14 +230,16 @@ export function createWorldInteract({
       }
     });
 
-    // 1. Landmarks interactiveZones (Silo Speakeasy Slots)
-    const landmarkZones = Array.isArray(landmarks?.interactiveZones)
+    // 1. Landmarks & Remote Silo Speakeasy interactiveZones (Slots, Table Games, Exit Door & Bar)
+    const landmarkZonesRaw = Array.isArray(landmarks?.interactiveZones)
       ? landmarks.interactiveZones
       : typeof landmarks?.getInteractiveZones === 'function'
         ? landmarks.getInteractiveZones()
         : [];
+    const speakeasyZonesRaw = Array.isArray(speakeasy?.interactiveZones) ? speakeasy.interactiveZones : [];
+    const landmarkZones = speakeasyZonesRaw.length ? [...landmarkZonesRaw, ...speakeasyZonesRaw] : landmarkZonesRaw;
 
-    if (Array.isArray(landmarkZones)) {
+    if (landmarkZones.length > 0) {
       for (let i = 0; i < landmarkZones.length; i++) {
         const zone = landmarkZones[i];
         const pos = getZonePos(zone);
@@ -248,7 +252,21 @@ export function createWorldInteract({
         const kind = String(zone.type || zone.kind || zone.action || '').toUpperCase();
         const idStr = String(zone.id || '').toUpperCase();
 
-        if (
+        if (kind === 'TELEPORT' && zone.teleportWorld) {
+          consider({
+            action: 'SPEAKEASY_TELEPORT',
+            targetId: zone.id || `WORLD:SPEAKEASY:TP:${i}`,
+            label: zone.label || 'Press E · Exit Speakeasy Door',
+            zone,
+          }, dist);
+        } else if (kind === 'BAR_DRINK') {
+          consider({
+            action: 'SPEAKEASY_BAR',
+            targetId: zone.id || `WORLD:SPEAKEASY:BAR:${i}`,
+            label: zone.label || 'Press E · Order Speakeasy Espresso Drink',
+            zone,
+          }, dist);
+        } else if (
           kind === 'SLOTS' ||
           kind === 'SLOT' ||
           kind === 'CASINO' ||
@@ -420,6 +438,24 @@ export function createWorldInteract({
           bus.emit('egghead:visited', { zoneId: activeWorldTarget.zone.id });
         }
         eggheads?.triggerZone?.(activeWorldTarget.zone, { player, engine });
+        break;
+      case 'SPEAKEASY_TELEPORT': {
+        const tp = activeWorldTarget.zone?.teleportWorld;
+        if (tp && Number.isFinite(tp.x) && Number.isFinite(tp.z)) {
+          player?.teleportTo?.(tp.x, Number.isFinite(tp.y) ? tp.y : 0.1, tp.z, tp.yaw);
+          engine?.addShake?.(0.18, 0.15);
+        }
+        if (activeWorldTarget.zone?.toast) {
+          bus.emit('toast', { text: activeWorldTarget.zone.toast, tone: 'info' });
+        }
+        break;
+      }
+      case 'SPEAKEASY_BAR':
+        player?.applyCaffeineBoost?.();
+        player?.applySpeedSurge?.(9, 7);
+        if (activeWorldTarget.zone?.toast) {
+          bus.emit('toast', { text: activeWorldTarget.zone.toast, tone: 'good' });
+        }
         break;
     }
   }

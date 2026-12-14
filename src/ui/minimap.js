@@ -322,6 +322,14 @@ export function createMinimap({
   let viewScale = 1;
   /** @type {{x:number,z:number}|null} */
   let waypoint = null;
+  let showWaypoints = true;
+  try {
+    const rawNav = globalThis.localStorage?.getItem('davisSim.navHud.v1');
+    if (rawNav) {
+      const parsed = JSON.parse(rawNav);
+      if (typeof parsed?.showWaypoints === 'boolean') showWaypoints = parsed.showWaypoints;
+    }
+  } catch { /* ignore storage errors */ }
   const pointers = new Map();
   const events = new AbortController();
   const options = {signal:events.signal};
@@ -757,7 +765,7 @@ export function createMinimap({
     ctx.restore();
 
     // 6b. Active Pinned GPS Target Pulsing Crosshair (both minimap & full map)
-    if (gpsPin && Number.isFinite(gpsPin.x) && Number.isFinite(gpsPin.z)) {
+    if (showWaypoints && gpsPin && Number.isFinite(gpsPin.x) && Number.isFinite(gpsPin.z)) {
       const gp = toCanvas(gpsPin.x, gpsPin.z);
       const tNow = performance.now() * 0.006;
       const gpsPulse = 0.5 + 0.5 * Math.sin(tNow);
@@ -926,7 +934,7 @@ export function createMinimap({
     // 9. Oriented Aggie Gold Player Arrow + Route Line to Active GPS Pin
     const pp = toCanvas(player.x, player.z);
     ctx.save();
-    const activeTarget = gpsPin || waypoint;
+    const activeTarget = showWaypoints ? (gpsPin || waypoint) : null;
     if (activeTarget) {
       const pin = toCanvas(activeTarget.x, activeTarget.z);
       const dx = pin.x - pp.x;
@@ -1021,7 +1029,7 @@ export function createMinimap({
     miniCtx.save();
     miniCtx.scale(dpr, dpr);
     const miniScale = cssW / miniWidth;
-    const activePin = gpsPin || waypoint;
+    const activePin = showWaypoints ? (gpsPin || waypoint) : null;
     const distance = activePin
       ? `${Math.round(Math.hypot(player.x - activePin.x, player.z - activePin.z))} m to pin`
       : `${miniWidth} m`;
@@ -1460,6 +1468,13 @@ export function createMinimap({
     }),
     bus.on('time:tick', (d) => {
       if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;
+    }),
+    bus.on('ui:navPrefs', (d) => {
+      if (typeof d?.showWaypoints === 'boolean' && d.showWaypoints !== showWaypoints) {
+        showWaypoints = d.showWaypoints;
+        miniDirty = true;
+        update();
+      }
     }),
     bus.on('gps:pin', (d) => {
       if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {

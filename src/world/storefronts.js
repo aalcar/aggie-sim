@@ -145,6 +145,17 @@ rooms.push(
   campusHall(35.0, 240.0, 0.2189, -3.0, 27.0, 30.0, 13.0, 4.9),
 );
 
+// Remote Silo Sub-Basement Speakeasy Underground Vault (-1850, 1850)
+rooms.push({
+  x: -1850.0,
+  z: 1850.0,
+  yaw: 0,
+  halfX: 13.6,
+  halfZ: 10.6,
+  ceiling: 4.35,
+  ceilingOnly: false,
+});
+
 // Keep the chase camera inside the room (including rotated downtown storefronts) and below ceilings/awnings.
 export function indoorCamera(x, z, eye) {
   for (const room of rooms) {

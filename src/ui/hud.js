@@ -105,6 +105,7 @@ const KNOWN_ADMIN_COMMANDS = new Set([
   'cow', 'cows', 'spawncow', 'herd', 'stampede', 'tipcow', 'tipcows', 'goldencow', 'moo', 'dairy', 'milk',
   'egghead', 'boss',
   'quality', 'perf', 'gfx',
+  'waypoints', 'waypoint', 'arrow', 'guide',
 ]);
 
 const ADMIN_HELP_ITEMS = Object.freeze([
@@ -211,6 +212,23 @@ export function createHud({
     }
   })();
 
+  const NAV_PREFS_KEY = 'davisSim.navHud.v1';
+  const savedNavPrefs = (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(NAV_PREFS_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          showWaypoints: typeof parsed?.showWaypoints === 'boolean' ? parsed.showWaypoints : true,
+          showArrow: typeof parsed?.showArrow === 'boolean' ? parsed.showArrow : true,
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { showWaypoints: true, showArrow: true };
+  })();
+
   const state = {
     aggieBucks: 0,
     freeSpins: 0,
@@ -245,6 +263,8 @@ export function createHud({
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
     lightsOn: false,
+    showWaypoints: savedNavPrefs.showWaypoints,
+    showArrow: savedNavPrefs.showArrow,
     cmdBarOpen: false,
   };
 
@@ -413,6 +433,7 @@ export function createHud({
         <span class="hud-objective-icon" id="hud-objective-icon">🎯</span>
         <span class="hud-objective-text" id="hud-objective-text"></span>
         <button type="button" class="hud-objective-clear hidden" id="hud-objective-clear" title="Clear GPS Pin" aria-label="Clear GPS Pin">✕</button>
+        <button type="button" class="hud-objective-clear" id="hud-objective-hide" title="Hide Waypoints (Y)" aria-label="Hide Waypoints">👁️</button>
       </div>
 
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
@@ -555,6 +576,9 @@ export function createHud({
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-bike" title="Toggle Bike (B)">
         Bike <span class="key-hint">(B)</span>
       </button>
+      <button type="button" class="glass-btn hud-action-btn" id="hud-btn-nav" title="Cycle Waypoints & Overhead Arrow (Y)">
+        🧭 Guide <span class="key-hint">(Y)</span>
+      </button>
       <button type="button" class="glass-btn hud-action-btn" id="hud-btn-map" title="Toggle Full Map (M)">
         Map <span class="key-hint">(M)</span>
       </button>
@@ -625,6 +649,7 @@ export function createHud({
   const btnPhone = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-phone'));
   const btnBike = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bike'));
   const btnMap = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-map'));
+  const btnNav = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-nav'));
   const btnMute = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-mute'));
   const btnRadio = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-radio'));
   const btnBell = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-btn-bell'));
@@ -636,6 +661,7 @@ export function createHud({
   const objectiveIconEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-icon'));
   const objectiveTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-text'));
   const objectiveClearBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-clear'));
+  const objectiveHideBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-hide'));
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
   const comboMeterEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-meter'));
   const comboMultEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-mult'));
@@ -964,7 +990,62 @@ export function createHud({
     }
   }
 
+  function renderNavBtn() {
+    if (!btnNav) return;
+    if (state.showWaypoints && state.showArrow) {
+      btnNav.innerHTML = '🧭 Guide <span class="key-hint">(Y)</span>';
+      btnNav.classList.add('is-active');
+    } else if (state.showWaypoints) {
+      btnNav.innerHTML = '📍 No Arrow <span class="key-hint">(Y)</span>';
+      btnNav.classList.remove('is-active');
+    } else if (state.showArrow) {
+      btnNav.innerHTML = '⬆️ Arrow Only <span class="key-hint">(Y)</span>';
+      btnNav.classList.remove('is-active');
+    } else {
+      btnNav.innerHTML = '🚫 Guide Off <span class="key-hint">(Y)</span>';
+      btnNav.classList.remove('is-active');
+    }
+  }
+
+  /**
+   * @param {{ showWaypoints?: boolean, showArrow?: boolean }} patch
+   * @param {{ notify?: boolean }} [opts]
+   */
+  function setNavPrefs(patch, { notify = true } = {}) {
+    if (typeof patch?.showWaypoints === 'boolean') state.showWaypoints = patch.showWaypoints;
+    if (typeof patch?.showArrow === 'boolean') state.showArrow = patch.showArrow;
+    try {
+      localStorage?.setItem(NAV_PREFS_KEY, JSON.stringify({
+        showWaypoints: state.showWaypoints,
+        showArrow: state.showArrow,
+      }));
+    } catch { /* ignore storage errors */ }
+    renderNavBtn();
+    renderObjective();
+    bus.emit('ui:navPrefs', { showWaypoints: state.showWaypoints, showArrow: state.showArrow });
+    if (notify) {
+      const wpLabel = state.showWaypoints ? 'Waypoints ON' : 'Waypoints OFF';
+      const arLabel = state.showArrow ? 'Arrow ON' : 'Arrow OFF';
+      pushToast(`🧭 ${wpLabel} • ${arLabel}`, 'info');
+    }
+    return { showWaypoints: state.showWaypoints, showArrow: state.showArrow };
+  }
+
+  function cycleNavPrefs() {
+    if (state.showWaypoints && state.showArrow) {
+      return setNavPrefs({ showWaypoints: true, showArrow: false });
+    }
+    if (state.showWaypoints || state.showArrow) {
+      return setNavPrefs({ showWaypoints: false, showArrow: false });
+    }
+    return setNavPrefs({ showWaypoints: true, showArrow: true });
+  }
+
   function renderObjective() {
+    if (!state.showWaypoints) {
+      objectiveEl.classList.add('hidden');
+      return;
+    }
     const pin = state.gpsPin;
     let obj = state.objective;
 
@@ -1187,6 +1268,18 @@ export function createHud({
     onToggleMap?.();
   };
 
+  const onNavClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    cycleNavPrefs();
+  };
+
+  const onObjectiveHideClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    setNavPrefs({ showWaypoints: false });
+  };
+
   const onMuteClick = () => {
     if (!audio) return;
     audio.unlock?.();
@@ -1365,6 +1458,8 @@ export function createHud({
   btnPhone.addEventListener('click', onPhoneClick);
   btnBike.addEventListener('click', onBikeClick);
   btnMap.addEventListener('click', onMapClick);
+  btnNav.addEventListener('click', onNavClick);
+  objectiveHideBtn.addEventListener('click', onObjectiveHideClick);
   btnMute.addEventListener('click', onMuteClick);
   btnRadio.addEventListener('click', onRadioClick);
   btnBell.addEventListener('click', onBellClick);
@@ -1622,6 +1717,36 @@ export function createHud({
       renderObjective();
     }),
 
+    bus.on('ui:navPrefs', (d) => {
+      if (!d) return;
+      let changed = false;
+      if (typeof d.showWaypoints === 'boolean' && d.showWaypoints !== state.showWaypoints) {
+        state.showWaypoints = d.showWaypoints;
+        changed = true;
+      }
+      if (typeof d.showArrow === 'boolean' && d.showArrow !== state.showArrow) {
+        state.showArrow = d.showArrow;
+        changed = true;
+      }
+      if (changed) {
+        renderNavBtn();
+        renderObjective();
+      }
+    }),
+
+    bus.on('admin:command', (d) => {
+      const cmd = String(d?.cmd || '').toLowerCase();
+      if (cmd !== 'waypoints' && cmd !== 'waypoint' && cmd !== 'arrow' && cmd !== 'guide') return;
+      const arg = String(d?.args?.[0] || '').toLowerCase();
+      const parseFlag = (cur) => (arg === 'on' || arg === '1' || arg === 'true' ? true : arg === 'off' || arg === '0' || arg === 'false' ? false : !cur);
+      if (cmd === 'arrow') setNavPrefs({ showArrow: parseFlag(state.showArrow) });
+      else if (cmd === 'waypoints' || cmd === 'waypoint') setNavPrefs({ showWaypoints: parseFlag(state.showWaypoints) });
+      else {
+        const next = parseFlag(state.showWaypoints || state.showArrow);
+        setNavPrefs({ showWaypoints: next, showArrow: next });
+      }
+    }),
+
     bus.on('stunt:drift', (d) => {
       if (!d) return;
       if (Number.isFinite(Number(d.charge ?? d.driftCharge))) {
@@ -1854,12 +1979,15 @@ export function createHud({
   renderRadioBtn();
   renderLightsBtn();
   renderQualityBtn();
+  renderNavBtn();
   renderCowBadge();
   renderSpeedo();
   renderObjective();
 
   return {
     setSplashVisible,
+    setNavPrefs,
+    cycleNavPrefs,
     /** @param {{ isBiking?: boolean, hasCargoEbike?: boolean, boostSeconds?: number, nitroSeconds?: number, methaneSeconds?: number, caffeineSeconds?: number, speed?: number, driftCharge?: number, driftTier?: number | string, tokensCollected?: number }} [mode] */
     updateMode({
       isBiking,
@@ -1933,6 +2061,8 @@ export function createHud({
       btnPhone.removeEventListener('click', onPhoneClick);
       btnBike.removeEventListener('click', onBikeClick);
       btnMap.removeEventListener('click', onMapClick);
+      btnNav.removeEventListener('click', onNavClick);
+      objectiveHideBtn.removeEventListener('click', onObjectiveHideClick);
       btnMute.removeEventListener('click', onMuteClick);
       btnRadio.removeEventListener('click', onRadioClick);
       btnBell.removeEventListener('click', onBellClick);

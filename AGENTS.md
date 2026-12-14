@@ -89,6 +89,10 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `egghead:requestProgress` | UI (phone) | `{}` — asks world/entities/buildings to re-emit Egghead & building exploration counts |
 | `buildings:progress` | world (buildings) | `{ count, total, interactedIds?, catalog? }` — count, IDs & 65-landmark explorer catalog for `CAMPUS_ARCHITECT_*` |
 | `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
+| `ui:navPrefs` | UI (hud/phone) | `{ showWaypoints, showArrow }` — toggles waypoint sky-beams/HUD pill and overhead 3D arrow |
+| `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH', action, ... }` — dispatches Speakeasy table/arcade action |
+| `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash }` — synced Speakeasy table state |
+| `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, or Crash |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

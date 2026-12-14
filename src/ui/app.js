@@ -152,6 +152,8 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     if (document.querySelector('[data-aggie-modal="open"]')) return;
     if (e.code === 'KeyT') {
       jumpTo2AM(1.92);
+    } else if (e.code === 'KeyY') {
+      hud.cycleNavPrefs();
     } else if (e.code === 'KeyB') {
       audio.play('bikeBell');
     } else if (e.code === 'KeyR') {

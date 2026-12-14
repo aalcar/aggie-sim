@@ -848,6 +848,19 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     player: { x: 0, z: 0, yaw: 0 },
     net: { peers: [], peerCount: 0, roomId: 'aggie-sim-davis-lobby-1', localName: 'Aggie', status: 'solo' },
     muted: Boolean(audio?.isMuted?.() ?? false),
+    navPrefs: (() => {
+      try {
+        const raw = globalThis.localStorage?.getItem('davisSim.navHud.v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            showWaypoints: typeof parsed?.showWaypoints === 'boolean' ? parsed.showWaypoints : true,
+            showArrow: typeof parsed?.showArrow === 'boolean' ? parsed.showArrow : true,
+          };
+        }
+      } catch { /* ignore storage errors */ }
+      return { showWaypoints: true, showArrow: true };
+    })(),
     heatStars: 0,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
     radio: { playing: false, mode: 'AUTO', trackName: 'KDVS 90.3 FM' },
@@ -899,7 +912,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       <div class="ap-wallet-strip" data-ap-wallet></div>
     </div>
     <div class="ap-tabs" role="tablist">
-      <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab"><span class="ap-tab-ic">🎰</span><span>Slots</span></button>
+      <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab"><span class="ap-tab-ic">🎰</span><span>Casino</span></button>
       <button type="button" class="ap-tab" data-ap-tab="garage" role="tab"><span class="ap-tab-ic">🚲</span><span>Garage</span></button>
       <button type="button" class="ap-tab" data-ap-tab="shop" role="tab"><span class="ap-tab-ic">🛠️</span><span>Shop</span></button>
       <button type="button" class="ap-tab" data-ap-tab="achievements" role="tab"><span class="ap-tab-ic">🏆</span><span>Awards</span></button>
@@ -941,8 +954,63 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   function renderSlotsTab() {
     const crazy = SLOT_CABINETS.CRAZY_HOT_777;
     const cow = SLOT_CABINETS.COW_JACKPOT;
+    const isHot = state.heatStars > 0;
+    const doorPinned = Boolean(state.gpsPin && state.gpsPin.id === 'SILO_SPEAKEASY_DOOR');
     bodyEl.innerHTML = `
-      <div class="ap-section-label">Silo Sub-Basement Cabinets</div>
+      <div class="ap-card" style="gap:6px;border-color:rgba(255,191,0,0.42);background:rgba(255,191,0,0.08);">
+        <div class="ap-card-head">
+          <span class="ap-card-title">🕵️ Secret Silo Speakeasy Door</span>
+          <span class="ap-pill ap-pill--gold">Sub-Basement</span>
+        </div>
+        <div class="ap-card-sub">Find the hidden back-alley door behind The Silo's southwest barn wing to enter the underground 3D casino!</div>
+        <div class="ap-lm-right" style="justify-content:flex-end;">
+          <button type="button" class="ap-lm-btn ap-lm-btn--pin${doorPinned ? ' is-pinned' : ''}" data-ap-speakeasy-pin>📍 Pin Back Alley</button>
+          <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-speakeasy-warp>${isHot ? 'Heat!' : '⚡ Warp Outside Door'}</button>
+        </div>
+      </div>
+
+      <div class="ap-section-label">Table &amp; Arcade Games</div>
+      <div class="ap-row-2">
+        <button type="button" class="ap-card ap-card--click" data-ap-slot="BLACKJACK">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🃏 Aggie 21</span>
+            <span class="ap-pill ap-pill--gold">3:2</span>
+          </div>
+          <div class="ap-card-sub">Blackjack · Split, Double &amp; Surrender</div>
+        </button>
+        <button type="button" class="ap-card ap-card--click" data-ap-slot="POKER">
+          <div class="ap-card-head">
+            <span class="ap-card-title">♠️ Silo Poker</span>
+            <span class="ap-pill ap-pill--gold">250x</span>
+          </div>
+          <div class="ap-card-sub">Texas Hold'em &amp; 5-Card Draw</div>
+        </button>
+      </div>
+      <div class="ap-row-2">
+        <button type="button" class="ap-card ap-card--click" data-ap-slot="ROULETTE">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🎡 Roulette</span>
+            <span class="ap-pill ap-pill--gold">35:1</span>
+          </div>
+          <div class="ap-card-sub">European Single-Zero Wheel</div>
+        </button>
+        <button type="button" class="ap-card ap-card--click" data-ap-slot="DICE">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🎲 Cowbell Dice</span>
+            <span class="ap-pill ap-pill--gold">32x</span>
+          </div>
+          <div class="ap-card-sub">High-Low, Field &amp; Hardways</div>
+        </button>
+      </div>
+      <button type="button" class="ap-card ap-card--click" data-ap-slot="CRASH">
+        <div class="ap-card-head">
+          <span class="ap-card-title">🚀 Tercero Methane Crash</span>
+          <span class="ap-pill ap-pill--gold">Up to 100×</span>
+        </div>
+        <div class="ap-card-sub">Ride the climbing Cow Rocket multiplier &amp; cash out before it pops!</div>
+      </button>
+
+      <div class="ap-section-label">Silo Sub-Basement Slot Cabinets</div>
       <button type="button" class="ap-card ap-card--click" data-ap-slot="${crazy.id}">
         <div class="ap-card-head">
           <span class="ap-card-title">🌶️ ${escHtml(crazy.title)}</span>
@@ -1550,6 +1618,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           ${state.radio.playing ? '📻 KDVS: On' : '📻 KDVS 90.3 FM'}
         </button>
       </div>
+      <div class="ap-row-2">
+        <button type="button" class="ap-btn ap-btn--ghost" data-ap-nav-waypoints title="Show or hide 3D waypoint sky-beams, HUD objective & map pins (Y)">
+          ${state.navPrefs.showWaypoints ? '📍 Waypoints: On' : '🚫 Waypoints: Off'}
+        </button>
+        <button type="button" class="ap-btn ap-btn--ghost" data-ap-nav-arrow title="Show or hide the 3D directional arrow floating above your player (Y)">
+          ${state.navPrefs.showArrow ? '⬆️ Player Arrow: On' : '🚫 Player Arrow: Off'}
+        </button>
+      </div>
       ${state.radio.playing ? `
         <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="width:100%;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
           🔀 Station: ${escHtml(state.radio.mode || 'AUTO')} · ${escHtml(state.radio.trackName)}
@@ -1735,6 +1811,27 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       return;
     }
 
+    if (/** @type {Element} */ (e.target).closest('[data-ap-speakeasy-pin]')) {
+      playClick();
+      const pinId = 'SILO_SPEAKEASY_DOOR';
+      state.gpsPin = { id: pinId, name: 'Hidden Silo Speakeasy Door', x: -333.0, z: 355.0 };
+      bus.emit('gps:pin', { id: pinId, name: 'Hidden Silo Speakeasy Door', x: -333.0, z: 355.0 });
+      bus.emit('toast', { text: '📍 Pinned Hidden Speakeasy Door behind The Silo!', tone: 'info' });
+      renderSlotsTab();
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-speakeasy-warp]')) {
+      playClick();
+      if (state.heatStars > 0) {
+        bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+        return;
+      }
+      bus.emit('player:teleport', { x: -333.0, z: 355.5, name: 'Hidden Silo Speakeasy Door' });
+      close();
+      return;
+    }
+
     const buyBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-buy]'));
     if (buyBtn) {
       playClick();
@@ -1839,6 +1936,26 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       bus.emit('audio:mute', { muted: state.muted });
       if (!state.muted) playClick();
       render();
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-nav-waypoints]')) {
+      playClick();
+      state.navPrefs.showWaypoints = !state.navPrefs.showWaypoints;
+      try { globalThis.localStorage?.setItem('davisSim.navHud.v1', JSON.stringify(state.navPrefs)); } catch { /* ignore */ }
+      bus.emit('ui:navPrefs', { ...state.navPrefs });
+      bus.emit('toast', { text: state.navPrefs.showWaypoints ? '📍 Waypoints & sky-beams enabled' : '🚫 Waypoints & sky-beams hidden', tone: 'info' });
+      renderDavisTab();
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-nav-arrow]')) {
+      playClick();
+      state.navPrefs.showArrow = !state.navPrefs.showArrow;
+      try { globalThis.localStorage?.setItem('davisSim.navHud.v1', JSON.stringify(state.navPrefs)); } catch { /* ignore */ }
+      bus.emit('ui:navPrefs', { ...state.navPrefs });
+      bus.emit('toast', { text: state.navPrefs.showArrow ? '⬆️ Overhead arrow enabled' : '🚫 Overhead arrow hidden', tone: 'info' });
+      renderDavisTab();
       return;
     }
 
@@ -2228,6 +2345,19 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         state.muted = d.muted;
         if (state.open && state.tab === 'davis') renderDavisTab();
       }
+    }),
+    bus.on('ui:navPrefs', (d) => {
+      if (!d) return;
+      let changed = false;
+      if (typeof d.showWaypoints === 'boolean' && d.showWaypoints !== state.navPrefs.showWaypoints) {
+        state.navPrefs.showWaypoints = d.showWaypoints;
+        changed = true;
+      }
+      if (typeof d.showArrow === 'boolean' && d.showArrow !== state.navPrefs.showArrow) {
+        state.navPrefs.showArrow = d.showArrow;
+        changed = true;
+      }
+      if (changed && state.open && state.tab === 'davis') renderDavisTab();
     }),
     bus.on('heat:change', (d) => {
       const next = Math.max(0, Number(d?.stars) || 0);
