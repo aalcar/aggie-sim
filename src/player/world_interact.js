@@ -410,9 +410,15 @@ export function createWorldInteract({
         bus.emit('billboard:open', { billboardId: activeWorldTarget.billboardId });
         break;
       case 'BUILDING':
+        if (isEggheadZone(activeWorldTarget.zone)) {
+          bus.emit('egghead:visited', { zoneId: activeWorldTarget.zone.id });
+        }
         buildings?.triggerZone?.(activeWorldTarget.zone, { player, engine });
         break;
       case 'EGGHEAD_SHRINE':
+        if (isEggheadZone(activeWorldTarget.zone)) {
+          bus.emit('egghead:visited', { zoneId: activeWorldTarget.zone.id });
+        }
         eggheads?.triggerZone?.(activeWorldTarget.zone, { player, engine });
         break;
     }

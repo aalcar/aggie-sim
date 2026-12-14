@@ -14,6 +14,19 @@ import {
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { BIKE_CATALOG, CUSTOM_COLORS } from '../crime/bikes.js';
 import { LORE_ENTRIES } from '../crime/lore.js';
+import {
+  EGGHEAD_ORDER,
+  EGGHEAD_BY_ID,
+  ALL_SEALS_MASK,
+  countDefeatedSeals,
+  getEggheadSpawnPoint,
+} from '../world/egghead_data.js';
+import {
+  ACHIEVEMENT_CATEGORIES,
+  ACHIEVEMENT_CATALOG,
+  loadUnlockedAchievements,
+  saveUnlockedAchievements,
+} from './achievements.js';
 
 const STYLE_ID = 'aggie-phone-styles';
 
@@ -184,9 +197,9 @@ function injectStyles() {
     }
     .ap-tabs {
       display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 3px;
-      padding: 6px 8px;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 2px;
+      padding: 6px 6px;
       background: rgba(0, 0, 0, 0.25);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -195,7 +208,7 @@ function injectStyles() {
       background: transparent;
       color: ${t.textMuted};
       font-family: inherit;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 600;
       padding: 6px 2px;
       border-radius: 10px;
@@ -206,6 +219,10 @@ function injectStyles() {
       justify-content: center;
       gap: 2px;
       line-height: 1.1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       transition: background 0.15s ease, color 0.15s ease;
     }
     .ap-tab-ic { font-size: 14px; line-height: 1; }
@@ -725,6 +742,59 @@ function injectStyles() {
       background: linear-gradient(90deg, #38bdf8, #ffbf00);
       transition: width 0.25s ease;
     }
+    .ap-ach-filters {
+      display: flex;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .ap-ach-filter {
+      flex: 1;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: ${t.textMuted};
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .ap-ach-filter.is-active {
+      background: rgba(255, 191, 0, 0.2);
+      border-color: rgba(255, 191, 0, 0.45);
+      color: ${t.accentGoldCss};
+    }
+    .ap-ach-card {
+      padding: 11px 12px;
+      gap: 5px;
+    }
+    .ap-ach-card.is-unlocked {
+      border-color: rgba(52, 199, 89, 0.42);
+      background: rgba(52, 199, 89, 0.09);
+    }
+    .ap-status-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: ${t.textMuted};
+      white-space: nowrap;
+    }
+    .ap-status-badge.is-unlocked {
+      background: rgba(52, 199, 89, 0.2);
+      color: #6ee7b7;
+      border: 1px solid rgba(52, 199, 89, 0.4);
+    }
+    .ap-egghead-row.is-pinned {
+      border-color: rgba(90, 200, 250, 0.55);
+      background: rgba(90, 200, 250, 0.12);
+    }
+    .ap-egghead-card {
+      border-color: rgba(255, 191, 0, 0.34);
+      background: linear-gradient(155deg, rgba(255, 191, 0, 0.09), rgba(90, 200, 250, 0.07));
+    }
   `;
   document.head.appendChild(style);
 }
@@ -767,6 +837,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       count: 0,
       total: LORE_ENTRIES.length,
     },
+    achievements: {
+      unlockedIds: loadUnlockedAchievements(),
+      filter: /** @type {'all' | 'unlocked' | 'todo'} */ ('all'),
+      eggheadsVisitedMask: 0,
+      eggheadSealsMask: 0,
+      buildingsInteracted: 0,
+      buildingsTotal: 60,
+    },
   };
 
   const root = document.createElement('aside');
@@ -787,6 +865,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab"><span class="ap-tab-ic">🎰</span><span>Slots</span></button>
       <button type="button" class="ap-tab" data-ap-tab="garage" role="tab"><span class="ap-tab-ic">🚲</span><span>Garage</span></button>
       <button type="button" class="ap-tab" data-ap-tab="shop" role="tab"><span class="ap-tab-ic">🛠️</span><span>Shop</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="achievements" role="tab"><span class="ap-tab-ic">🏆</span><span>Awards</span></button>
       <button type="button" class="ap-tab" data-ap-tab="lore" role="tab"><span class="ap-tab-ic">📜</span><span>Lore</span></button>
       <button type="button" class="ap-tab" data-ap-tab="boosts" role="tab"><span class="ap-tab-ic">⚡</span><span>Boosts</span></button>
       <button type="button" class="ap-tab" data-ap-tab="davis" role="tab"><span class="ap-tab-ic">🗺️</span><span>Davis</span></button>
@@ -1069,6 +1148,132 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     `;
   }
 
+  /** @param {import('./achievements.js').AchievementDef} def */
+  function getAchievementProgress(def) {
+    if (!def.progressKind || !def.goal) return null;
+    let cur = 0;
+    if (def.progressKind === 'eggheadsVisited') cur = countDefeatedSeals(state.achievements.eggheadsVisitedMask);
+    else if (def.progressKind === 'eggheadSeals') cur = countDefeatedSeals(state.achievements.eggheadSealsMask);
+    else if (def.progressKind === 'lore') cur = state.lore.unlockedIds.size;
+    else if (def.progressKind === 'buildings') cur = state.achievements.buildingsInteracted;
+    else if (def.progressKind === 'xp') cur = Math.round(Number(state.rank.xp) || 0);
+    return { cur: Math.min(def.goal, cur), goal: def.goal };
+  }
+
+  function renderAchievementsTab() {
+    const aState = state.achievements;
+    const total = ACHIEVEMENT_CATALOG.length;
+    const unlockedCount = ACHIEVEMENT_CATALOG.filter((a) => aState.unlockedIds.has(a.id)).length;
+    const pct = total > 0 ? Math.round((unlockedCount / total) * 100) : 0;
+
+    const filterBtn = (key, label) => `
+      <button
+        type="button"
+        class="ap-ach-filter${aState.filter === key ? ' is-active' : ''}"
+        data-ap-ach-filter="${key}"
+      >${label}</button>
+    `;
+
+    const sectionsHtml = ACHIEVEMENT_CATEGORIES.map((cat) => {
+      const items = ACHIEVEMENT_CATALOG.filter((a) => {
+        if (a.category !== cat.id) return false;
+        const done = aState.unlockedIds.has(a.id);
+        if (aState.filter === 'unlocked') return done;
+        if (aState.filter === 'todo') return !done;
+        return true;
+      });
+      if (items.length === 0) return '';
+
+      const cards = items.map((a) => {
+        const unlocked = aState.unlockedIds.has(a.id);
+        const prog = getAchievementProgress(a);
+        const progPct = prog ? Math.round((prog.cur / prog.goal) * 100) : 0;
+        const progText = prog
+          ? `${prog.cur.toLocaleString()} / ${prog.goal.toLocaleString()}`
+          : '';
+        const actionBtn = a.action
+          ? `<button type="button" class="ap-lm-btn" data-ap-ach-action="${escHtml(a.action.kind)}"${a.action.pinId ? ` data-ap-ach-pin="${escHtml(a.action.pinId)}"` : ''}>🧭 ${escHtml(a.action.label)}</button>`
+          : '';
+
+        return `
+          <div class="ap-card ap-ach-card${unlocked ? ' is-unlocked' : ''}">
+            <div class="ap-card-head">
+              <span class="ap-card-title">${a.icon} ${escHtml(a.name)}</span>
+              <span class="ap-status-badge${unlocked ? ' is-unlocked' : ''}">${unlocked ? '✓ Unlocked' : 'Locked'}</span>
+            </div>
+            <div class="ap-card-sub">${escHtml(a.desc)}</div>
+            ${(prog || actionBtn) ? `
+              <div class="ap-card-head" style="margin-top:3px;gap:8px;">
+                ${prog ? `
+                  <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
+                    <div class="ap-card-sub" style="font-size:10.5px;color:#ffbf00;">${escHtml(progText)}</div>
+                    <div class="ap-rank-bar-track" style="height:5px;">
+                      <div class="ap-lore-bar-fill" style="width:${progPct}%"></div>
+                    </div>
+                  </div>
+                ` : '<span></span>'}
+                ${actionBtn}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="ap-section-label">${cat.label}</div>
+        ${cards}
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="ap-card" style="gap:7px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title">🏆 Aggie Achievements</span>
+          <span class="ap-pill ap-pill--gold">${unlockedCount} / ${total} Unlocked</span>
+        </div>
+        <div class="ap-card-sub">Every milestone, heist trophy, stunt record &amp; campus secret in Davis.</div>
+        <div class="ap-rank-bar-track">
+          <div class="ap-rank-bar-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="ap-ach-filters">
+          ${filterBtn('all', `All (${total})`)}
+          ${filterBtn('unlocked', `Unlocked (${unlockedCount})`)}
+          ${filterBtn('todo', `To Do (${total - unlockedCount})`)}
+        </div>
+      </div>
+      ${sectionsHtml || '<div class="ap-card-sub" style="padding:10px;text-align:center;">No achievements match this filter yet!</div>'}
+    `;
+  }
+
+  /** Pin GPS to the next unfound Egghead (or unbroken 2 AM seal, or Main Quad Omega arena). */
+  function locateNextEgghead() {
+    const px = state.player.x;
+    const pz = state.player.z;
+    const vMask = state.achievements.eggheadsVisitedMask;
+    const sMask = state.achievements.eggheadSealsMask;
+
+    let candidates = EGGHEAD_ORDER.map((id) => EGGHEAD_BY_ID[id]).filter((d) => (vMask & d.bit) === 0);
+    if (candidates.length === 0) {
+      candidates = EGGHEAD_ORDER.map((id) => EGGHEAD_BY_ID[id]).filter((d) => (sMask & d.bit) === 0);
+    }
+
+    const target = candidates.length > 0
+      ? candidates.reduce((best, cur) => (
+        Math.hypot(cur.x - px, cur.z - pz) < Math.hypot(best.x - px, best.z - pz) ? cur : best
+      ))
+      : EGGHEAD_BY_ID.FINAL_OMEGA;
+
+    const pinId = target.isFinal ? 'final_egghead_raid' : `POI_EGGHEAD_${target.id}`;
+    const pinLabel = target.isFinal ? 'Omega Egghead Raid (Main Quad)' : `Egghead: ${target.shortName}`;
+    state.gpsPin = { id: pinId, name: pinLabel, x: target.x, z: target.z };
+    bus.emit('gps:pin', { id: pinId, name: pinLabel, x: target.x, z: target.z });
+    bus.emit('toast', {
+      text: `🧭 GPS pinned: ${target.fullName} — ${target.locationLabel} (${Math.round(Math.hypot(target.x - px, target.z - pz))}m)`,
+      tone: 'good',
+    });
+    return target;
+  }
+
   function renderBoostsTab() {
     const nitroAd = AD_PLACEMENTS.REWARDED_NITRO_BIKE;
     const spinsAd = AD_PLACEMENTS.REWARDED_SLOT_SPINS;
@@ -1138,6 +1343,38 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           <div class="ap-lm-right">
             <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-pin="${escHtml(lm.id)}" title="Pin GPS to ${escHtml(lm.name)}">📍 Pin</button>
             <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-warp="${escHtml(lm.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Fast-Travel to ${escHtml(lm.name)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const vMask = state.achievements.eggheadsVisitedMask;
+    const sMask = state.achievements.eggheadSealsMask;
+    const visitedCount = countDefeatedSeals(vMask);
+    const sealsCount = countDefeatedSeals(sMask);
+    const eggheadRows = EGGHEAD_ORDER.map((id) => {
+      const def = EGGHEAD_BY_ID[id];
+      const found = (vMask & def.bit) !== 0;
+      const sealed = (sMask & def.bit) !== 0;
+      const dist = Math.round(Math.hypot(def.x - px, def.z - pz));
+      const arrow = bearingArrow(px, pz, pyaw, def.x, def.z);
+      const pinId = `POI_EGGHEAD_${def.id}`;
+      const isPinned = state.gpsPin && (state.gpsPin.id === pinId || Math.hypot(state.gpsPin.x - def.x, state.gpsPin.z - def.z) < 3.5);
+      const badge = sealed
+        ? '🔥 Seal Broken'
+        : (found ? '✓ Found' : 'Unvisited');
+      return `
+        <div class="ap-landmark-row ap-egghead-row${isPinned ? ' is-pinned' : ''}">
+          <div class="ap-lm-left">
+            <span class="ap-lm-arrow">${arrow}</span>
+            <div style="min-width:0;">
+              <div class="ap-lm-name">${escHtml(def.shortName)} <span style="font-size:10px;color:${sealed ? '#6ee7b7' : (found ? '#7dd3fc' : '#ffbf00')};">(${badge})</span></div>
+              <div class="ap-lm-tag">${escHtml(def.locationLabel)} · <span class="ap-lm-dist">${dist}m</span></div>
+            </div>
+          </div>
+          <div class="ap-lm-right">
+            <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-egghead-pin="${escHtml(def.id)}" title="Pin GPS & 3D sky-beacon to ${escHtml(def.fullName)}">📍 Pin</button>
+            <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-egghead-warp="${escHtml(def.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Warp to ${escHtml(def.fullName)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
           </div>
         </div>
       `;
@@ -1257,6 +1494,24 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         ${missionRows}
       </div>
 
+      <div class="ap-section-label">🥚 Arneson Egghead Locator</div>
+      <div class="ap-card ap-egghead-card" style="gap:8px;" data-ap-egghead-locator>
+        <div class="ap-card-head">
+          <span class="ap-card-title">Sculptures Across Campus</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <span class="ap-pill ap-pill--gold">Found ${visitedCount}/5</span>
+            <span class="ap-pill">2 AM Seals ${sealsCount}/5</span>
+          </div>
+        </div>
+        <div class="ap-card-sub">Pin any Egghead for a 3D GPS sky-beam + compass arrow. Defeat all 5 at 2:00 AM to unlock the Main Quad Omega Exam!</div>
+        <button type="button" class="ap-btn ap-btn--gold" data-ap-locate-next-egghead>
+          🧭 ${sMask === ALL_SEALS_MASK ? 'Locate Omega Egghead (Main Quad)' : (visitedCount < 5 ? 'Locate Nearest Unfound Egghead' : 'Locate Next 2:00 AM Seal')}
+        </button>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${eggheadRows}
+        </div>
+      </div>
+
       <div class="ap-section-label">Key Davis Landmarks (Live Compass)</div>
       <div style="display:flex;flex-direction:column;gap:6px;" data-ap-landmarks>
         ${landmarkRows}
@@ -1287,13 +1542,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     if (state.tab === 'slots') renderSlotsTab();
     else if (state.tab === 'garage') renderGarageTab();
     else if (state.tab === 'shop') renderShopTab();
+    else if (state.tab === 'achievements') renderAchievementsTab();
     else if (state.tab === 'lore') renderLoreTab();
     else if (state.tab === 'boosts') renderBoostsTab();
     else renderDavisTab();
   }
 
   function open(tab) {
-    if (tab && ['slots', 'garage', 'shop', 'lore', 'boosts', 'davis'].includes(tab)) state.tab = tab;
+    if (tab && ['slots', 'garage', 'shop', 'achievements', 'lore', 'boosts', 'davis'].includes(tab)) state.tab = tab;
     if (!state.open) {
       state.open = true;
       root.classList.add('is-open');
@@ -1507,6 +1763,82 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         bus.emit('player:teleport', { x: lm.x, z: lm.z, name: lm.name });
         close();
       }
+      return;
+    }
+
+    const achFilterBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-ach-filter]'));
+    if (achFilterBtn) {
+      const nextFilter = achFilterBtn.dataset.apAchFilter;
+      if (nextFilter === 'all' || nextFilter === 'unlocked' || nextFilter === 'todo') {
+        state.achievements.filter = nextFilter;
+        playClick();
+        renderAchievementsTab();
+      }
+      return;
+    }
+
+    const achActionBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-ach-action]'));
+    if (achActionBtn) {
+      const actKind = achActionBtn.dataset.apAchAction;
+      playClick();
+      if (actKind === 'eggheads') {
+        locateNextEgghead();
+        state.tab = 'davis';
+        render();
+        const locEl = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-egghead-locator]'));
+        locEl?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      } else if (actKind === 'lore') {
+        state.tab = 'lore';
+        render();
+      } else if (actKind === 'slots') {
+        state.tab = 'slots';
+        render();
+      } else if (actKind === 'pin' && achActionBtn.dataset.apAchPin) {
+        const lm = LANDMARK_LIST.find((item) => item.id === achActionBtn.dataset.apAchPin);
+        if (lm) {
+          state.gpsPin = { id: lm.id, name: lm.name, x: lm.x, z: lm.z };
+          bus.emit('gps:pin', { id: lm.id, name: lm.name, x: lm.x, z: lm.z });
+          bus.emit('toast', { text: `GPS pinned: ${lm.name}`, tone: 'info' });
+        }
+      }
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-locate-next-egghead]')) {
+      playClick();
+      locateNextEgghead();
+      renderDavisTab();
+      return;
+    }
+
+    const eggPinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-egghead-pin]'));
+    if (eggPinBtn) {
+      const def = EGGHEAD_BY_ID[/** @type {import('../world/egghead_data.js').EggheadBossId} */ (eggPinBtn.dataset.apEggheadPin)];
+      if (def) {
+        playClick();
+        const pinId = `POI_EGGHEAD_${def.id}`;
+        const pinName = `Egghead: ${def.shortName}`;
+        state.gpsPin = { id: pinId, name: pinName, x: def.x, z: def.z };
+        bus.emit('gps:pin', { id: pinId, name: pinName, x: def.x, z: def.z });
+        bus.emit('toast', { text: `📍 GPS & sky-beam pinned: ${def.fullName} (${def.locationLabel})`, tone: 'info' });
+        renderDavisTab();
+      }
+      return;
+    }
+
+    const eggWarpBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-egghead-warp]'));
+    if (eggWarpBtn) {
+      const def = EGGHEAD_BY_ID[/** @type {import('../world/egghead_data.js').EggheadBossId} */ (eggWarpBtn.dataset.apEggheadWarp)];
+      if (def) {
+        playClick();
+        if (state.heatStars > 0) {
+          bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+          return;
+        }
+        const pt = getEggheadSpawnPoint(def, 3.2);
+        bus.emit('player:teleport', { x: pt.x, z: pt.z, name: def.fullName });
+        close();
+      }
     }
   });
 
@@ -1602,7 +1934,73 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         nextXp: d.nextXp ?? null,
         lootMultiplier: Number(d.lootMultiplier) || 1,
       };
-      if (state.open && state.tab === 'davis') renderDavisTab();
+      let credited = false;
+      for (let r = 1; r <= state.rank.rank; r++) {
+        const rid = `RANK_${r}`;
+        if (!state.achievements.unlockedIds.has(rid)) {
+          state.achievements.unlockedIds.add(rid);
+          credited = true;
+        }
+      }
+      if (credited) saveUnlockedAchievements(state.achievements.unlockedIds);
+      if (state.open && (state.tab === 'davis' || state.tab === 'achievements')) render();
+    }),
+    bus.on('achievement:unlock', (d) => {
+      const id = typeof d?.id === 'string' ? d.id : '';
+      if (!id) return;
+      if (!state.achievements.unlockedIds.has(id)) {
+        state.achievements.unlockedIds.add(id);
+        saveUnlockedAchievements(state.achievements.unlockedIds);
+      }
+      if (state.open && state.tab === 'achievements') renderAchievementsTab();
+    }),
+    bus.on('egghead:visitedProgress', (d) => {
+      if (Number.isFinite(d?.visited)) {
+        state.achievements.eggheadsVisitedMask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.visited)));
+        if (state.achievements.eggheadsVisitedMask === ALL_SEALS_MASK && !state.achievements.unlockedIds.has('EGGHEAD_PILGRIM')) {
+          state.achievements.unlockedIds.add('EGGHEAD_PILGRIM');
+          saveUnlockedAchievements(state.achievements.unlockedIds);
+        }
+        if (state.open && (state.tab === 'davis' || state.tab === 'achievements')) render();
+      }
+    }),
+    bus.on('egghead:sealProgress', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        const mask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.seals)));
+        state.achievements.eggheadSealsMask = mask;
+        state.achievements.eggheadsVisitedMask |= mask;
+        if (mask > 0 && !state.achievements.unlockedIds.has('SECRET_2AM_EGGHEAD')) {
+          state.achievements.unlockedIds.add('SECRET_2AM_EGGHEAD');
+          saveUnlockedAchievements(state.achievements.unlockedIds);
+        }
+        if (state.open && (state.tab === 'davis' || state.tab === 'achievements')) render();
+      }
+    }),
+    bus.on('egghead:bossState', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        state.achievements.eggheadSealsMask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.seals)));
+        state.achievements.eggheadsVisitedMask |= state.achievements.eggheadSealsMask;
+      }
+      if (d?.defeated && d?.isFinal && !state.achievements.unlockedIds.has('EGGHEAD_PANTHEON_CONQUEROR')) {
+        state.achievements.unlockedIds.add('EGGHEAD_PANTHEON_CONQUEROR');
+        saveUnlockedAchievements(state.achievements.unlockedIds);
+      }
+      if (state.open && (state.tab === 'davis' || state.tab === 'achievements')) render();
+    }),
+    bus.on('buildings:progress', (d) => {
+      const cnt = Number(d?.count) || 0;
+      state.achievements.buildingsInteracted = Math.max(0, cnt);
+      if (Number.isFinite(d?.total)) state.achievements.buildingsTotal = Number(d.total);
+      let credited = false;
+      for (const tier of [5, 15, 30, 60]) {
+        const aid = `CAMPUS_ARCHITECT_${tier}`;
+        if (cnt >= tier && !state.achievements.unlockedIds.has(aid)) {
+          state.achievements.unlockedIds.add(aid);
+          credited = true;
+        }
+      }
+      if (credited) saveUnlockedAchievements(state.achievements.unlockedIds);
+      if (state.open && state.tab === 'achievements') renderAchievementsTab();
     }),
     bus.on('audio:mute', (d) => {
       if (typeof d?.muted === 'boolean') {
@@ -1644,7 +2042,11 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (Array.isArray(d.unlockedIds)) state.lore.unlockedIds = new Set(d.unlockedIds);
       state.lore.count = Number.isFinite(Number(d.count)) ? Number(d.count) : state.lore.unlockedIds.size;
       if (Number.isFinite(Number(d.total))) state.lore.total = Number(d.total);
-      if (state.open && state.tab === 'lore') renderLoreTab();
+      if (state.lore.count >= state.lore.total && state.lore.total > 0 && !state.achievements.unlockedIds.has('DAVIS_HISTORIAN')) {
+        state.achievements.unlockedIds.add('DAVIS_HISTORIAN');
+        saveUnlockedAchievements(state.achievements.unlockedIds);
+      }
+      if (state.open && (state.tab === 'lore' || state.tab === 'achievements')) render();
     }),
     bus.on('lore:discovered', (d) => {
       if (d?.entry?.id) {
@@ -1680,6 +2082,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     bus.on('phone:open', (d) => open(d?.tab)),
   ];
 
+  bus.emit('egghead:requestProgress', {});
   render();
 
   return {

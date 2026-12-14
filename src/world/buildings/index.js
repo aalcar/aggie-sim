@@ -249,8 +249,26 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     }
   }
 
-  const interactedBuildingIds = new Set();
+  const INTERACTED_STORAGE_KEY = 'davisSim.interactedBuildings.v1';
+  const interactedBuildingIds = new Set((() => {
+    try {
+      const raw = globalThis.localStorage?.getItem(INTERACTED_STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  })());
   const unlockedTiers = new Set();
+  for (const t of [5, 15, 30, 60]) {
+    if (interactedBuildingIds.size >= t) unlockedTiers.add(t);
+  }
+  const emitBuildingsProgress = () => {
+    bus?.emit?.('buildings:progress', {
+      count: interactedBuildingIds.size,
+      total: ALL_BUILDINGS.length,
+    });
+  };
   let elapsedTime = 0;
   let currentHour = CLOCK_CONFIG.startingHour;
   let eggheadBossActive = false;
@@ -268,6 +286,9 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       bus.on('egghead:bossState', (d) => {
         eggheadBossActive = Boolean(d?.active);
       }),
+      bus.on('egghead:requestProgress', () => {
+        emitBuildingsProgress();
+      }),
     );
   }
 
@@ -275,6 +296,12 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   function creditBuildingAchievement(buildingId) {
     if (!buildingId || interactedBuildingIds.has(buildingId)) return;
     interactedBuildingIds.add(buildingId);
+    try {
+      globalThis.localStorage?.setItem(INTERACTED_STORAGE_KEY, JSON.stringify([...interactedBuildingIds]));
+    } catch {
+      /* ignore storage errors */
+    }
+    emitBuildingsProgress();
     const count = interactedBuildingIds.size;
     if (count >= 5 && !unlockedTiers.has(5)) {
       unlockedTiers.add(5);

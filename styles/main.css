@@ -1233,6 +1233,8 @@ body.has-touch-controls .hud-offer-wrap {
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), var(--shadow-glow-gold);
   animation: fadeSlideDown 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .hud-achievement-icon {

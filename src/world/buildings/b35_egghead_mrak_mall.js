@@ -19,7 +19,7 @@ export const META = Object.freeze({
   name: 'Robert Arneson Egghead: Eye on Mrak (Fatal Laff, 1992)',
   district: 'MRAK_MALL',
   campusId: null,
-  origin: Object.freeze({ x: 13.55, z: 475.00, yaw: 3.3656 }),
+  origin: Object.freeze({ x: 11.12, z: 464.17, yaw: 3.3656 }),
   detailRadius: 170,
   architecturalStyle: '1992 Painted-Bronze Axial Mall Sculpture Court',
   references: Object.freeze([
