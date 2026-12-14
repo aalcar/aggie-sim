@@ -90,7 +90,7 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `buildings:progress` | world (buildings) | `{ count, total, interactedIds?, catalog? }` — count, IDs & 65-landmark explorer catalog for `CAMPUS_ARCHITECT_*` |
 | `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
 | `ui:navPrefs` | UI (hud/phone) | `{ showWaypoints, showArrow }` — toggles waypoint sky-beams/HUD pill and overhead 3D arrow |
-| `ui:sandboxCheats` | UI (phone/hud) | `{ enabled }` — shows/hides the Sandbox Cheats console (`/`) & top-bar button |
+| `profile:update` | UI (profile/hud/phone) | `{ username, isAdmin }` — updates persisted player handle across HUD, P2P multiplayer, and Reels |
 | `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH'\|'DERBY'\|'PLINKO', action, ... }` — dispatches Speakeasy table/arcade action |
 | `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash, derby, plinko }` — synced Speakeasy table, derby & plinko state |
 | `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, Crash, Derby, or Horse Plinko |

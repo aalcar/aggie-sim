@@ -8,6 +8,7 @@
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { AGGIE_REELS_POOL } from './reels_pool.js';
+import { loadUsername } from './profile.js';
 
 export { AGGIE_REELS_POOL };
 export const AGGIE_REELS_SEED = AGGIE_REELS_POOL;
@@ -67,6 +68,16 @@ function escHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** @param {string} name */
+function toReelHandle(name) {
+  const slug = String(name || 'you_aggie')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9_.]/g, '_')
+    .slice(0, 22);
+  return `@${slug || 'you_aggie'}`;
 }
 
 /** @param {number} n */
@@ -2243,6 +2254,7 @@ export function createReelsController({
   injectStyles();
 
   const persisted = loadPersistedState();
+  let currentReelHandle = toReelHandle(loadUsername());
   /** @type {ReelItem[]} */
   let userClips = [];
   /** @type {ReelItem[]} */
@@ -2646,12 +2658,12 @@ export function createReelsController({
     /** @type {ReelItem} */
     const clip = {
       id: reelId,
-      handle: '@you_aggie',
+      handle: currentReelHandle,
       avatar: '🎥',
       badge: 'Creator',
       verified: true,
       caption: 'Live Davis campus clip — caught in 4K on AggieCam 🎥⚡',
-      music: 'Original Audio — @you_aggie (Davis Live)',
+      music: `Original Audio — ${currentReelHandle} (Davis Live)`,
       baseLikes: 1,
       sceneKind: 'user_clip',
       accent: '#FFBF00',
@@ -3101,7 +3113,7 @@ export function createReelsController({
     if (!reel) return;
 
     const list = Array.isArray(persisted.comments[reel.id]) ? persisted.comments[reel.id] : [];
-    list.push({ user: '@you_aggie', text, time: 'just now' });
+    list.push({ user: currentReelHandle, text, time: 'just now' });
     persisted.comments[reel.id] = list;
     savePersistedState(persisted);
 
@@ -3126,6 +3138,11 @@ export function createReelsController({
 
   const offHeat = bus.on('heat:change', (/** @type {any} */ d) => {
     heatStars = Math.max(0, Number(d?.stars) || 0);
+  });
+  const offProfile = bus.on('profile:update', (/** @type {any} */ d) => {
+    if (typeof d?.username === 'string' && d.username) {
+      currentReelHandle = toReelHandle(d.username);
+    }
   });
 
   /** @param {HTMLElement} container */
@@ -3187,6 +3204,7 @@ export function createReelsController({
     unmount();
     clearTimers();
     offHeat();
+    offProfile();
     for (const url of objectUrls) {
       try {
         URL.revokeObjectURL(url);

@@ -32,6 +32,7 @@ import {
   saveUnlockedAchievements,
 } from './achievements.js';
 import { createReelsController } from './reels.js';
+import { loadUsername, isAdminUsername, setUsername } from './profile.js';
 
 const STYLE_ID = 'aggie-phone-styles';
 
@@ -1211,6 +1212,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
 
   const initialUnlocked = loadUnlockedAchievements();
   const initialCourses = Array.isArray(SPRINT_COURSES) ? [...SPRINT_COURSES] : Object.values(SPRINT_COURSES || {});
+  const initialUsername = loadUsername();
+  const initialIsAdmin = isAdminUsername(initialUsername);
 
   const state = {
     open: false,
@@ -1234,7 +1237,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
     rank: { rank: 0, name: 'Freshman', xp: 0, nextXp: 500, lootMultiplier: 1 },
     missions: { day: '', list: [] },
     player: { x: 0, z: 0, yaw: 0 },
-    net: { peers: [], peerCount: 0, roomId: 'aggie-sim-davis-lobby-1', localName: 'Aggie', status: 'solo' },
+    net: { peers: [], peerCount: 0, roomId: 'aggie-sim-davis-lobby-1', localName: initialUsername, status: 'solo' },
+    profile: { username: initialUsername, isAdmin: initialIsAdmin },
+    profileInput: initialUsername,
     muted: Boolean(audio?.isMuted?.() ?? false),
     navPrefs: (() => {
       try {
@@ -1248,20 +1253,6 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
         }
       } catch { /* ignore storage errors */ }
       return { showWaypoints: true, showArrow: true };
-    })(),
-    sandboxCheats: (() => {
-      try {
-        const search = typeof window !== 'undefined' ? window.location?.search || '' : '';
-        if (search) {
-          const params = new URLSearchParams(search);
-          const qp = params.get('cheats') ?? params.get('admin');
-          if (qp === '1' || qp === 'true') return true;
-          if (qp === '0' || qp === 'false') return false;
-        }
-        return globalThis.localStorage?.getItem('davisSim.sandboxCheats.v1') === '1';
-      } catch {
-        return false;
-      }
     })(),
     heatStars: 0,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
@@ -2026,6 +2017,13 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
     const pyaw = state.player.yaw;
     const prevBldgList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bldg-list]'));
     const prevBldgScroll = prevBldgList ? prevBldgList.scrollTop : 0;
+    const prevProfileInput = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-username-input]'));
+    const profileFocused = Boolean(prevProfileInput && document.activeElement === prevProfileInput);
+    const profSelStart = profileFocused ? prevProfileInput?.selectionStart ?? null : null;
+    const profSelEnd = profileFocused ? prevProfileInput?.selectionEnd ?? null : null;
+    if (prevProfileInput && prevProfileInput.value !== state.profileInput) {
+      state.profileInput = prevProfileInput.value;
+    }
 
     const sortedLandmarks = LANDMARK_LIST
       .map((lm) => ({
@@ -2237,9 +2235,16 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
           ${state.navPrefs.showArrow ? '⬆️ Player Arrow: On' : '🚫 Player Arrow: Off'}
         </button>
       </div>
-      <button type="button" class="ap-btn ${state.sandboxCheats ? 'ap-btn--gold' : 'ap-btn--ghost'}" data-ap-cheats title="Show or hide the top-bar Cheats console (/ key)">
-        ${state.sandboxCheats ? '🧪 Sandbox Cheats: On (/)' : '🧪 Sandbox Cheats: Off'}
-      </button>
+      <div class="ap-card" style="gap:7px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title" style="font-size:12.5px;">👤 Player Profile</span>
+          <span class="ap-pill ${state.profile.isAdmin ? 'ap-pill--gold' : ''}">${state.profile.isAdmin ? '👑 Admin' : '🎓 Aggie'}</span>
+        </div>
+        <div class="ap-bank-input-row">
+          <input type="text" maxlength="22" class="ap-bank-input" style="font-size:12px;" placeholder="Enter username…" value="${escHtml(state.profileInput)}" data-ap-username-input autocomplete="off" spellcheck="false" aria-label="Player username" />
+          <button type="button" class="ap-btn ap-btn--gold ap-btn--sm" data-ap-username-save>Save</button>
+        </div>
+      </div>
       ${state.radio.playing ? `
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="flex:1;min-width:0;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
@@ -2398,6 +2403,15 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
     `;
     const nextBldgList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bldg-list]'));
     if (nextBldgList && prevBldgScroll > 0) nextBldgList.scrollTop = prevBldgScroll;
+    if (profileFocused) {
+      const nextProfInput = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-username-input]'));
+      if (nextProfInput) {
+        nextProfInput.focus({ preventScroll: true });
+        if (profSelStart !== null && profSelEnd !== null) {
+          try { nextProfInput.setSelectionRange(profSelStart, profSelEnd); } catch { /* ignore */ }
+        }
+      }
+    }
   }
 
   function locateNearestAtm() {
@@ -2881,20 +2895,10 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
       return;
     }
 
-    if (/** @type {Element} */ (e.target).closest('[data-ap-cheats]')) {
+    if (/** @type {Element} */ (e.target).closest('[data-ap-username-save]')) {
       playClick();
-      state.sandboxCheats = !state.sandboxCheats;
-      try {
-        globalThis.localStorage?.setItem('davisSim.sandboxCheats.v1', state.sandboxCheats ? '1' : '0');
-      } catch { /* ignore storage errors */ }
-      bus.emit('ui:sandboxCheats', { enabled: state.sandboxCheats });
-      bus.emit('toast', {
-        text: state.sandboxCheats
-          ? '🧪 Sandbox Cheats ON — click Cheats (/) at the top or press /'
-          : '🧪 Sandbox Cheats OFF — normal progression mode!',
-        tone: 'info',
-      });
-      renderDavisTab();
+      const inputEl = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-username-input]'));
+      saveProfileUsername(inputEl ? inputEl.value : state.profileInput);
       return;
     }
 
@@ -3208,10 +3212,39 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
     }
   });
 
+  function saveProfileUsername(raw) {
+    const res = setUsername(raw, { bus });
+    state.profile = res;
+    state.profileInput = res.username;
+    state.net.localName = res.username;
+    bus.emit('toast', {
+      text: res.isAdmin
+        ? `👑 Signed in as ${res.username} (Admin commands unlocked!)`
+        : `👤 Username set to ${res.username}`,
+      tone: res.isAdmin ? 'good' : 'info',
+    });
+    renderDavisTab();
+  }
+
   root.addEventListener('input', (e) => {
     const bankInput = /** @type {HTMLInputElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bank-input]'));
     if (bankInput) {
       state.bankCustomAmount = bankInput.value;
+      return;
+    }
+    const profInput = /** @type {HTMLInputElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-username-input]'));
+    if (profInput) {
+      state.profileInput = profInput.value;
+    }
+  });
+
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const profInput = /** @type {HTMLInputElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-username-input]'));
+    if (profInput) {
+      e.preventDefault();
+      playClick();
+      saveProfileUsername(profInput.value);
     }
   });
 
@@ -3296,10 +3329,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
       if (Number.isFinite(d.z)) state.player.z = d.z;
       if (Number.isFinite(d.yaw)) state.player.yaw = d.yaw;
       if (state.open && (state.tab === 'davis' || state.tab === 'lore' || state.tab === 'bank')) {
-        if (state.tab === 'bank') {
-          const activeInput = bodyEl.querySelector('[data-ap-bank-input]');
-          if (activeInput && document.activeElement === activeInput) return;
-        }
+        const activeEl = document.activeElement;
+        const typingHere = Boolean(activeEl && bodyEl.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName));
+        if (typingHere) return;
         const moved = !Number.isFinite(lastRenderPx)
           || Math.hypot(state.player.x - lastRenderPx, state.player.z - lastRenderPz) > 1.2
           || Math.abs(state.player.yaw - lastRenderYaw) > 0.14;
@@ -3526,12 +3558,13 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
       }
       if (changed && state.open && state.tab === 'davis') renderDavisTab();
     }),
-    bus.on('ui:sandboxCheats', (d) => {
-      if (!d || typeof d.enabled !== 'boolean') return;
-      if (d.enabled !== state.sandboxCheats) {
-        state.sandboxCheats = d.enabled;
-        if (state.open && state.tab === 'davis') renderDavisTab();
-      }
+    bus.on('profile:update', (d) => {
+      if (!d || typeof d.username !== 'string' || !d.username) return;
+      const isAdm = Boolean(d.isAdmin && isAdminUsername(d.username));
+      state.profile = { username: d.username, isAdmin: isAdm };
+      state.profileInput = d.username;
+      state.net.localName = d.username;
+      if (state.open && state.tab === 'davis') renderDavisTab();
     }),
     bus.on('heat:change', (d) => {
       const next = Math.max(0, Number(d?.stars) || 0);
