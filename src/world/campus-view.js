@@ -8,7 +8,7 @@ import {createLandmarks} from './landmarks.js';
 import {createBuildings} from './buildings/index.js';
 import {storeWorldPoint} from './storefronts.js';
 import {rideFrame,railCamera,liveries} from './rail.js';
-import {DavisBus,GAME_TITLE,WORLD_ORIGIN,CAMPUS_LANDMARKS,latLonToWorld} from '../../contracts/WORLD_CONTRACT.js';
+import {DavisBus,GAME_TITLE,WORLD_ORIGIN} from '../../contracts/WORLD_CONTRACT.js';
 
 const $=s=>document.querySelector(s);
 document.title=$('strong').textContent=GAME_TITLE;
@@ -26,7 +26,7 @@ const camera=new T.PerspectiveCamera(53,1,.06,2000);
 const renderer=new T.WebGLRenderer({antialias:true});
 document.body.append(renderer.domElement);
 const orbit=new OrbitControls(camera,renderer.domElement);
-orbit.maxPolarAngle=Math.PI*.49;
+orbit.maxPolarAngle=Math.PI*.69;
 orbit.maxDistance=470;
 function render(){renderer.render(scene,camera);}
 function resize(){
@@ -68,8 +68,6 @@ try {
   const landmarks=createLandmarks(models,terrain,null);
   let trainIndex=0;
   detailedBuildings=createBuildings(models,terrain,null);
-  const station=CAMPUS_LANDMARKS.AMTRAK_DEPOT;
-  const {x,z}=latLonToWorld(station.lat,station.lon);
   async function worldView(label,target,eye) {
     show(label,target,eye);
     streetScene.visible=true;
@@ -84,6 +82,21 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['Death Star',[125,4,-134],[117,11,-163]],
+    ['Death Star courtyard',[137,2.8,-129],[122,-1.55,-138]],
+    ['Student Community Center',[-177,4,272],[-171,5,300]],
+    ['SCC atrium',[-181,2.45,261],[-178.5,1.7,271]],
+    ['SCC gallery',[-175,2.1,263],[-184.5,5.6,266.5]],
+    ['Davis Station',[1018,4,-169],[986,8,-150]],
+    ['Davis tracks',[1019,4,-147],[1050,14,-130]],
+    ['Walker Hall',[-106,4,263],[-90,16,307]],
+    ['Walker Hall • 1310',[-74,3,258],[-73,3.2,268]],
+    ['Sproul Hall',[213,12,204],[197,8,186]],
+    ['Sproul lobby',[213.8,1.6,208.1],[212.3,1.6,201.2]],
+    ['Sproul seminar room',[201,1.6,216],[208,1.6,211.7]],
+    ['Giedt Hall',[-506,3,458],[-495,4,437]],
+    ['Khaira Lecture Hall',[-541,2.4,279],[-532,4,287]],
+    ['Briggs Hall',[-571,8,229],[-567,8,240]],
     ['Silo district',[-275,1,369],[-265,93,300]],
     ['Silo',[-292,6,339],[-275,7,305]],
     ['Silo truck court',[-259,2.2,363],[-268,3,348]],
@@ -117,7 +130,7 @@ try {
     trainIndex=index;
     landmarks.previewTrain(index);
     const stop=rideFrame(0,0);
-    show(liveries[index],[stop.x+11,2.65,stop.z],[stop.x+32,7,stop.z-33]);
+    worldView(liveries[index],[stop.x+9,2.65,stop.z-7],[stop.x+32,8,stop.z+6]);
   }
   const initial=views.find(([name])=>name===new URLSearchParams(location.search).get('tour'));
   if(initial){
@@ -132,7 +145,10 @@ try {
   $('#plaza').addEventListener('click', ()=>worldView('G Street · pedestrian plaza',[896,3,-291],[905,4,-266]));
   $('#pizza').addEventListener('click', ()=>worldView("Woodchuck’s Pizza",[pizzaTarget.x,2,pizzaTarget.z],[pizzaEye.x,2.4,pizzaEye.z]));
   $('#dining').addEventListener('click', ()=>worldView('Woodchuck’s · Dining room',[diningTarget.x,1.6,diningTarget.z],[diningEye.x,2.1,diningEye.z]));
-  $('#depot').addEventListener('click', ()=>show('Davis Station',[x,4,z-16],[x-23,9,z+15]));
+  $('#depot').addEventListener('click', ()=>{
+    const view=views.find(([name])=>name==='Davis Station');
+    if(view) worldView(...view);
+  });
   $('#rail').addEventListener('click', ()=>{
     const start=performance.now();
     const departure=rideFrame(0,0);
@@ -140,7 +156,7 @@ try {
     if(animation) trainIndex=(trainIndex+1)%liveries.length;
     landmarks.previewTrain(trainIndex);
     $('#tour').value=liveries[trainIndex];
-    show(liveries[trainIndex]+' · Davis to Sacramento',first.target,first.eye);
+    worldView(liveries[trainIndex]+' · Davis to Sacramento',first.target,first.eye);
     orbit.enabled=false;
     function tick(now) {
       const frame=rideFrame(0,(now-start)/1000);

@@ -327,7 +327,7 @@ export const RAMP_SPECS = [
   { id: 'death_star_courtyard', name: 'East Quad Avenue Southbound Launch', x: 58.5, z: -92.0, yaw: -2.9139, width: 7.0, length: 10.5, height: 2.6, launchVy: 14.0, boostSpeed: 40 },
   { id: 'corridor_highway', name: '2nd Street Corridor Highway Jump', x: 472.0, z: -90.6, yaw: -1.3508, width: 8.5, length: 13.0, height: 3.2, launchVy: 16.0, boostSpeed: 46 },
   { id: 'g_street_entry', name: '2nd Street G St. Approach Launch', x: 834.0, z: -172.3, yaw: -1.3603, width: 8.0, length: 12.0, height: 3.0, launchVy: 15.0, boostSpeed: 44 },
-  { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990.0, z: -175.0, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
+  { id: 'amtrak_rail', name: 'Amtrak Depot Rail Jump', x: 990.0, z: -211.0, yaw: -Math.PI * 0.5, width: 8.0, length: 12.0, height: 3.2, launchVy: 16.0, boostSpeed: 45 },
 ];
 
 export const BOOST_PAD_SPECS = [
