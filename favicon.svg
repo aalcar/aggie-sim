@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#022851"/>
+      <stop offset="100%" stop-color="#0a3b72"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffd54f"/>
+      <stop offset="100%" stop-color="#ffbf00"/>
+    </linearGradient>
+    <linearGradient id="muzzle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffb8c6"/>
+      <stop offset="100%" stop-color="#f28ca2"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Navy Tile + Gold Rim -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" stroke="url(#gold)" stroke-width="3.2"/>
+
+  <!-- Cute Gold Cow Horns -->
+  <path d="M18 19 C13 13 13 8 18 7 C20 12 22 14 24 16 Z" fill="url(#gold)" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M46 19 C51 13 51 8 46 7 C44 12 42 14 40 16 Z" fill="url(#gold)" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- Floppy Cow Ears -->
+  <ellipse cx="13.5" cy="24" rx="7.5" ry="4.5" transform="rotate(-18 13.5 24)" fill="#f8f5ec" stroke="#111827" stroke-width="1.8"/>
+  <ellipse cx="13.5" cy="24.5" rx="4.2" ry="2" transform="rotate(-18 13.5 24.5)" fill="#f28ca2"/>
+  <ellipse cx="50.5" cy="24" rx="7.5" ry="4.5" transform="rotate(18 50.5 24)" fill="#18202c" stroke="#111827" stroke-width="1.8"/>
+  <ellipse cx="50.5" cy="24.5" rx="4.2" ry="2" transform="rotate(18 50.5 24.5)" fill="#f28ca2"/>
+
+  <!-- Cream Cow Head -->
+  <rect x="16" y="15" width="32" height="36" rx="14" fill="#f8f5ec" stroke="#111827" stroke-width="2"/>
+
+  <!-- Signature Dairy Spots -->
+  <path d="M35 15.5 C42 15.5 47 20 47.5 27 C42 28 38 24 36.5 21 C35.5 18.5 34.5 16.5 35 15.5 Z" fill="#18202c"/>
+  <circle cx="22.5" cy="22" r="4.2" fill="#18202c"/>
+
+  <!-- Cool Shades / Sunglasses -->
+  <rect x="14.5" y="25.5" width="16" height="10" rx="3" fill="#0b1220" stroke="url(#gold)" stroke-width="2"/>
+  <rect x="33.5" y="25.5" width="16" height="10" rx="3" fill="#0b1220" stroke="url(#gold)" stroke-width="2"/>
+  <rect x="30" y="28.2" width="4" height="2.6" rx="1" fill="url(#gold)"/>
+  <!-- Lens Glints -->
+  <path d="M17.5 32.5 L21.5 27.5" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M36.5 32.5 L40.5 27.5" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Pink Muzzle -->
+  <rect x="17.5" y="37" width="29" height="15.5" rx="7.8" fill="url(#muzzle)" stroke="#111827" stroke-width="1.8"/>
+  <!-- Nostrils -->
+  <ellipse cx="25.5" cy="43.5" rx="2.3" ry="3" transform="rotate(-14 25.5 43.5)" fill="#5c1d2e"/>
+  <ellipse cx="38.5" cy="43.5" rx="2.3" ry="3" transform="rotate(14 38.5 43.5)" fill="#5c1d2e"/>
+  <!-- Happy Smile -->
+  <path d="M27 48.2 Q32 51.2 37 48.2" fill="none" stroke="#5c1d2e" stroke-width="1.8" stroke-linecap="round"/>
+</svg>
