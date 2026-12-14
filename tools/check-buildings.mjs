@@ -1,5 +1,6 @@
+import {META as gatehouse} from '../src/world/buildings/b77_hutchison_gatehouse.js';
 import {kemperSouth,kemperStep,esauWest} from '../src/world/lobbyShells.js';
-import {roessler,bainerEast,rampLength,rampPoint,scienceFloor} from '../src/world/physicalSciences.js';
+import {rock,roessler,bainerEast,rampLength,rampPoint,scienceFloor} from '../src/world/physicalSciences.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -20,9 +21,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 75, `Expected 75 building modules b01..b75, found ${files.length}`);
+assert.equal(files.length, 77, `Expected 77 building modules b01..b77, found ${files.length}`);
 
-// Verify index.js statically imports all 75 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 77 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -341,6 +342,8 @@ function checkSciencePath(origin,path){
     }
   }
 }
+checkSciencePath(rock,[[0,-5],[0,7],[5.76,7],[5.76,32],[-5.76,32],[-5.76,7],[0,7],[0,-5]]);
+checkSciencePath(gatehouse.origin,[[-5,.95],[.82,.95],[.82,-1.41],[.82,.95],[-5,.95]]);
 const arcWalk=Array.from({length:81},(_,i)=>rampPoint(i*rampLength/80));
 checkSciencePath(roessler,[[-4,-10.5],...arcWalk,[-21.5,7.5],[-4.12,7.5],[-4.12,20],[4.12,20],[4.12,8],[0,8],[0,-14]]);
 checkSciencePath(bainerEast,[[0,12],[0,-3],[8,-3],[0,-3],[0,-10.8],[0,12]]);
@@ -473,6 +476,25 @@ for (let i = 0; i < queue.length; i++) {
     queue.push(next);
   }
 }
+// A 2 m world grid cannot follow a rotated, 1.8 m auditorium aisle.
+// Search locally at 25 cm resolution until the walk joins the world flood.
+function connectsToStreet(zone){
+  const x0=Math.round(zone.x*4),z0=Math.round(zone.z*4);
+  const todo=[[x0,z0]],seen=new Set();
+  for(let i=0;i<todo.length;i++){
+    const [x,z]=todo[i],cellId=key(x,z);
+    if(seen.has(cellId)||Math.abs(x-x0)>160||Math.abs(z-z0)>160) continue;
+    seen.add(cellId);
+    const wx=x/4,wz=z/4,h=scienceFloor(wx,wz);
+    if(blocked(wx,wz)||queryCols(wx,wz).some(c=>c.baseOffset<h+1.8 &&
+        c.baseOffset+c.height>h+.22 && colliderDist(c,wx,wz)<.35)) continue;
+    if(x%8===0 && z%8===0 && visited[(z/8-minGz)*stride+x/8-minGx]) return true;
+    for(const [a,b] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){
+      if(Math.abs(scienceFloor(a/4,b/4)-h)<.21) todo.push([a,b]);
+    }
+  }
+  return false;
+}
 for (const z of allZones) {
   if (z.y > 1.5) continue;
   let reachable = false;
@@ -494,6 +516,7 @@ for (const z of allZones) {
       }
     }
   }
+  if(!reachable && (z.id==='ROCK_194'||z.id==='HUTCHISON_GATEHOUSE')) reachable=connectsToStreet(z);
   assert(reachable, `Ground interaction ${z.id} (${z.buildingId}) is unreachable!`);
 }
 
@@ -612,5 +635,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 75 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 77 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

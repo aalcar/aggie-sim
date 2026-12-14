@@ -236,7 +236,6 @@ export function siloDistrict(root,{box,cyl,mats:m,geo,mat,sign,collide,shopColli
   }
   const west=group('South Silo west',-320.9,410.5);
   barn(west,8,15,4,2.2);
-  rockHall(group('Peter A. Rock Hall',-177.27,335,.221),panel,label,cyl,{cream,glass,ash,black,silver});
   const lobby=group('Chemistry west entrance',-186.1,382,.221);
   panel(lobby,-4.1,.014,0,9,.08,10,m.concrete);
   panel(lobby,-.46,1.72,0,.55,3.39,8.8,glass);
@@ -259,26 +258,4 @@ export function siloDistrict(root,{box,cyl,mats:m,geo,mat,sign,collide,shopColli
   shopCollider();
   batchArchitecture(site,disposables);
   return site;
-}
-
-function rockHall(g,panel,label,cyl,{cream,glass,ash,black,silver}) {
-  const put=(x,y,z,w,h,d,c)=>panel(g,x,y,z,w,h,d,c);
-  put(0,.018,-3.7,18,.086,6,ash);
-  put(0,5.4,21.35,20.88,11.6,34.25,ash);
-  put(0,11.4,19,21.38,.86,39,cream);
-  put(0,11.88,20,20.64,.12,36,black);
-  put(0,5.26,4.16,18.7,8.12,.2,glass);
-  for(let i=0;i<10;i++) put(0,.078*(i+1),-1.1+i*.47,17,.156*(i+1),.48,ash);
-  put(0,.78,3.8,20.86,1.56,1,ash);
-  for(let i=-5;i<=5;i++) put(i*1.8,5.36,4,.12,7.73,.14,black);
-  for(const y of [4.46,8.97]) put(0,y,3.97,18.5,.13,.23,silver);
-  for(const x of [-10,-6,-2,2,6,10]) cyl(g,.28,.32,10.2,x,5.12,.28,cream,16);
-  for(const s of [-1,1]){
-    for(let i=0;i<3;i++) put(s*(.2+1.8*i),2.9,3.8,.08,.64,.16,cream);
-    put(s*10,5.4,3,.9,10.8,2.4,cream);
-    for(let i=0;i<11;i++) put(s*10.47,5.48,5+i*3,.25,10.96,.35,cream);
-    put(s*10.48,9,20,.26,.99,29,glass);
-  }
-  put(0,10.18,.03,21.4,1.72,.62,cream);
-  label(g,'PETER  A.  ROCK  HALL',0,10.18,-.3,12.6,1.23,'#e4dfcd','#35393d');
 }
