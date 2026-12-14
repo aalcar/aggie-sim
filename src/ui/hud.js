@@ -8,6 +8,13 @@ import {
   CLOCK_CONFIG,
   PARODY_TARGETS,
 } from '../../contracts/WORLD_CONTRACT.js';
+import {
+  getSavedUsername,
+  loadUsername,
+  isAdminUsername,
+  setUsername,
+  normalizeUsername,
+} from './profile.js';
 
 const CHASER_LABELS = {
   TAPS: 'TAPS',
@@ -188,6 +195,53 @@ function injectHudExtraStyles() {
       color: rgba(255, 255, 255, 0.5);
       text-align: center;
       max-width: 460px;
+    }
+    .splash-profile-row {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 390px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .splash-username-input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 13px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(8, 15, 30, 0.72);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .splash-username-input::placeholder {
+      color: rgba(255, 255, 255, 0.45);
+      font-weight: 400;
+    }
+    .splash-username-input:focus {
+      border-color: rgba(255, 191, 0, 0.75);
+      box-shadow: 0 0 0 2px rgba(255, 191, 0, 0.18);
+    }
+    .splash-role-badge {
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: rgba(255, 255, 255, 0.78);
+    }
+    .splash-role-badge.is-admin {
+      background: rgba(255, 191, 0, 0.22);
+      border-color: rgba(255, 191, 0, 0.6);
+      color: #ffbf00;
     }
   `;
   document.head.appendChild(style);
@@ -410,21 +464,8 @@ export function createHud({
     return { showWaypoints: true, showArrow: true };
   })();
 
-  const SANDBOX_CHEATS_KEY = 'davisSim.sandboxCheats.v1';
-  const savedSandboxCheats = (() => {
-    try {
-      const search = typeof window !== 'undefined' ? window.location?.search || '' : '';
-      if (search) {
-        const params = new URLSearchParams(search);
-        const qp = params.get('cheats') ?? params.get('admin');
-        if (qp === '1' || qp === 'true') return true;
-        if (qp === '0' || qp === 'false') return false;
-      }
-      return typeof localStorage !== 'undefined' && localStorage.getItem(SANDBOX_CHEATS_KEY) === '1';
-    } catch {
-      return false;
-    }
-  })();
+  const initialUsername = loadUsername();
+  const initialIsAdmin = isAdminUsername(initialUsername);
 
   const state = {
     aggieBucks: 0,
@@ -467,7 +508,8 @@ export function createHud({
     lightsOn: false,
     showWaypoints: savedNavPrefs.showWaypoints,
     showArrow: savedNavPrefs.showArrow,
-    sandboxCheats: savedSandboxCheats,
+    username: initialUsername,
+    isAdmin: initialIsAdmin,
     cmdBarOpen: false,
   };
 
@@ -505,6 +547,10 @@ export function createHud({
         <span class="splash-badge"><kbd>M</kbd> Map</span>
         <span class="splash-badge"><kbd>T</kbd> 2 AM</span>
         <span class="splash-badge"><kbd>🎮</kbd> Xbox / PS / Switch &amp; 📱 Touch</span>
+      </div>
+      <div class="splash-profile-row">
+        <input type="text" id="hud-username-input" class="splash-username-input" maxlength="22" placeholder="Choose your username (optional)…" value="${escapeHtml(getSavedUsername())}" autocomplete="off" spellcheck="false" aria-label="Player username" />
+        <span class="splash-role-badge${initialIsAdmin ? ' is-admin' : ''}" id="hud-splash-role">${initialIsAdmin ? '👑 Admin' : '🎓 Aggie'}</span>
       </div>
       <button type="button" id="hud-play-btn" class="glass-btn glass-btn--gold splash-cta">
         Play ${escapeHtml(GAME_TITLE)}
@@ -582,8 +628,8 @@ export function createHud({
         <button type="button" class="hud-quality-btn" id="hud-quality-btn" title="Cycle Graphics Quality (Low / Balanced / High)">
           ⚡ Balanced
         </button>
-        <button type="button" class="hud-admin-btn${savedSandboxCheats ? '' : ' hidden'}" id="hud-admin-btn" title="Open Sandbox Cheats Console (/ or \`)">
-          &gt;_ Cheats (/)
+        <button type="button" class="hud-admin-btn${initialIsAdmin ? '' : ' hidden'}" id="hud-admin-btn" title="Open Admin & Dev Console (/ or \`)">
+          &gt;_ Admin (/)
         </button>
       </div>
 
@@ -816,6 +862,8 @@ export function createHud({
   // ---------- Element Refs ----------
 
   const playBtn = /** @type {HTMLElement} */ (splashEl.querySelector('#hud-play-btn'));
+  const usernameInputEl = /** @type {HTMLInputElement} */ (splashEl.querySelector('#hud-username-input'));
+  const splashRoleEl = /** @type {HTMLElement} */ (splashEl.querySelector('#hud-splash-role'));
   const moneyEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-money'));
   const bucksEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-bucks'));
   const spinsWrapEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-spins'));
@@ -1099,6 +1147,11 @@ export function createHud({
 
   /** @param {string} rawText */
   function runConsoleInput(rawText) {
+    if (!state.isAdmin) {
+      closeCmdBar();
+      pushToast('🔒 Admin commands are restricted to authorized usernames.', 'bad');
+      return;
+    }
     const parsed = parseConsoleCommand(rawText);
     if (!parsed) {
       toggleCmdHelp(true);
@@ -1537,9 +1590,32 @@ export function createHud({
     splashEl.classList.toggle('is-hidden', !state.splashOpen);
   }
 
+  function applySplashUsername() {
+    const raw = normalizeUsername(usernameInputEl?.value || '');
+    if (raw) {
+      const res = setUsername(raw, { bus });
+      state.username = res.username;
+      state.isAdmin = res.isAdmin;
+    } else {
+      bus.emit('profile:update', { username: state.username, isAdmin: state.isAdmin });
+    }
+    adminBtn.classList.toggle('hidden', !state.isAdmin);
+    if (!state.isAdmin) closeCmdBar();
+  }
+
+  const onSplashUsernameInput = () => {
+    const preview = normalizeUsername(usernameInputEl?.value || '');
+    const adm = isAdminUsername(preview || loadUsername());
+    if (splashRoleEl) {
+      splashRoleEl.classList.toggle('is-admin', adm);
+      splashRoleEl.textContent = adm ? '👑 Admin' : '🎓 Aggie';
+    }
+  };
+
   const onPlayClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
+    applySplashUsername();
     setSplashVisible(false);
   };
 
@@ -1641,8 +1717,8 @@ export function createHud({
   const onClockClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
-    if (!state.sandboxCheats) {
-      pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+    if (!state.isAdmin) {
+      pushToast('🔒 Admin console is restricted to authorized usernames.', 'info');
       return;
     }
     if (state.cmdBarOpen) closeCmdBar();
@@ -1652,8 +1728,8 @@ export function createHud({
   const onAdminBtnClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
-    if (!state.sandboxCheats) {
-      pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+    if (!state.isAdmin) {
+      pushToast('🔒 Admin console is restricted to authorized usernames.', 'info');
       return;
     }
     if (state.cmdBarOpen) closeCmdBar();
@@ -1728,10 +1804,15 @@ export function createHud({
   };
 
   const onGlobalKeyDown = (e) => {
-    if (state.splashOpen && (e.key === 'Enter' || e.code === 'Space') && !e.repeat) {
-      e.preventDefault();
-      onPlayClick();
-      return;
+    const target = /** @type {HTMLElement | null} */ (e.target);
+    const tag = target?.tagName || '';
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || Boolean(target?.isContentEditable);
+    if (state.splashOpen && !e.repeat) {
+      if (e.key === 'Enter' || (e.code === 'Space' && !typing)) {
+        e.preventDefault();
+        onPlayClick();
+        return;
+      }
     }
     if (state.cmdBarOpen) {
       if (e.key === 'Escape') {
@@ -1740,16 +1821,14 @@ export function createHud({
       }
       return;
     }
-    const target = /** @type {HTMLElement | null} */ (e.target);
-    const tag = target?.tagName || '';
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || target?.isContentEditable || e.repeat) return;
+    if (typing || e.repeat) return;
     if (document.querySelector('[data-aggie-modal="open"]')) return;
     if ((e.key === '/' || e.code === 'Backquote') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       audio?.unlock?.();
       audio?.play?.('click');
-      if (!state.sandboxCheats) {
-        pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+      if (!state.isAdmin) {
+        pushToast('🔒 Admin console is restricted to authorized usernames.', 'info');
         return;
       }
       openCmdBar('/');
@@ -1795,6 +1874,7 @@ export function createHud({
   };
 
   playBtn.addEventListener('click', onPlayClick);
+  usernameInputEl?.addEventListener('input', onSplashUsernameInput);
   jump2amBtn.addEventListener('click', on2amClick);
   qualityBtn.addEventListener('click', onQualityClick);
   btnPhone.addEventListener('click', onPhoneClick);
@@ -2259,18 +2339,20 @@ export function createHud({
       renderSpeedo({ popToken: true });
     }),
 
-    bus.on('ui:sandboxCheats', (d) => {
-      if (!d || typeof d.enabled !== 'boolean') return;
-      state.sandboxCheats = d.enabled;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(SANDBOX_CHEATS_KEY, d.enabled ? '1' : '0');
-        }
-      } catch {
-        // Ignore storage errors
+    bus.on('profile:update', (d) => {
+      if (!d) return;
+      if (typeof d.username === 'string' && d.username) state.username = d.username;
+      const nextAdmin = Boolean(d.isAdmin && isAdminUsername(d.username || state.username));
+      state.isAdmin = nextAdmin;
+      adminBtn.classList.toggle('hidden', !nextAdmin);
+      if (!nextAdmin) closeCmdBar();
+      if (splashRoleEl) {
+        splashRoleEl.classList.toggle('is-admin', nextAdmin);
+        splashRoleEl.textContent = nextAdmin ? '👑 Admin' : '🎓 Aggie';
       }
-      adminBtn.classList.toggle('hidden', !d.enabled);
-      if (!d.enabled) closeCmdBar();
+      if (usernameInputEl && document.activeElement !== usernameInputEl) {
+        usernameInputEl.value = getSavedUsername();
+      }
     }),
 
     bus.on('radio:state', (d) => {
@@ -2462,6 +2544,7 @@ export function createHud({
       activeTimers.forEach((id) => window.clearTimeout(id));
       activeTimers.clear();
       playBtn.removeEventListener('click', onPlayClick);
+      usernameInputEl?.removeEventListener('input', onSplashUsernameInput);
       jump2amBtn.removeEventListener('click', on2amClick);
       qualityBtn.removeEventListener('click', onQualityClick);
       btnPhone.removeEventListener('click', onPhoneClick);

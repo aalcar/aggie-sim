@@ -4,6 +4,7 @@
  * Gracefully degrades to offline solo mode if Trystero/relays are unavailable.
  */
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
+import { loadUsername, normalizeUsername } from '../ui/profile.js';
 
 const APP_ID = 'aggie-simulator-v1';
 const DEFAULT_ROOM_ID = 'aggie-sim-davis-lobby-1';
@@ -17,36 +18,9 @@ const RELAY_HEALTH_KEY = 'davisSim.relayHealth.v1';
 const RELAY_ROTATION_KEY = 'davisSim.relayRotation.v1';
 const RELAY_BACKOFF_BASE_MS = 5 * 60 * 1000;
 const RELAY_BACKOFF_MAX_MS = 30 * 60 * 1000;
-const HANDLE_KEY = 'aggieSim.handle.v1';
 const MAX_PEERS = 30;
 const STALE_PEER_MS = 8000;
 const BROADCAST_MS = 100; // ~10 Hz
-
-const HANDLE_PREFIXES = [
-  'AggieBike',
-  'SiloBandit',
-  'CowTipper',
-  'DavisTurkey',
-  'QuadRacer',
-  'CoHoBandit',
-  'TapsDodger',
-  'ArboretumFox',
-  'MushkaSipper',
-  'DeathStarGhost',
-];
-
-function getOrCreateHandle() {
-  try {
-    const existing = globalThis.sessionStorage?.getItem(HANDLE_KEY);
-    if (existing && existing.length <= 28) return existing;
-  } catch { /* private mode / node */ }
-
-  const prefix = HANDLE_PREFIXES[Math.floor(Math.random() * HANDLE_PREFIXES.length)];
-  const num = 10 + Math.floor(Math.random() * 90);
-  const handle = `${prefix}#${num}`;
-  try { globalThis.sessionStorage?.setItem(HANDLE_KEY, handle); } catch { /* ignore */ }
-  return handle;
-}
 
 function getRoomId() {
   try {
@@ -269,7 +243,7 @@ async function loadTrystero() {
 /** @param {{ bus?: any, getPlayerState?: () => any }} [options] */
 export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   const roomId = getRoomId();
-  const localName = getOrCreateHandle();
+  let localName = loadUsername();
 
   const peers = new Map(); // peerId -> { id, name, x, y, z, yaw, isBiking, carryingRegisterId, heatStars, lastSeen, emote, emoteAt }
   const connectedPeerIds = new Set();
@@ -1084,6 +1058,14 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
     }
   }
 
+  const offProfile = bus.on('profile:update', (d) => {
+    const next = normalizeUsername(d?.username || '');
+    if (next && next !== localName) {
+      localName = next;
+      emitPeers(true);
+    }
+  });
+
   // Defer WebRTC/Nostr relay connection until first user interaction (Play click / keypress),
   // or immediately when joining an explicit ?room= lobby. Avoids noisy external WebSocket errors on passive load.
   const hasExplicitRoom = (() => {
@@ -1124,6 +1106,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       globalThis.removeEventListener?.('keydown', onFirstGesture, true);
       clearInterval(broadcastTimer);
       clearInterval(pruneTimer);
+      offProfile();
       offs.forEach((f) => f());
       try { room?.leave?.(); } catch { /* ignore */ }
       room = null;
