@@ -1249,6 +1249,20 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
       } catch { /* ignore storage errors */ }
       return { showWaypoints: true, showArrow: true };
     })(),
+    sandboxCheats: (() => {
+      try {
+        const search = typeof window !== 'undefined' ? window.location?.search || '' : '';
+        if (search) {
+          const params = new URLSearchParams(search);
+          const qp = params.get('cheats') ?? params.get('admin');
+          if (qp === '1' || qp === 'true') return true;
+          if (qp === '0' || qp === 'false') return false;
+        }
+        return globalThis.localStorage?.getItem('davisSim.sandboxCheats.v1') === '1';
+      } catch {
+        return false;
+      }
+    })(),
     heatStars: 0,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
     radio: { playing: false, mode: 'AUTO', trackName: 'KDVS 90.3 FM', isLiveStream: false, streamStatus: '' },
@@ -2223,6 +2237,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
           ${state.navPrefs.showArrow ? '⬆️ Player Arrow: On' : '🚫 Player Arrow: Off'}
         </button>
       </div>
+      <button type="button" class="ap-btn ${state.sandboxCheats ? 'ap-btn--gold' : 'ap-btn--ghost'}" data-ap-cheats title="Show or hide the top-bar Cheats console (/ key)">
+        ${state.sandboxCheats ? '🧪 Sandbox Cheats: On (/)' : '🧪 Sandbox Cheats: Off'}
+      </button>
       ${state.radio.playing ? `
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="flex:1;min-width:0;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
@@ -2864,6 +2881,23 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
       return;
     }
 
+    if (/** @type {Element} */ (e.target).closest('[data-ap-cheats]')) {
+      playClick();
+      state.sandboxCheats = !state.sandboxCheats;
+      try {
+        globalThis.localStorage?.setItem('davisSim.sandboxCheats.v1', state.sandboxCheats ? '1' : '0');
+      } catch { /* ignore storage errors */ }
+      bus.emit('ui:sandboxCheats', { enabled: state.sandboxCheats });
+      bus.emit('toast', {
+        text: state.sandboxCheats
+          ? '🧪 Sandbox Cheats ON — click Cheats (/) at the top or press /'
+          : '🧪 Sandbox Cheats OFF — normal progression mode!',
+        tone: 'info',
+      });
+      renderDavisTab();
+      return;
+    }
+
     if (/** @type {Element} */ (e.target).closest('[data-ap-nav-waypoints]')) {
       playClick();
       state.navPrefs.showWaypoints = !state.navPrefs.showWaypoints;
@@ -3491,6 +3525,13 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = nu
         changed = true;
       }
       if (changed && state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('ui:sandboxCheats', (d) => {
+      if (!d || typeof d.enabled !== 'boolean') return;
+      if (d.enabled !== state.sandboxCheats) {
+        state.sandboxCheats = d.enabled;
+        if (state.open && state.tab === 'davis') renderDavisTab();
+      }
     }),
     bus.on('heat:change', (d) => {
       const next = Math.max(0, Number(d?.stars) || 0);
