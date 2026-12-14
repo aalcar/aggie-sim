@@ -103,6 +103,84 @@ function injectHudExtraStyles() {
       background: rgba(255, 69, 58, 0.35);
       border-color: rgba(255, 69, 58, 0.65);
     }
+    .hud-bus-bar {
+      pointer-events: auto;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      max-width: min(640px, 94vw);
+      padding: 6px 12px;
+      border-radius: 16px;
+      background: rgba(13, 19, 33, 0.86);
+      border: 1px solid rgba(255, 191, 0, 0.48);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      font-size: 12px;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+    .hud-bus-bar.hidden {
+      display: none;
+    }
+    .hud-bus-line {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(217, 4, 41, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .hud-bus-stop {
+      color: #fde68a;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+    .hud-bus-btn {
+      pointer-events: auto;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    .hud-bus-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .hud-bus-btn:active {
+      transform: scale(0.97);
+    }
+    .hud-bus-btn--cord {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fef3c7;
+    }
+    .hud-bus-btn--cord.is-requested {
+      background: rgba(34, 197, 94, 0.28);
+      border-color: rgba(74, 222, 128, 0.72);
+      color: #dcfce7;
+    }
+    .hud-bus-btn--exit {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(248, 113, 113, 0.58);
+      color: #fee2e2;
+    }
+    .hud-bus-btn--exit:hover {
+      background: rgba(239, 68, 68, 0.42);
+    }
   `;
   document.head.appendChild(style);
 }
@@ -358,6 +436,8 @@ export function createHud({
     activeEvent: /** @type {Record<string, any> | null} */ (null),
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
+    radioLive: false,
+    radioStatus: 'off',
     lightsOn: false,
     showWaypoints: savedNavPrefs.showWaypoints,
     showArrow: savedNavPrefs.showArrow,
@@ -540,6 +620,13 @@ export function createHud({
       <div class="hud-activity hidden" id="hud-activity" aria-live="polite">
         <span class="hud-activity-text" id="hud-activity-text"></span>
         <button type="button" class="hud-activity-cancel" id="hud-activity-cancel" title="Cancel active run">✕ Cancel</button>
+      </div>
+
+      <div class="hud-bus-bar hidden" id="hud-bus-bar" aria-live="polite">
+        <span class="hud-bus-line" id="hud-bus-line">🚌 UNITRANS</span>
+        <span class="hud-bus-stop" id="hud-bus-stop">Next Stop: Memorial Union</span>
+        <button type="button" class="hud-bus-btn hud-bus-btn--cord" id="hud-bus-request-btn">🔔 Pull Cord: Next Stop (E)</button>
+        <button type="button" class="hud-bus-btn hud-bus-btn--exit" id="hud-bus-exit-btn">🚪 Stop at Bus Stop Now</button>
       </div>
 
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
@@ -772,6 +859,11 @@ export function createHud({
   const activityEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity'));
   const activityTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity-text'));
   const activityCancelBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity-cancel'));
+  const busBarEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-bus-bar'));
+  const busLineEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-bus-line'));
+  const busStopEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-bus-stop'));
+  const busRequestBtn = /** @type {HTMLButtonElement} */ (hudEl.querySelector('#hud-bus-request-btn'));
+  const busExitBtn = /** @type {HTMLButtonElement} */ (hudEl.querySelector('#hud-bus-exit-btn'));
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
   const comboMeterEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-meter'));
   const comboMultEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-mult'));
@@ -899,10 +991,15 @@ export function createHud({
     const on = Boolean(state.radioPlaying);
     const track = state.radioTrack || 'KDVS 90.3 FM';
     btnRadio.classList.toggle('is-radio-on', on);
-    btnRadio.textContent = on ? '📻 KDVS' : '📻 Radio';
-    btnRadio.title = on
-      ? `KDVS 90.3 FM — ${track} (Click to stop)`
-      : 'Toggle KDVS 90.3 FM Radio (R)';
+    if (on && state.radioLive) {
+      btnRadio.textContent = state.radioStatus === 'connecting' ? '📻 Tuning…' : '📻 90.3 LIVE';
+      btnRadio.title = `KDVS 90.3 FM Live Broadcast (https://kdvs.org/) — ${track} (Click to stop)`;
+    } else {
+      btnRadio.textContent = on ? '📻 KDVS' : '📻 Radio';
+      btnRadio.title = on
+        ? `KDVS 90.3 FM — ${track} (Click to stop)`
+        : 'Toggle KDVS 90.3 FM Radio (R)';
+    }
   }
 
   function renderLightsBtn() {
@@ -1644,6 +1741,18 @@ export function createHud({
     }
   };
 
+  const onBusRequestClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    bus.emit('unitrans:requestStop', { immediate: false });
+  };
+
+  const onBusExitClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    bus.emit('unitrans:requestStop', { immediate: true });
+  };
+
   playBtn.addEventListener('click', onPlayClick);
   jump2amBtn.addEventListener('click', on2amClick);
   qualityBtn.addEventListener('click', onQualityClick);
@@ -1669,6 +1778,8 @@ export function createHud({
   window.addEventListener('pointerdown', onGlobalPointerDown);
   objectiveClearBtn.addEventListener('click', onObjectiveClearClick);
   activityCancelBtn.addEventListener('click', onActivityCancelClick);
+  busRequestBtn.addEventListener('click', onBusRequestClick);
+  busExitBtn.addEventListener('click', onBusExitClick);
   offerCtaEl.addEventListener('click', onOfferClick);
 
   // ---------- DavisBus Event Subscriptions ----------
@@ -2111,7 +2222,30 @@ export function createHud({
       if (!d) return;
       state.radioPlaying = Boolean(d.enabled ?? d.playing ?? d.active ?? d.isPlaying);
       state.radioTrack = d.trackName || d.track || d.title || 'KDVS 90.3 FM';
+      const rawStatus = d.streamStatus ?? d.status;
+      state.radioLive = Boolean(d.isLiveStream ?? d.live ?? d.isLive ?? (rawStatus === 'connecting' || rawStatus === 'live'));
+      state.radioStatus = typeof rawStatus === 'string' && rawStatus
+        ? rawStatus
+        : (state.radioPlaying ? (state.radioLive ? 'live' : 'on') : 'off');
       renderRadioBtn();
+    }),
+
+    bus.on('unitrans:motion', (f) => {
+      if (f && f.line) {
+        busBarEl.classList.remove('hidden');
+        busLineEl.textContent = `🚌 LINE ${f.line}`;
+        busStopEl.textContent = f.stopRequested
+          ? `🔔 STOPPING AT: ${f.stopTargetName || f.next?.name || 'Next Stop'}`
+          : `Next Stop: ${f.next?.name || f.destinationName || 'Campus'}`;
+        busRequestBtn.classList.toggle('is-requested', Boolean(f.stopRequested));
+        busRequestBtn.textContent = f.stopRequested
+          ? '🔔 Cord Pulled · Tap to Exit Now'
+          : '🔔 Pull Cord: Next Stop (E)';
+      } else if (!f) {
+        busBarEl.classList.add('hidden');
+        busRequestBtn.classList.remove('is-requested');
+        busRequestBtn.textContent = '🔔 Pull Cord: Next Stop (E)';
+      }
     }),
 
     bus.on('player:lights', (d) => {
@@ -2298,6 +2432,8 @@ export function createHud({
       closeCmdBar();
       objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
       activityCancelBtn.removeEventListener('click', onActivityCancelClick);
+      busRequestBtn.removeEventListener('click', onBusRequestClick);
+      busExitBtn.removeEventListener('click', onBusExitClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
       achievementWrapEl.removeEventListener('click', onAchievementBannerClick);
       hudEl.remove();

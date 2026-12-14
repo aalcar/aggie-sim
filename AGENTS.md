@@ -90,10 +90,12 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `buildings:progress` | world (buildings) | `{ count, total, interactedIds?, catalog? }` — count, IDs & 65-landmark explorer catalog for `CAMPUS_ARCHITECT_*` |
 | `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
 | `ui:navPrefs` | UI (hud/phone) | `{ showWaypoints, showArrow }` — toggles waypoint sky-beams/HUD pill and overhead 3D arrow |
-| `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH'\|'DERBY', action, ... }` — dispatches Speakeasy table/arcade action |
-| `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash, derby }` — synced Speakeasy table & derby state |
-| `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, Crash, or Derby |
+| `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH'\|'DERBY'\|'PLINKO', action, ... }` — dispatches Speakeasy table/arcade action |
+| `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash, derby, plinko }` — synced Speakeasy table, derby & plinko state |
+| `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, Crash, Derby, or Horse Plinko |
 | `casino:derbyResult` | casino | `{ raceId, mode, bet, payout, won }` — emitted when a Tercero Cow / Dachshund Derby race resolves |
+| `casino:plinkoResult` | casino | `{ dropBatchId, count, totalBet, totalPayout, bestMultiplier }` — emitted when Gunrock Horse Plinko drops resolve |
+| `unitrans:requestStop` | UI (HUD) / player | `{ immediate?: boolean }` — requests next Unitrans bus stop (pull cord) or exits at bus stop immediately |
 | `career:update` | UI (career) | `{ unlockedIds, stats, lastDailySpinDay, perks, dailySpinsClaimable }` — synced persistent Career Dossier & unlocked trophies |
 | `career:requestState` | UI (phone) | `{}` — asks career tracker to re-emit `perks:update` and `career:update` |
 | `perks:update` | UI (career) | `{ trophyCount, tierBadge, tierTitle, holdDurationMult, comboBonusSeconds, dailyFreeSpins, nextMilestone }` — active Trophy Milestone Perks |

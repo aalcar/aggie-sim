@@ -110,6 +110,15 @@ export function createCasino({
           won: snap.derby.lastPayout > 0,
         });
       }
+      if (d?.game === 'PLINKO' && d?.action === 'DROP' && snap.plinko.lastTotalBet > 0) {
+        bus.emit('casino:plinkoResult', {
+          dropBatchId: snap.plinko.dropBatchId,
+          count: snap.plinko.lastDrops.length,
+          totalBet: snap.plinko.lastTotalBet,
+          totalPayout: snap.plinko.lastTotalPayout,
+          bestMultiplier: snap.plinko.bestMultiplier,
+        });
+      }
     }),
     bus.on('perks:grantSpins', (d) => {
       const n = Math.max(1, Math.min(10, Math.round(Number(d?.spins) || 0)));

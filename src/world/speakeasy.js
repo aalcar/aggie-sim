@@ -137,7 +137,7 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     return mesh;
   }
 
-  function cyl(parent, rTop, rBot, h, lx, ly, lz, mat, segs = 16) {
+  function cyl(parent, rTop, rBot, h, lx, ly, lz, mat, segs = 16, opts = {}) {
     const geo = (rTop === rBot && segs === 16)
       ? unitCyl
       : tGeo(new THREE.CylinderGeometry(rTop, rBot, h, segs));
@@ -146,6 +146,9 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
       mesh.scale.set(rTop * 2, h, rBot * 2);
     }
     mesh.position.set(lx, ly, lz);
+    if (opts.rx) mesh.rotation.x = opts.rx;
+    if (opts.ry) mesh.rotation.y = opts.ry;
+    if (opts.rz) mesh.rotation.z = opts.rz;
     parent.add(mesh);
     return mesh;
   }
@@ -313,6 +316,58 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
 
   addSign("TERCERO & PICNIC DERBY", "COWS & DACHSHUNDS · UP TO 28X", 3.4, 0.7, 0, 2.25, 4.4, 0, { fg: '#fde047', border: '#22c55e' });
 
+  // 9b. Gunrock Horse Plinko Pyramid Pegboard Cabinet (-13.25, +0.8, facing East +X)
+  const plinkoGroup = new THREE.Group();
+  plinkoGroup.position.set(-13.25, 0, 0.8);
+  plinkoGroup.rotation.y = Math.PI / 2;
+  root.add(plinkoGroup);
+
+  // Mahogany & brass cabinet (3.0m wide along world Z, 0.95m deep along world X, 3.3m tall)
+  box(plinkoGroup, 3.0, 0.76, 0.95, 0, 0.38, 0, m.woodDark);
+  box(plinkoGroup, 3.04, 0.08, 0.98, 0, 0.78, 0.01, m.brass);
+  box(plinkoGroup, 2.98, 2.42, 0.62, 0, 2.02, -0.14, m.wood);
+  box(plinkoGroup, 2.68, 2.18, 0.08, 0, 2.02, 0.16, m.iron);
+  box(plinkoGroup, 0.15, 2.48, 0.76, -1.42, 2.04, 0.02, m.woodDark);
+  box(plinkoGroup, 0.15, 2.48, 0.76, 1.42, 2.04, 0.02, m.woodDark);
+  box(plinkoGroup, 0.05, 2.42, 0.1, -1.35, 2.04, 0.36, m.brass);
+  box(plinkoGroup, 0.05, 2.42, 0.1, 1.35, 2.04, 0.36, m.brass);
+  box(plinkoGroup, 3.04, 0.16, 0.86, 0, 3.24, 0.02, m.woodDark);
+  box(plinkoGroup, 3.06, 0.06, 0.88, 0, 3.15, 0.03, m.brass);
+
+  // Glowing pyramid pegs (6 rows: row + 3 pegs per row)
+  const plinkoPegRows = 6;
+  const plinkoPegDx = 0.28;
+  const plinkoTopPegY = 2.86;
+  const plinkoPegDy = 0.27;
+  for (let row = 0; row < plinkoPegRows; row++) {
+    const count = row + 3;
+    const py = plinkoTopPegY - row * plinkoPegDy;
+    for (let col = 0; col < count; col++) {
+      const px = (col - (count - 1) * 0.5) * plinkoPegDx;
+      cyl(plinkoGroup, 0.028, 0.028, 0.12, px, py, 0.24, (row + col) % 2 === 0 ? m.amberGlow : m.brass, 10, { rx: Math.PI / 2 });
+    }
+  }
+
+  // Multiplier pockets along the base (emerald / amber / pink)
+  const pocketMats = [m.neonPink, m.crimsonGlow, m.amberGlow, m.emeraldGlow, m.iron, m.emeraldGlow, m.amberGlow, m.crimsonGlow, m.neonPink];
+  for (let b = 0; b < pocketMats.length; b++) {
+    const bx = (b - (pocketMats.length - 1) * 0.5) * 0.27;
+    box(plinkoGroup, 0.22, 0.24, 0.16, bx, 0.96, 0.24, pocketMats[b]);
+    if (b < pocketMats.length - 1) {
+      box(plinkoGroup, 0.03, 0.3, 0.18, bx + 0.135, 0.99, 0.25, m.brass);
+    }
+  }
+
+  // Animated golden horse puck
+  const plinkoPuck = new THREE.Group();
+  plinkoPuck.position.set(0, 3.02, 0.29);
+  plinkoGroup.add(plinkoPuck);
+  cyl(plinkoPuck, 0.085, 0.085, 0.06, 0, 0, 0, m.amberGlow, 14, { rx: Math.PI / 2 });
+  box(plinkoPuck, 0.075, 0.085, 0.075, 0, 0.01, 0.01, m.brass);
+  box(plinkoPuck, 0.04, 0.05, 0.08, 0.025, 0.045, 0.01, m.white, { rz: -0.3 });
+
+  addSign("GUNROCK HORSE PLINKO", "DROP THE MUSTANG · UP TO 1,000X", 3.2, 0.72, -13.12, 3.72, 0.8, Math.PI / 2, { fg: '#fde047', border: '#ff2e93' });
+
   // 10. Hidden Exit Door Back to Behind The Silo (0, +11.0)
   box(root, 2.8, 3.2, 0.4, 0, 1.6, halfD - 0.35, m.woodDark);
   box(root, 2.1, 2.75, 0.36, 0, 1.45, halfD - 0.3, m.iron);
@@ -377,6 +432,7 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     boxCol(7.2, 4.0, 3.35, 1.9, 'SPEAKEASY_DICE', 0, 1.25),
     boxCol(0, 4.4, 2.75, 1.1, 'SPEAKEASY_DERBY', 0, 1.45),
     circleCol(0, -0.8, 1.05, 'SPEAKEASY_CRASH', 0, 2.0),
+    boxCol(-13.3, 0.8, 1.05, 3.05, 'SPEAKEASY_PLINKO', 0, 3.2),
   ];
 
   const interactiveZones = [
@@ -445,6 +501,15 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
       label: 'Press E · Bet Tercero Cow & Picnic Day Dachshund Derby (Up to 28x) 🏇',
     },
     {
+      id: 'WORLD:CASINO:PLINKO',
+      kind: 'CASINO',
+      cabinetId: 'PLINKO',
+      x: ox - 12.2,
+      z: oz + 0.8,
+      radius: 2.9,
+      label: 'Press E · Play Gunrock Horse Plinko (Up to 1,000x) 🐴',
+    },
+    {
       id: 'WORLD:SLOTS:CRAZY_HOT_777',
       kind: 'SLOTS',
       cabinetId: 'CRAZY_HOT_777',
@@ -499,6 +564,31 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
       r.group.position.x = Math.sin(phase) * 0.92;
       r.group.position.y = 1.01 + Math.abs(Math.sin(phase * 4.5)) * 0.035;
       r.group.rotation.y = Math.cos(phase) >= 0 ? 0 : Math.PI;
+    }
+
+    // Zig-zagging golden horse puck down the Gunrock Horse Plinko pyramid
+    const plinkoCycle = (animTime * 0.52) % 1;
+    const plinkoSteps = [-1, 1, 1, -1, 1, 1];
+    const dropSpan = 0.84;
+    if (plinkoCycle < dropSpan) {
+      const norm = plinkoCycle / dropSpan;
+      const segFloat = norm * plinkoSteps.length;
+      const segIdx = Math.min(plinkoSteps.length - 1, Math.floor(segFloat));
+      const frac = segFloat - segIdx;
+      let xAccum = 0;
+      for (let s = 0; s < segIdx; s++) xAccum += plinkoSteps[s] * 0.14;
+      const nextX = xAccum + plinkoSteps[segIdx] * 0.14;
+      const smooth = frac * frac * (3 - 2 * frac);
+      const yStart = 2.94 - segIdx * 0.3;
+      const yEnd = 2.94 - (segIdx + 1) * 0.3;
+      plinkoPuck.position.x = xAccum + (nextX - xAccum) * smooth;
+      plinkoPuck.position.y = yStart + (yEnd - yStart) * (frac * frac) + Math.sin(frac * Math.PI) * 0.09;
+      plinkoPuck.rotation.z = -plinkoSteps[segIdx] * Math.sin(frac * Math.PI) * 0.35;
+    } else {
+      const restNorm = (plinkoCycle - dropSpan) / (1 - dropSpan);
+      plinkoPuck.position.x = 0.28;
+      plinkoPuck.position.y = 1.08 + Math.sin(restNorm * Math.PI * 2) * 0.03;
+      plinkoPuck.rotation.z = 0;
     }
   }
 

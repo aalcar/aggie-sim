@@ -135,13 +135,63 @@ export function createPlayerController({
   let isDrifting = false;
   let isInWater = false;
   let isBusted = false;
-  /** @type {{ from: number, elapsed: number, trip?: any } | null} */
+  /** @type {{ from: number, elapsed: number, trip?: any, stopRequested?: boolean, stopAtElapsed?: number, stopTarget?: any } | null} */
   let ride = null;
   function endRide(arrived=false) {
     if (ride?.trip) bus.emit('unitrans:motion', null);
     else bus.emit('rail:motion', { active: false, arrived });
     ride = null;
     visuals.root.visible = true;
+  }
+
+  function disembarkUnitransAt(stop, line) {
+    if (!stop) {
+      endRide();
+      return;
+    }
+    phys.x = stop.x;
+    phys.z = stop.z;
+    groundY = sampleGround(phys.x, phys.z);
+    phys.y = groundY;
+    phys.vx = 0;
+    phys.vy = 0;
+    phys.vz = 0;
+    phys.isGrounded = true;
+    endRide();
+    emitPlayerMove(false);
+    bus.emit('unitrans:airbrake', { line, stopId: stop.id || '', dist: 0, gainScale: 0.9 });
+    bus.emit('toast', { text: `🚌 Unitrans ${line} · Stopped at ${stop.name}`, tone: 'good' });
+  }
+
+  function requestUnitransStop(immediate = false) {
+    if (!ride?.trip) return false;
+    const trip = ride.trip;
+    const f = trip.frame(ride.elapsed);
+    const line = trip.route.line;
+    const nearOriginStop = (Number(f.legProgress) <= 0.12 && f.prevStop) ? f.prevStop : null;
+    const upcomingStop = f.next || trip.destination;
+    if (immediate) {
+      disembarkUnitransAt(nearOriginStop || ride.stopTarget || upcomingStop, line);
+      return true;
+    }
+    if (ride.stopRequested || f.atStop) {
+      disembarkUnitransAt(ride.stopTarget || upcomingStop, line);
+      return true;
+    }
+    ride.stopRequested = true;
+    ride.stopTarget = upcomingStop;
+    ride.stopAtElapsed = Number.isFinite(f.legEndElapsed) ? f.legEndElapsed : ride.elapsed;
+    bus.emit('unitrans:motion', Object.assign({}, f, {
+      line,
+      destinationName: upcomingStop.name,
+      stopRequested: true,
+      stopTargetName: upcomingStop.name,
+    }));
+    bus.emit('toast', {
+      text: `🔔 Stop Requested · Stopping at ${upcomingStop.name}! (Press again or click Stop Now to exit)`,
+      tone: 'info',
+    });
+    return true;
   }
 
   let modalOpen = false;
@@ -589,6 +639,18 @@ export function createPlayerController({
     ) {
       e.preventDefault();
     }
+    if (ride?.trip) {
+      if (e.code === 'KeyE' || e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) requestUnitransStop(false);
+        return;
+      }
+      if (e.code === 'KeyX' || e.code === 'Escape') {
+        e.preventDefault();
+        if (!e.repeat) requestUnitransStop(true);
+        return;
+      }
+    }
     keys.add(e.code);
     if (!e.repeat) {
       if (e.code === 'KeyB') {
@@ -675,6 +737,9 @@ export function createPlayerController({
       stunts.resetTrickAnimations();
       stunts.clearCombo(true);
       visuals.root.visible = false;
+    }),
+    bus.on('unitrans:requestStop', (d) => {
+      requestUnitransStop(Boolean(d?.immediate));
     }),
     bus.on('rail:board', ({ from }) => {
       const stop = STOPS[from];
@@ -976,12 +1041,21 @@ export function createPlayerController({
     if (ride?.trip) {
       const trip = ride.trip;
       const frame = trip.frame(ride.elapsed += dt);
+      if (ride.stopRequested && ride.stopTarget && ride.elapsed >= (ride.stopAtElapsed ?? 0)) {
+        disembarkUnitransAt(ride.stopTarget, trip.route.line);
+        return false;
+      }
       if (!frame.done) {
         phys.x = frame.x;
         phys.z = frame.z;
         phys.yaw = frame.yaw;
         phys.y = sampleGround(phys.x, phys.z);
-        bus.emit('unitrans:motion', Object.assign({}, frame, { line: trip.route.line }));
+        bus.emit('unitrans:motion', Object.assign({}, frame, {
+          line: trip.route.line,
+          destinationName: (ride.stopRequested && ride.stopTarget ? ride.stopTarget.name : trip.destination?.name || ''),
+          stopRequested: Boolean(ride.stopRequested),
+          stopTargetName: ride.stopTarget?.name || '',
+        }));
         emitPlayerMove(false);
         return true;
       }
@@ -1710,6 +1784,7 @@ export function createPlayerController({
     toggleBike,
     toggleLights,
     ringBell,
+    requestUnitransStop,
     applyCaffeineBoost,
     applyMethaneBoost,
     applySpeedSurge,
