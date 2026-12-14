@@ -1,3 +1,4 @@
+import {crossingFloor,highwayMesh} from './sr113.js';
 import { plantGardens } from './gardens.js';
 /**
  * Deterministic Yolo Plain terrain, Arboretum Waterway (Putah Creek),
@@ -162,7 +163,9 @@ function getBridgeFactor(x, z) {
 }
 
 /** Rideable / walkable ground height everywhere in the Davis corridor */
-export function getGroundHeight(x, z) {
+export function getGroundHeight(x, z, previousY=Infinity) {
+  const deck=crossingFloor(x,z,previousY);
+  if(deck) return deck;
   const bridge = getBridgeFactor(x, z);
   if (bridge >= 0.999) return 0;
   const bedY = getBedHeight(x, z);
@@ -771,7 +774,8 @@ export function createTerrain(scene) {
   structuresMesh.matrixAutoUpdate = false;
   grove.updateMatrix();
   grove.matrixAutoUpdate = false;
-  group.add(groundMesh, waterMesh, structuresMesh, grove,plantGardens(getBedHeight,shoreDistance));
+  const highway=highwayMesh(THREE);
+  group.add(highway.mesh,groundMesh, waterMesh, structuresMesh, grove,plantGardens(getBedHeight,shoreDistance));
   scene.add(group);
 
   let shimmerTime = 0;
@@ -786,6 +790,7 @@ export function createTerrain(scene) {
    */
   function update(dt, lightState = null) {
     shimmerTime += Math.min(0.1, dt || 0);
+    highway.traffic(shimmerTime);
     // Subtle shimmering ripple feel on the Arboretum creek surface
     waterMesh.position.y = Math.sin(shimmerTime * 1.6) * 0.035;
     waterMesh.material.roughness = 0.18 + Math.sin(shimmerTime * 1.9 + 1.1) * 0.04;
@@ -817,6 +822,7 @@ export function createTerrain(scene) {
 
   function dispose() {
     scene.remove(group);
+    highway.dispose();
     group.traverse((obj) => {
       if (obj.isMesh || obj.isInstancedMesh) {
         obj.geometry?.dispose?.();

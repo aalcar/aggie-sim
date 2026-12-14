@@ -1,3 +1,5 @@
+import {highwayRoads} from './sr113.js';
+import {village,bagginsEnd,cottage} from './neighborhoods.js';
 import {standaloneCampusModels,facadeProfile,campusWall} from './campusFacades.js';
 import {housingProfile,apartmentRoom,apartmentInterior,housingWall,housingGrounds,housingStreets,housingPaths,housingTrees} from './westHousing.js';
 import { WEST_WALKS } from './arboretum.js';
@@ -965,7 +967,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       vertices.reverse();
     }
   }
-  const custom=waterside(bldg,baseY,modelBeam,modelFace)||walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
+  const custom=bagginsEnd(bldg,baseY,modelBeam,modelFace)||cottage(bldg,baseY,modelBeam,modelFace)||waterside(bldg,baseY,modelBeam,modelFace)||walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
   engineering(bldg,baseY,modelBeam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
@@ -1086,7 +1088,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       appendWallQuad(silBuilder, x0, z0, x1, z1, y0, yTop, nx, nz, silCol);
     }
 
-    if(custom || hall) continue;
+    if(custom || hall || bldg.name==='Davis Commons') continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
     if(housing||profile){
       const face=(s,w,lo,hi,out,color)=>{
@@ -1903,7 +1905,7 @@ export function createChunkManager(scene, terrain, lighting) {
       if (tiledGroup) roadsGroup.add(tiledGroup);
     }
 
-    roadSegments = normalizedRoads;
+    roadSegments = isCampusOnlyMode ? normalizedRoads : [...normalizedRoads,...highwayRoads];
     facesStreet=streetFronts(roadSegments);
     return autoLampsByChunk;
   }
@@ -1962,6 +1964,11 @@ export function createChunkManager(scene, terrain, lighting) {
     for (let i = 0; i < rawBuildings.length; i++) {
       const b = normalizeBuilding(rawBuildings[i]);
       if (!b) continue;
+      if(village(b.campusId)){
+        b.levels=b.campusId%5===0?1:2;
+        b.height=b.levels*3.02;
+      }
+      if((b.campusId>=899 && b.campusId<=912)||b.campusId===1236) b.height=4.14;
       const sunken=b.campusId>=1079 && b.campusId<=1082;
       const baseY = sunken ? 0 : getGround(b.cx, b.cz);
       const hall=hallFinishes[b.campusId];
@@ -1984,7 +1991,7 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // Full models supply their own walls and colliders in play mode.
       // Retain the survey extrusion only in the standalone GIS catalog.
-      if (!isCampusOnlyMode && standaloneCampusModels.has(b.campusId)) continue;
+      if (!isCampusOnlyMode && (standaloneCampusModels.has(b.campusId)||b.name==='Regal Davis Holiday')) continue;
       buildings.push({ b:study ? {...b,study} : b, baseY });
       if (
         isValidCollider(b.aabb) &&

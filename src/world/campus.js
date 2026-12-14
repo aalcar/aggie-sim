@@ -514,6 +514,8 @@ export function campusChunks(records, base = null) {
     1079,1080,1081,1082,1125,1179,1200,1321]);
   const designed=createSpatialGrid(64);
   for(const b of records){
+    // University survey outlines replace the overlapping OSM cottage blocks.
+    if(b.id>=1534 && b.id<=1579) priority.add(b.id);
     if(!priority.has(b.id) && !b.photo) continue;
     const box=buildingBox(b);
     if(box && !RESERVED_ZONES.some(z=>boxesOverlap(box,z,0))) designed.insert(toPolyRecord(b,box));
@@ -537,7 +539,11 @@ export function campusChunks(records, base = null) {
       if (!b.parkingStructure && !KEEP_CAMPUS_EDGE_NAMED.has(b.name) && designed.overlapsAny(polyRec)) continue;
       if (grid.overlapsAny(polyRec, POLYGON_OVERLAP_EPS)) continue;
       grid.insert(polyRec);
-      keptBuildings.push(b);
+      // Name the three anonymous OSM footprints from the First Street survey.
+      const near=(x,z)=>!b.name && Math.hypot(box.x-x,box.z-z)<1;
+      if(near(815,-62)) keptBuildings.push({...b,name:'Regal Davis Holiday',height:13.7});
+      else if(near(714,46)||near(783,83)) keptBuildings.push({...b,name:'Davis Commons',height:7,levels:1,style:'stucco'});
+      else keptBuildings.push(b);
     }
 
     chunks[key] = {
@@ -621,6 +627,48 @@ export function campusChunks(records, base = null) {
     return true;
   });
 
+  // Place street trees on the two residential grids before the same wall
+  // and road clearance pass used for imported tree points.
+  const planted=new Set();
+  const plant=(x,z,height)=>{
+    const cx=Math.floor(x/size),cz=Math.floor(z/size),key=cx+','+cz;
+    if(grid.containsPoint(x,z,2.25)) return;
+    const chunk=chunks[key]??(chunks[key]={cx,cz,buildings:[],trees:[],lamps:[]});
+    if(!planted.has(key)){
+      chunk.trees=[...(chunk.trees??[])];
+      planted.add(key);
+    }
+    chunk.trees.push({x,z,height,radius:.35*height});
+  };
+  if(records.some(b=>b.id===1534)){
+    for(let j=0;j<17;j++){
+      const x=494+j*10.5;
+      plant(x,69-(x-494)*.22,7+j%4);
+      for(const z of [92,115,138,161,184]) plant(x+Math.sin(j*z)*3,z-(x-494)*.22,5+j%5);
+    }
+    for(let i=0;i<9;i++) plant(538+i*14,174-i*3,9+i%4);
+    for(const [x,z] of [[795,-23],[807,-25],[825,-29],[850,-44],[846,-61],[840,-87],
+      [704,16],[721,13],[782,30],[793,41],[730,11],[756,14],[768,28]]) plant(x,z,7);
+  }
+  if(records.some(b=>b.id===899)){
+    // Some freeway verge chunks contain no buildings. Give them tree
+    // records explicitly so they stream in with the adjacent neighborhoods.
+    for(let j=0;j<28;j++){
+      const z=-187+j*14.7;
+      plant(-1590-z*.024+Math.sin(j)*4,z,6+j%5);
+      if(j%3) plant(-1689-z*.024+Math.sin(j*4)*3,z,7+j%5);
+      if(j<10) plant(-1511+j*11,-196+Math.cos(j)*2,6+j%5);
+    }
+    for(let j=0;j<14;j++){
+      plant(-1551+Math.sin(j)*4,-438+14*j,6+j%4);
+      plant(-1714+Math.cos(j)*6,-443+14*j,7+j%5);
+    }
+    for(let i=0;i<15;i++){
+      plant(-1390+i*8,-200+Math.sin(i)*2,8+i%5);
+      plant(-1400+i*8,-126+Math.cos(i)*3,7+i%6);
+      plant(-1390+i*8,-161+Math.sin(i*1.5)*4,6+i%4);
+    }
+  }
   for (const chunk of Object.values(chunks)) {
     if (Array.isArray(chunk.trees)) {
       chunk.trees = filterPointList(chunk.trees, TREE_BUILDING_MARGIN, true);
