@@ -11,7 +11,6 @@ const KEY = 'davisSim.lore.v1';
 
 const at = (o) => latLonToWorld(o.lat, o.lon);
 const mu = at(CAMPUS_LANDMARKS.MU_SPAWN);
-const shields = at(CAMPUS_LANDMARKS.SHIELDS_LIBRARY);
 const ds = at(CAMPUS_LANDMARKS.DEATH_STAR);
 const silo = at(CAMPUS_LANDMARKS.SILO_CASINO);
 const cows = at(CAMPUS_LANDMARKS.TERCERO_COWS);
@@ -38,12 +37,12 @@ export const LORE_ENTRIES = Object.freeze([
   Object.freeze({
     id: 'LORE_EGGHEADS',
     title: 'Shields Egghead Sculptures',
-    location: 'Shields Library Plaza',
-    x: shields.x + 18,
-    z: shields.z - 6,
+    location: 'Shields Library West Entrance Plaza',
+    x: -36.9,
+    z: 250.5,
     radius: 5.5,
     reward: 50,
-    text: 'Sculpted by UC Davis professor Robert Arneson in the early 1990s, the iconic ceramic Eggheads stand guard outside Shields Library—including Bookhead, Stargazer, and See No Evil—watching finals-week zombies stumble past.',
+    text: 'Sculpted in painted bronze by UC Davis professor Robert Arneson in the early 1990s, the iconic Eggheads stand guard across campus—including Bookhead outside Shields Library West Entrance, Stargazer behind North Hall, and See No Evil.',
   }),
   Object.freeze({
     id: 'LORE_DEATH_STAR',
@@ -58,9 +57,9 @@ export const LORE_ENTRIES = Object.freeze([
   Object.freeze({
     id: 'LORE_CHEETO',
     title: 'Cheeto the Physics Cat',
-    location: 'South Quad',
-    x: mu.x - 52,
-    z: mu.z + 145,
+    location: 'Roessler Hall Physics Courtyard',
+    x: -178.5,
+    z: 538.5,
     radius: 5.5,
     reward: 50,
     text: 'Reigning sovereign of the Physics & Geology buildings, Cheeto is an impossibly round orange tabby with his own campus fan club, strict "please do not overfeed" signs, and a higher RateMyProfessors score than half the faculty.',
@@ -68,9 +67,9 @@ export const LORE_ENTRIES = Object.freeze([
   Object.freeze({
     id: 'LORE_BIKE_CIRCLE',
     title: 'Silo Bike Circle Survival Rules',
-    location: 'Silo Bike Circle',
-    x: -245,
-    z: 315,
+    location: 'Silo Bike Circle Apron',
+    x: -230.0,
+    z: 326.0,
     radius: 5.5,
     reward: 50,
     text: 'Every Fall Quarter Week 1, freshmen learn the hard way: never stop inside the roundabout, yield to bikes already orbiting, and always expect someone riding no-hands while eating a CoHo bagel.',
@@ -205,6 +204,7 @@ export function createLore({ bus = DavisBus, wallet = sharedWallet(), storage = 
     bus.on('lore:collect', (d) => {
       if (typeof d?.id === 'string') collect(d.id);
     }),
+    bus.on('egghead:requestProgress', () => emitUpdate()),
     bus.on('admin:command', (d) => {
       const cmd = String(d?.cmd || '').toLowerCase();
       if (cmd === 'lore') {

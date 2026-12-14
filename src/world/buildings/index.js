@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { CLOCK_CONFIG, DavisBus } from '../../../contracts/WORLD_CONTRACT.js';
+import { wallDistance } from '../footprint.js';
 import { createSharedBuildingResources, extractBuildingMetadata, instantiateBuildingModule } from './kit.js';
 
 import * as b01 from './b01_memorial_union.js';
@@ -147,9 +148,72 @@ const EGGHEAD_ZONE_IDS = new Set([
   'EGGHEAD_SEE_NO_EVIL',
 ]);
 
-const isEggheadZone = (z) => Boolean(z && EGGHEAD_ZONE_IDS.has(z.id));
+function isEggheadZone(z) {
+  return Boolean(z && EGGHEAD_ZONE_IDS.has(z.id));
+}
 
-const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
+function is2amWitchingHour(h) {
+  return Number.isFinite(h) && h >= 1.85 && h < 4.0;
+}
+
+/**
+ * Minimum distance from `(px, pz)` to any ground-level building collider.
+ * @param {any[]} localCols
+ * @param {number} px
+ * @param {number} pz
+ * @param {number} groundY
+ */
+function minGroundColliderClearance(localCols, px, pz, groundY) {
+  let minD = Infinity;
+  for (let i = 0; i < localCols.length; i++) {
+    const c = localCols[i];
+    if (!c || (c.baseY ?? 0) - groundY > 2.2) continue;
+    const d = c.kind === 'circle'
+      ? Math.hypot(px - c.x, pz - c.z) - c.radius
+      : wallDistance(c, px, pz).distance;
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+/**
+ * Pick an unobstructed ground teleport coordinate inside `primaryZone` near `(zx, zz)`.
+ * @param {any} primaryZone
+ * @param {any[]} localCols
+ * @param {number} yaw
+ * @param {number} groundY
+ */
+function computeSafeLandmarkWarp(primaryZone, localCols, yaw, groundY) {
+  const zx = Number(primaryZone?.x ?? 0);
+  const zz = Number(primaryZone?.z ?? 0);
+  const maxR = Math.max(2.0, Number(primaryZone?.radius ?? 3.4) - 0.25);
+  const centerClr = minGroundColliderClearance(localCols, zx, zz, groundY);
+  if (centerClr >= 0.65) {
+    return { x: Number(zx.toFixed(2)), z: Number(zz.toFixed(2)) };
+  }
+  let bestX = zx;
+  let bestZ = zz;
+  let bestClr = centerClr;
+  const radii = [1.6, 2.3, 3.0, 3.8];
+  for (let ri = 0; ri < radii.length; ri++) {
+    const r = Math.min(radii[ri], maxR);
+    for (let k = 0; k < 8; k++) {
+      const ang = yaw + (k * Math.PI) / 4;
+      const cx = zx + Math.sin(ang) * r;
+      const cz = zz + Math.cos(ang) * r;
+      const clr = minGroundColliderClearance(localCols, cx, cz, groundY);
+      if (clr >= 0.65) {
+        return { x: Number(cx.toFixed(2)), z: Number(cz.toFixed(2)) };
+      }
+      if (clr > bestClr) {
+        bestClr = clr;
+        bestX = cx;
+        bestZ = cz;
+      }
+    }
+  }
+  return { x: Number(bestX.toFixed(2)), z: Number(bestZ.toFixed(2)) };
+}
 
 /**
  * @param {any} light
@@ -198,6 +262,8 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   const colliders = [];
   /** @type {any[]} */
   const interactiveZones = [];
+  /** @type {Array<{ id: string, num: number, code: string, name: string, district: string, x: number, z: number, warpX: number, warpZ: number, prompt: string }>} */
+  const landmarkCatalog = [];
 
   for (let i = 0; i < ALL_BUILDINGS.length; i++) {
     const mod = ALL_BUILDINGS[i];
@@ -217,6 +283,26 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     for (let j = 0; j < info.interactiveZones.length; j++) {
       interactiveZones.push(info.interactiveZones[j]);
     }
+    const primaryZone = info.interactiveZones.find((z) => (z.y ?? 0) <= 1.5) || info.interactiveZones[0] || {
+      x: info.meta.origin.x,
+      z: info.meta.origin.z,
+      radius: 3.6,
+      label: `Press E · ${info.meta.name}`,
+    };
+    const baseY = terrain?.getGroundHeight?.(primaryZone.x, primaryZone.z) ?? 0;
+    const safeWarp = computeSafeLandmarkWarp(primaryZone, info.colliders, info.meta.origin.yaw || 0, baseY);
+    landmarkCatalog.push(Object.freeze({
+      id: info.meta.id,
+      num: i + 1,
+      code: `B${String(i + 1).padStart(2, '0')}`,
+      name: info.meta.name,
+      district: info.meta.district || 'CAMPUS',
+      x: Number(Number(primaryZone.x).toFixed(2)),
+      z: Number(Number(primaryZone.z).toFixed(2)),
+      warpX: safeWarp.x,
+      warpZ: safeWarp.z,
+      prompt: primaryZone.label || `Press E · ${info.meta.name}`,
+    }));
   }
 
   // Fixed pool of up to 2 distance-culled accent PointLights (1 on Balanced, 2 on High, 0 on Low; off in daytime)
@@ -276,8 +362,11 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     bus?.emit?.('buildings:progress', {
       count: interactedBuildingIds.size,
       total: ALL_BUILDINGS.length,
+      interactedIds: [...interactedBuildingIds],
+      catalog: landmarkCatalog,
     });
   };
+  emitBuildingsProgress();
   let elapsedTime = 0;
   let currentHour = CLOCK_CONFIG.startingHour;
   let eggheadBossActive = false;
@@ -580,6 +669,8 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     root,
     colliders,
     getInteractiveZones,
+    getLandmarkCatalog: () => landmarkCatalog,
+    getInteractedIds: () => [...interactedBuildingIds],
     triggerZone,
     setQualityTier,
     update,
