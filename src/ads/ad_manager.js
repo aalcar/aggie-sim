@@ -10,6 +10,8 @@ import { DavisBus, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
 export const ADSENSE_CLIENT = 'ca-pub-6729934975527891';
 /** Keep 'on' until approval; Google serves test ads and won't count impressions. */
 export const ADBREAK_TEST = 'on';
+/** Only these hosts ever get real ads; localhost, previews and `?adtest` always get test ads. Add a custom domain here. */
+export const LIVE_AD_HOSTS = ['aggie-sim.vercel.app'];
 /** No callback from adBreak within this long = script blocked/dead: use the house ad. */
 const ADBREAK_SILENCE_MS = 2500;
 
@@ -118,7 +120,8 @@ export function startAds() {
     s.async = true;
     s.crossOrigin = 'anonymous';
     s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT}`;
-    if (ADBREAK_TEST === 'on') s.dataset.adbreakTest = 'on';
+    const test = ADBREAK_TEST === 'on' || !LIVE_AD_HOSTS.includes(location.hostname) || new URLSearchParams(location.search).has('adtest');
+    if (test) s.dataset.adbreakTest = 'on';
     document.head.appendChild(s);
     const queue = (window.adsbygoogle = window.adsbygoogle || []);
     window.adBreak = window.adConfig = (o) => { queue.push(o); };
