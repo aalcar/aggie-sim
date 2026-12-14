@@ -60,6 +60,8 @@ function show(label,target,eye,detail=true) {
   const heading=(Math.atan2(target[0]-eye[0],eye[2]-target[2])*180/Math.PI+360)%360;
   $('#street').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+lat+','+lon+'&heading='+heading;
   orbit.target.set(...target);
+  camera.near=eye[1]>100?.8:.06;
+  camera.updateProjectionMatrix();
   camera.position.set(...eye);
   orbit.update();
   render();
@@ -82,6 +84,16 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['The Green',[-2067,5,-99],[-2095,6,-123]],
+    ['The Green courtyard',[-2034,4,-95],[-2000,7,-90]],
+    ['The Green apartment',[-2071.75,1.35,-108.23],[-2070.55,1.67,-104.1]],
+    ['The Green bedroom',[-2067.44,1.23,-107.93],[-2069.14,1.65,-109.47]],
+    ['Orchard Park',[-1395,5,-410],[-1378,4,-402]],
+    ['Orchard Park apartment',[-1395.23,1.35,-415.4],[-1395,1.65,-411.65]],
+    ['Orchard Park kitchen',[-1393.5,1.33,-411],[-1398.49,1.7,-412.56]],
+    ['Orchard Park South',[-1360,1.46,-294],[-1355.42,1.77,-294]],
+    ['West Village aerial',[-2270,4,-20],[-2212,278,279]],
+    ['Orchard Park aerial',[-1410,2,-365],[-1445,156,-166]],
     ['Unitrans Maintenance Facility',[-900,4,1036],[-943,13,1003]],
     ['Unitrans service bays',[-906,2.4,1018],[-924,2.5,1023]],
     ['Unitrans bus yard',[-892,2,1041],[-849,76,1121]],
