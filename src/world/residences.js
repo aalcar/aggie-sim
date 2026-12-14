@@ -26,6 +26,12 @@ export function decorateResidence(b,base,beam){
 
 // Only exclude procedural trees from playing surfaces and the paved courts.
 export function clearOfTrees(x,z){
+  if(x> -548 && x< -510 && z>310 && z<328) return true;
+  if(x> -425 && x< -375 && z>388 && z<406) return true;
+  if(x>132 && x<166 && z>369 && z<399) return true;
+  if(x>155 && x<174 && z>63 && z<84) return true;
+  if(x> -523 && x< -466 && z>326 && z<402) return true;
+  if(x> -431 && x< -347 && z>328 && z<392) return true;
   if(x> -827 && x< -801 && z> -131 && z< -86) return true;
   if(x> -845 && x< -811 && z> -25 && z<44) return true;
   if(x< -1040 && ((x+1155)/80)**2+((z-594)/94)**2<1) return true;

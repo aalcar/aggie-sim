@@ -19,6 +19,11 @@ const records=[];
 for (const {properties:p,geometry:g} of buildings) {
   const name=p.loc_name?.trim() || '';
   const measurement=Number(p.pk_CAAN) ? heights.get(Number(p.pk_CAAN)) : null;
+  // The CAAN inventory supplies the primary use and a construction-era
+  // cue. Retain only a decade, since dates differ among remodels and wings.
+  const use=measurement?.arcgisDB33?.split(' ')[0] || p.type1;
+  const date=measurement?.arcgisDB73;
+  const era=date!=null?Math.floor(new Date(date).getUTCFullYear()/10)*10:0;
   const feet=measurement?.arcgisDB49;
   const [style,pitched]=appearance[p.OBJECTID] || [
     p.type1==='HD'?'dorm':/barn|shed|greenhouse|hangar|storage/i.test(name)?'industrial':'academic',false];
@@ -31,7 +36,7 @@ for (const {properties:p,geometry:g} of buildings) {
       const {x,z}=latLonToWorld(lat,lon);
       return [Number(x.toFixed(2)),Number(z.toFixed(2))];
     }));
-    records.push({id:p.OBJECTID,name,style,height,levels,measured,photo:Boolean(appearance[p.OBJECTID]),pitched,footprint:coordinates[0],holes:coordinates.slice(1)});
+    records.push({id:p.OBJECTID,name,style,use,era,height,levels,measured,photo:Boolean(appearance[p.OBJECTID]),pitched,footprint:coordinates[0],holes:coordinates.slice(1)});
   }
 }
 await writeFile(new URL('../data/campus.json',import.meta.url),JSON.stringify(records));

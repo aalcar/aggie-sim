@@ -1,3 +1,4 @@
+import {standaloneCampusModels,facadeProfile,campusWall} from './campusFacades.js';
 import {housingProfile,apartmentRoom,apartmentInterior,housingWall,housingGrounds,housingStreets,housingPaths,housingTrees} from './westHousing.js';
 import { WEST_WALKS } from './arboretum.js';
 import { shadeHouses,waterside } from './lodge.js';
@@ -575,11 +576,16 @@ function normalizeBuilding(raw) {
     return null;
   }
 
-  const height = Math.max(3.2, Number(raw.height ?? raw.h ?? (raw.levels != null ? raw.levels * 3.5 : 8)));
+  let height = Math.max(3.2, Number(raw.height ?? raw.h ?? (raw.levels != null ? raw.levels * 3.5 : 8)));
+  if(raw.use && !raw.measured && !raw.levels && !raw.photo && height===9){
+    if((!raw.name && Math.min(maxX-minX,maxZ-minZ)<7)||/greenhouse|glasshouse/i.test(raw.name)) height=3.8;
+    else if(['STR','MEC'].includes(raw.use)) height=5;
+  }
   const style = raw.style || raw.category || raw.material || raw.type || 'stucco';
 
   return {
     name:raw.name || '',
+    use:raw.use, era:raw.era, photo:raw.photo,
     campusId:typeof raw.photo==='boolean' ? raw.id : null,
     footprint: pts, holes, pitched:raw.pitched, levels:raw.levels,
     cx: sumX / pts.length,
@@ -1011,7 +1017,10 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     if(study) apartmentInterior(study,housing,baseY,modelBeam,glassPane);
   }else if(study) furnishStudy(study,baseY,modelBeam,glassPane);
   if(dorm) decorateResidence(bldg,baseY,modelBeam);
-  pal=housing??hall??dorm??engineeringPalettes[id]??pal;
+  const profile=id && !custom && !hall && !housing && !dorm && !engineeringPalettes[id] &&
+    !surveyedPal && !chemistry && !mondavi && !museum && !mrak && !hickey && !northSouth &&
+    !hart && !wellman && !standaloneCampusModels.has(id) ? facadeProfile(bldg,pal) : null;
+  pal=profile??housing??hall??dorm??engineeringPalettes[id]??pal;
   if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
   if(mondavi){
     // The fly tower rises above the sandstone auditorium on the west side.
@@ -1029,7 +1038,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
   const jitter = (hashVal(bldg.cx, bldg.cz) - 0.5) * 0.08;
   const wallCol = new THREE.Color(pal.wall).offsetHSL(0, jitter * 0.4, jitter);
-  const roofCol = new THREE.Color(bldg.pitched ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
+  const roofCol = new THREE.Color(bldg.pitched && profile?.kind!=='greenhouse' && profile?.kind!=='timber' ? 0x92553c : pal.roof).offsetHSL(0, 0, jitter * 0.5);
   const trimCol = new THREE.Color(pal.trim);
   const silCol = new THREE.Color(pal.wall).lerp(new THREE.Color(P.deathStarConcrete), 0.45);
   const winCol = new THREE.Color(0xffe1a6);
@@ -1038,11 +1047,12 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   const trimH = Math.min(0.45, h * 0.09);
   const floors = bldg.levels || Math.max(1, Math.floor((h - 1.2) / 3.4));
 
-  // The longest full wall supplies an estimated public entrance.
+  // Prefer the documented southern fronts, otherwise estimate by wall length.
   let front=-1, longest=5;
-  if(id && !engineeringPalettes[id] && h>=4) pts.forEach(([x,z],i)=>{
+  if(id && !engineeringPalettes[id] && (profile || h>=4)) pts.forEach(([x,z],i)=>{
     const [u,v]=pts[(i+1)%n], len=Math.hypot(u-x,v-z);
-    if(len>longest){longest=len;front=i;}
+    const score=(id===586 || id===1112) && x-u>len*.85 ? len*3 : len;
+    if(score>longest){longest=score;front=i;}
   });
   for (let i = 0; i < n; i++) {
     const [x0, z0] = pts[i];
@@ -1078,12 +1088,15 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
     if(custom || hall) continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
-    if(housing){
-      housingWall(bldg,housing,i,len,(s,w,lo,hi,out,color)=>{
+    if(housing||profile){
+      const face=(s,w,lo,hi,out,color)=>{
         const x=mx+nx*out-nz*s,z=mz+nz*out+nx*s;
         appendWallQuad(color===null?winBuilder:mainBuilder,x+nz*w/2,z-nx*w/2,x-nz*w/2,z+nx*w/2,
           baseY+lo,baseY+hi,nx,nz,color===null?winCol:new THREE.Color(color));
-      },(s,w,height,d,y,out,color)=>modelBeam(mx-nz*s,mz+nx*s,nx,nz,w,height,d,baseY+y,out,color));
+      };
+      const beam=(s,w,height,d,y,out,color)=>modelBeam(mx-nz*s,mz+nx*s,nx,nz,w,height,d,baseY+y,out,color);
+      if(housing) housingWall(bldg,housing,i,len,face,beam);
+      else campusWall(bldg,profile,len,i===front,face,beam);
       continue;
     }
     const story=(h-trimH)/floors;
@@ -1250,7 +1263,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       }
     }
   } else if(!custom) addRoofCap(mainBuilder, roofCol);
-  if (!custom && !hall && !housing && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
+  if (!custom && !hall && !housing && !engineeringPalettes[id] && (!profile || profile.kind==="grid")) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -1969,9 +1982,9 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.name === 'Old City Hall') { b.height = 8.8; b.levels = 2; }
       else if (b.campusId === 1369) { b.height = 11.2; b.levels = 2; }
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
-      // The district supplies full models. Keep the survey collision polygons
-      // here, and keep the plain extrusions for the standalone GIS catalog.
-      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1175,1208,1209,816,817,1006,1053,1054,309].includes(b.campusId)) continue;
+      // Full models supply their own walls and colliders in play mode.
+      // Retain the survey extrusion only in the standalone GIS catalog.
+      if (!isCampusOnlyMode && standaloneCampusModels.has(b.campusId)) continue;
       buildings.push({ b:study ? {...b,study} : b, baseY });
       if (
         isValidCollider(b.aabb) &&

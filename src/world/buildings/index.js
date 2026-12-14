@@ -75,6 +75,7 @@ import * as b64 from './b64_dobbins.js';
 import * as b65 from './b65_welch.js';
 import * as b66 from './b66_utility_tower.js';
 import * as b67 from './b67_unitrans_maintenance.js';
+import * as b68 from './b68_the_grove.js';
 
 export const ALL_BUILDINGS = Object.freeze([
   b01,
@@ -137,7 +138,7 @@ export const ALL_BUILDINGS = Object.freeze([
   b58,
   b59,
   b60,
-  b61,b62,b63,b64,b65,b66,b67,
+  b61,b62,b63,b64,b65,b66,b67,b68,
 ]);
 
 const EGGHEAD_ZONE_IDS = new Set([

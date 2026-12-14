@@ -1,3 +1,4 @@
+import {standaloneCampusModels} from './campusFacades.js';
 import {
   AD_PLACEMENTS,
   CAMPUS_LANDMARKS,
@@ -319,8 +320,17 @@ export function polysInteriorOverlap(a, b, eps = POLYGON_OVERLAP_EPS) {
   const azCenter = Number.isFinite(a.z) ? a.z : bounds(a).z;
   const bxCenter = Number.isFinite(b.x) ? b.x : bounds(b).x;
   const bzCenter = Number.isFinite(b.z) ? b.z : bounds(b).z;
-  if (wallDistance(b, axCenter, azCenter).distance < -eps) return true;
-  if (wallDistance(a, bxCenter, bzCenter).distance < -eps) return true;
+  // An AABB center can fall in a courtyard, outside its own building.
+  const shared=(x,z)=>wallDistance(a,x,z).distance < -eps && wallDistance(b,x,z).distance < -eps;
+  if(shared(axCenter,azCenter)||shared(bxCenter,bzCenter)) return true;
+  // Coincident concave shells have no crossing edges or interior vertices.
+  // Probe both sides because raw GIS and OSM rings can wind differently.
+  for(let i=0;i<fa.length;i++){
+    const [x,z]=fa[i], [u,v]=fa[(i+1)%fa.length], length=Math.hypot(u-x,v-z);
+    if(length<=2*eps) continue;
+    const k=(eps+.01)/length, mx=(x+u)/2, mz=(z+v)/2;
+    if(shared(mx-(v-z)*k,mz+(u-x)*k)||shared(mx+(v-z)*k,mz-(u-x)*k)) return true;
+  }
   for (let i = 0; i < fa.length; i++) {
     const [ax, az] = fa[i];
     const [bx, bz] = fa[(i + 1) % fa.length];
@@ -497,6 +507,18 @@ export function campusChunks(records, base = null) {
 
   const KEEP_CAMPUS_EDGE_NAMED = new Set(['Quad Parking Structure', 'Gateway Parking Structure']);
 
+  // Give modeled sites precedence over anonymous map blocks, including
+  // across chunk boundaries. Keep the edge parking exceptions below.
+  const priority=new Set([618,777,1063,1128,1379,1268,2878,...standaloneCampusModels,
+    179,182,208,209,231,232,474,578,579,580,627,653,715,784,1071,1072,
+    1079,1080,1081,1082,1125,1179,1200,1321]);
+  const designed=createSpatialGrid(64);
+  for(const b of records){
+    if(!priority.has(b.id) && !b.photo) continue;
+    const box=buildingBox(b);
+    if(box && !RESERVED_ZONES.some(z=>boxesOverlap(box,z,0))) designed.insert(toPolyRecord(b,box));
+  }
+
   // 1. Retain non-overlapping Downtown (x > 400) & named campus-edge parking structures filtered against RESERVED_ZONES
   for (let i = 0; i < sourceEntries.length; i++) {
     const [key, srcChunk] = sourceEntries[i];
@@ -512,6 +534,7 @@ export function campusChunks(records, base = null) {
       if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;
       if (RESERVED_ZONES.some((z) => boxesOverlap(box, z, 0))) continue;
       const polyRec = toPolyRecord(b, box);
+      if (!b.parkingStructure && !KEEP_CAMPUS_EDGE_NAMED.has(b.name) && designed.overlapsAny(polyRec)) continue;
       if (grid.overlapsAny(polyRec, POLYGON_OVERLAP_EPS)) continue;
       grid.insert(polyRec);
       keptBuildings.push(b);
@@ -523,12 +546,13 @@ export function campusChunks(records, base = null) {
     };
   }
 
-  const priority=new Set([618,777,1063,1128,1379,1268,2878]);
+
   // 2. Insert campus.json buildings (Death Star wings first, then named & measured structures) with zero polygon overlaps
   const orderedRecords = records.toSorted(
     (a, b) =>
       (b.name === 'Social Sciences & Humanities' ? 1 : 0) - (a.name === 'Social Sciences & Humanities' ? 1 : 0) ||
       Number(priority.has(b.id))-Number(priority.has(a.id)) ||
+      Number(Boolean(b.photo))-Number(Boolean(a.photo)) ||
       (b.name ? 1 : 0) - (a.name ? 1 : 0) ||
       (b.measured ? 1 : 0) - (a.measured ? 1 : 0),
   );
