@@ -1,3 +1,4 @@
+import {scienceFloor} from '../world/physicalSciences.js';
 import {guardDeck} from '../world/sr113.js';
 /**
  * Aggie Simulator — 3D Player Controller Orchestrator
@@ -87,7 +88,7 @@ export function createPlayerController({
 } = {}) {
   const spawn = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
   const sampleGround = (sx, sz, previousY=Infinity) => {
-    const h = terrain?.getGroundHeight?.(sx, sz, previousY);
+    const h = scienceFloor(sx,sz) || terrain?.getGroundHeight?.(sx, sz, previousY);
     return Number.isFinite(h) ? h : 0;
   };
   const checkWater = (wx, wz, gY) => {

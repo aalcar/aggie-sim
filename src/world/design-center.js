@@ -8,7 +8,15 @@ export function designCenter(g,{panel,label,cyl,paint,mat,m}) {
   const light=paint(0xfff7d7);light.emissive.setHex(0xffefc4);light.emissiveIntensity=.64;
   const put=(x,y,z,w,h,d,c)=>panel(g,x,y,z,w,h,d,c);
   put(0,-.09,6.7,38,.33,13.6,floor);
-  put(0,.009,-1.7,39,.08,3.5,floor);
+  put(0,.012,-2.2,39,.09,4.45,floor);
+  put(0,.016,-15.7,3.9,.085,23,floor);
+  for(const d of [-1,1]){
+    put(d*9.5,.013,-10,15.2,.08,2.45,floor);
+    for(const x of [5.4,12.6]){
+      put(d*x,.26,-12.16,4.25,.46,.67,steel);
+      put(d*x,.54,-12.16,4.38,.12,.7,m.wood);
+    }
+  }
   put(0,6.43,6.7,39,.54,14.8,silver);
   put(0,6.73,6.7,38,.14,13.6,steel);
   put(0,3.1,12.46,38,6.2,.22,white);

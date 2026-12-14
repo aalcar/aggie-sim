@@ -565,6 +565,9 @@ export function campusChunks(records, base = null) {
 
   for (let i = 0; i < orderedRecords.length; i++) {
     const b = orderedRecords[i];
+    // Keep the former Heitman block in the GIS catalog only. Its extrusion
+    // closes the view across the south Silo approach to the ESDC in play.
+    if(b.id===236) continue;
     const box = buildingBox(b);
     if (!box) continue;
     if (box.maxX - box.minX < 0.25 || box.maxZ - box.minZ < 0.25) continue;

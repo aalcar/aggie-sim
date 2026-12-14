@@ -163,6 +163,11 @@ for(const id of [578,579,580,1071,1072]) assert(buildings.some(b=>b.id===id),'Mi
 assert.equal(truckOffsets.length,6);
 const barn=siloBlocks.find(([name])=>name==='BIKE_BARN');
 assert(barn && barn[1]-barn[3]/2 > -252,'Bike Barn must clear the truck canopy');
+assert(records.some(b=>b.id===236) && !buildings.some(b=>b.id===236),'Heitman should appear only in survey mode');
+for(let y=439;y<=465;y++) for(const b of buildings){
+  if(b.footprint[0][0]>-400 && b.footprint[0][0]<-180)
+    assert(wallDistance(b,-285,y).distance>1,'ESDC approach obstructed at '+y);
+}
 const market=buildings.find(b=>b.id===1072);
 assert(market && bounds(market).top>361+Math.max(...truckOffsets)+3);
 assert(shopFootprint.every(([,z])=>z>bounds(market).bottom));
@@ -333,12 +338,16 @@ for (const r of bikeRacks) {
   assert(isClear([...b01Cols, ...b02Cols], r.x, r.z, 0.5), `Bike rack ${r.id} (${r.x}, ${r.z}) blocked`);
 }
 
-// 2. Shields Library (b02): Landmark, Breezeways, Walk-in North/West/East/South Reading Rooms, & Exterior Walls
-assert(isClear(b02Cols, 0, sh.z), 'SHIELDS_LIBRARY landmark (0, sh.z) blocked');
-for (let wx = -34; wx <= 34; wx += 0.5) {
-  assert(isClear(b02Cols, wx, sh.z), `Shields West Bike-Portico / Courtyard walkthrough blocked at wx=${wx}`);
+// The west lobby is the exterior entry. Both former through passages
+// and the opening directly from the vestibule to the courtyard are sealed.
+assert(isClear(b02Cols,0,sh.z),'Library landmark blocked');
+for(const [u,v] of [[-2,-42],[-2,40],[-2,-14],[-2,14],[-33,-8],[-57,-5]]){
+  const p=b02Data.toWorld(u,v);
+  assert(!isClear(b02Cols,p.x,p.z,.2),'Missing Shields wall at '+[u,v]);
 }
-assertSegmentClear(b02Cols, b02Data.toWorld, -2, -45, -2, 45, 'Shields N-S Portal breezeway');
+assertSegmentClear(b02Cols,b02Data.toWorld,-66,-11.5,-47,-11.5,'Shields west entry');
+assertSegmentClear(b02Cols,b02Data.toWorld,-47,-11.5,-47,7,'Shields lobby to circulation');
+assertSegmentClear(b02Cols,b02Data.toWorld,-47,-28,-19,-28,'Archives to reading room');
 assertSegmentClear(b02Cols, b02Data.toWorld, -2, -28, -20, -28, 'Shields 1940 NW Reading Room entry');
 assertSegmentClear(b02Cols, b02Data.toWorld, -19, -28, -19, -12, 'Shields 1940 NW Courtyard exit');
 assertSegmentClear(b02Cols, b02Data.toWorld, -2, -28, 15, -28, 'Shields 1940 NE Reading Room entry');

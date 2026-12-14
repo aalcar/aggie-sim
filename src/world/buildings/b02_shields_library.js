@@ -1,22 +1,7 @@
-/**
- * B02: Peter J. Shields Library (campusId: 247) — Full-Scale 1:1 Walkable Interior Rework.
- * Four-wing Classical Modernist & Teal Glass-Block courtyard complex with walkable ground floor:
- *  1. 1940 North Main Quad Wing (h = 15.85m) with Walk-Through North Portal,
- *     North-West & North-East Main Reading Rooms, Special Collections & Map Room,
- *     and iconic semicircular faceted teal-and-glass-block drum tower facing Bookhead
- *  2. 1990 West Main Entrance & Scholars Colonnade Wing (h = 16.2m) with 22m-wide
- *     bike-portico breezeway, fluted limestone colonnade, RFID security gates,
- *     Circulation & Course Reserves Desk, walkable semicircular West Glass Rotunda,
- *     and 24-Hour Study Hall
- *  3. East 5-Story Research Stacks Wing (h = 17.4m) with parallel ground bookstack aisles
- *     & South Arboretum Reading Wing (h = 15.85m) with Walk-Through South Portal
- *  4. Open-Air 60m x 28m Interior Reading Courtyard with sandstone tree planters,
- *     scholar tables, carved book-relief stele, rotating brass armillary sphere,
- *     and 24-Hour Finals Study Espresso Cart (CAFFEINE boost)
- *
- * Pure BuildingKit module — zero `'three'` imports.
- */
+import {memorial} from './shieldsCourt.js';
 
+// Existing 119 × 82 m envelope. The public entrance is on the west,
+// with enclosed circulation around an open-air reading court.
 /** @type {import('./types.js').BuildingMeta} */
 export const META = Object.freeze({
   id: 'B02_SHIELDS_LIBRARY',
@@ -28,7 +13,8 @@ export const META = Object.freeze({
   detailRadius: 380,
   architecturalStyle: '1940 Classical Modernist & 1990 Teal Glass-Block Courtyard Complex',
   references: Object.freeze([
-    'https://events.library.ucdavis.edu/shields_library',
+    'https://library.ucdavis.edu/floor-map-shields/',
+    'https://giving.ucdavis.edu/impacts-giving/new-artwork-library-courtyard-commemorates-jewish-resistance-during-world-war-ii',
     'https://library.ucdavis.edu/library/peter-j-shields-library/',
     'https://lettersandsciencemag.ucdavis.edu/arts-humanities/uc-davis-alum-reflects-on-art-history',
   ]),
@@ -80,10 +66,10 @@ function buildSegmentedWall(kit, axis, fixedCoord, start, end, opts = {}) {
   const openings = (opts.openings ?? []).toSorted((p, q) => p.a - q.a);
   const pierThick = axis === 'x' ? 0.64 : 0.62;
   const pierHeight = axis === 'x' ? GROUND_H : 5.39;
-  const sillMat = isExt ? m.brick : m.wood;
+  const sillMat = isExt ? m.concrete : m.wood;
   const sillLedgeMat = isExt ? m.stuccoTrim : m.woodLight;
   const pierMat = isExt ? m.stuccoTrim : m.wood;
-  const headerMat = isExt ? m.brick : m.stucco;
+  const headerMat = isExt ? m.stuccoTrim : m.stucco;
 
   /** @param {number} pos @param {boolean} oak */
   const addPier = (pos, oak) => {
@@ -98,6 +84,19 @@ function buildSegmentedWall(kit, axis, fixedCoord, start, end, opts = {}) {
     const span = b - a;
     if (span <= 0.15) return;
     const mid = (a + b) * 0.5;
+    // Close the stacks and study rooms with opaque partitions. Leave
+    // clerestories at the top and glazing facing the court and west lobby.
+    if (!isExt || (axis==='x' && Math.abs(fixedCoord)>=40) || fixedCoord===58) {
+      wallBox(kit,axis,mid,2.1,fixedCoord,span,4.2,WALL_THICK,isExt?m.stuccoTrim:m.stucco,{solid:true,collideH:GROUND_H});
+      wallBox(kit,axis,mid,4.6,fixedCoord,span,.8,.16,m.glass,NO_SHADOW);
+      wallBox(kit,axis,mid,5.2,fixedCoord,span,.4,WALL_THICK,m.stuccoTrim,NO_SOLID);
+      wallBox(kit,axis,mid,.55,fixedCoord,span,1.1,.59,isExt?m.concrete:m.wood,NO_SOLID);
+      if(isExt){
+        wallBox(kit,axis,mid,2.4,fixedCoord+extDir*.29,span*.54,2.14,.12,m.steel,NO_SOLID);
+        wallBox(kit,axis,mid,2.4,fixedCoord+extDir*.37,.075,2.14,.08,m.stuccoTrim,NO_SOLID);
+      }
+      return;
+    }
     if (isExt) {
       wallBox(kit, axis, mid, 0.375, fixedCoord + extDir * 0.04, span, 0.75, 0.62, m.sandstone, NO_SOLID);
     }
@@ -172,7 +171,17 @@ function buildSegmentedWall(kit, axis, fixedCoord, start, end, opts = {}) {
     addPier(op.b + 0.32, Boolean(op.oakFrame));
     const opMid = (op.a + op.b) * 0.5;
     const opW = op.b - op.a;
-    // Transom & header only at ly = 4.0..5.4m (zero ground collider across the doorway)
+    // Sidelights frame a 3.2 m clear opening. The door leaves are folded back.
+    const sideWidth=(opW-3.2)/2;
+    if(sideWidth>.12) for(const d of [-1,1]){
+      const pos=opMid+d*(1.6+sideWidth/2);
+      wallBox(kit,axis,pos,1.53,fixedCoord,sideWidth,3.06,.18,m.glass,{solid:true,collideH:4});
+      wallBox(kit,axis,pos,.33,fixedCoord,sideWidth,.66,.28,frameMat,NO_SOLID);
+      wallBox(kit,axis,opMid+d*1.6,1.53,fixedCoord,.12,3.06,.28,m.darkMetal,NO_SOLID);
+      wallBox(kit,axis,opMid+d*1.58,1.45,fixedCoord+.7,.085,2.9,1.38,m.glass,NO_SHADOW);
+      wallBox(kit,axis,opMid+d*1.58,1.1,fixedCoord+.7,.14,.08,1.38,m.bronze,NO_SOLID);
+    }
+    wallBox(kit,axis,opMid,3.5,fixedCoord,opW,1,.35,frameMat,NO_SOLID);
     wallBox(kit, axis, opMid, 4.02, fixedCoord, opW + 0.1, 0.12, 0.6, m.teal, NO_SHADOW);
     wallBox(kit, axis, opMid, 4.46, fixedCoord, opW, 0.8, 0.14, m.glass, NO_SHADOW);
     wallBox(kit, axis, opMid, 5.125, fixedCoord, opW + 0.2, 0.55, 0.62, frameMat, NO_SOLID);
@@ -243,8 +252,8 @@ function addShieldsStudyTable(kit, lx, lz, opts = {}) {
     const px = dx(off, 0);
     const pz = dz(off, 0);
     kit.cyl(0.04, 0.07, 0.26, px, 0.96, pz, m.goldMetal, { ...NO_SHADOW, segs: 8 });
-    kit.box(0.32, 0.14, 0.2, px, 1.12, pz, m.teal, { ...NO_SHADOW, ry });
-    kit.box(0.24, 0.08, 0.14, px, 1.04, pz, m.windowWarm, NO_SHADOW);
+    kit.box(length*.44, 0.14, 0.2, px, 1.12, pz, m.wood, { ...NO_SHADOW, ry });
+    kit.box(length*.43, 0.08, 0.14, px, 1.04, pz, m.windowWarm, NO_SHADOW);
 
     kit.cyl(0.025, 0.025, 1.0, px, 4.7, pz, m.darkMetal, { ...NO_SHADOW, segs: 6 });
     kit.cyl(0.42, 0.46, 0.18, px, 4.14, pz, m.windowWarm, { ...NO_SHADOW, segs: 12 });
@@ -340,26 +349,18 @@ function addServiceCounter(kit, lx, lz, w, d, opts = {}) {
  * @param {number} pilasterY
  */
 function addXFacadeRibbon(kit, xStart, xEnd, step, zWall, outDir, floorYs, winH, pilasterH, pilasterY) {
-  const m = kit.mats;
-  const span = xEnd - xStart;
-  const cx = (xStart + xEnd) * 0.5;
-  for (const wy of floorYs) {
-    kit.box(span, winH, 0.14, cx, wy, zWall + outDir * 0.05, m.windowWarm, NO_SHADOW);
-  }
-  let idx = 0;
-  for (let lx = xStart; lx <= xEnd + 0.01; lx += step) {
-    const isPilaster = idx % 2 === 0;
-    kit.box(
-      isPilaster ? 0.54 : 0.2,
-      pilasterH,
-      isPilaster ? 0.24 : 0.2,
-      lx,
-      pilasterY,
-      zWall + outDir * 0.09,
-      isPilaster ? m.stuccoTrim : m.teal,
-      NO_SOLID,
-    );
-    idx++;
+  const m=kit.mats,n=Math.round((xEnd-xStart)/step);
+  const bay=(xEnd-xStart)/n;
+  for(let i=0;i<n;i++){
+    const x=xStart+(i+.5)*bay,z=zWall+outDir*.23;
+    for(const y of floorYs){
+      const w=bay*.53;
+      kit.box(w+.26,winH+.22,.21,x,y,z,m.stuccoTrim);
+      kit.box(w,winH,.12,x,y,z+outDir*.15,m.steel);
+      kit.box(.08,winH,.08,x,y,z+outDir*.24,m.stuccoTrim);
+      kit.box(w,.08,.08,x,y,z+outDir*.24,m.stuccoTrim);
+    }
+    if(i%2===0) kit.box(.26,pilasterH,.28,x-bay/2,pilasterY,z,m.stuccoTrim);
   }
 }
 
@@ -382,7 +383,9 @@ function addZFacadeRibbon(kit, zStart, zEnd, step, xWall, outDir, floorYs, winH,
   const span = zEnd - zStart;
   const cz = (zStart + zEnd) * 0.5;
   for (const wy of floorYs) {
-    kit.box(0.14, winH, span, xWall + outDir * 0.05, wy, cz, m.windowWarm, NO_SHADOW);
+    kit.box(0.14, winH, span, xWall + outDir * 0.12, wy, cz, m.steel, NO_SHADOW);
+    kit.box(.67,.13,span,xWall+outDir*.32,wy+winH/2,cz,m.stuccoTrim);
+    for(let z=zStart;z<zEnd;z+=step/3) kit.box(.21,winH,.069,xWall+outDir*.22,wy,z,m.stuccoTrim);
   }
   let idx = 0;
   for (let lz = zStart; lz <= zEnd + 0.01; lz += step) {
@@ -402,8 +405,7 @@ function addZFacadeRibbon(kit, zStart, zEnd, step, xWall, outDir, floorYs, winH,
 }
 
 /**
- * Builds the 1940 North Main Quad Wing upper floors (ly = 5.4..15.85m), Walk-Through North Portal,
- * drum tower, and walkable ground-floor perimeters (North Wall & Courtyard North Wall).
+ * Builds the 1940 North Main Quad Wing upper floors (ly = 5.4..15.85m), enclosed north gallery, and walkable ground-floor perimeters (North Wall & Courtyard North Wall).
  * @param {import('./types.js').BuildingKit} kit
  */
 function buildNorthQuadWing(kit) {
@@ -421,7 +423,7 @@ function buildNorthQuadWing(kit) {
     openings: [{ a: 11.5, b: 18.5, oakFrame: true }],
   });
 
-  // Walk-Through North Portal side partition walls (lx = -7 and +3) with 7m Grand Oak Portals
+  // enclosed north gallery side partition walls (lx = -7 and +3) with 7m Grand Oak Portals
   addWallZ(kit, -7.0, -42.0, -14.0, {
     exteriorDir: 0,
     openings: [{ a: -31.5, b: -24.5, oakFrame: true }],
@@ -443,54 +445,31 @@ function buildNorthQuadWing(kit) {
   kit.box(116.6, 0.58, 28.5, 0.0, 15.72, -28.0, m.stuccoTrim, NO_SOLID);
   kit.box(46.0, 0.9, 8.2, 16.0, 16.3, -28.0, m.concreteDark, NO_SOLID);
 
-  // North facade window ribbons & pilasters flanking the central drum tower
-  addXFacadeRibbon(kit, -56.0, -9.0, 4.7, -42.0, -1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
-  addXFacadeRibbon(kit, 5.0, 55.0, 5.0, -42.0, -1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
+  // Tall divided lights along the historic Quad reading room.
+  for(let j=0;j<23;j++){
+    const x=-56.5+j*5;
+    kit.box(4.99,10.06,.48,x,10.36,-42.41,m.stuccoTrim);
+    kit.box(3.43,7.12,.24,x,10.06,-42.73,m.steel);
+    for(let i=-2;i<=2;i++) kit.box(.079,7.15,.09,x+i*.59,10.06,-42.91,m.stuccoTrim);
+    for(let i=-4;i<=4;i++) kit.box(3.46,.063,.1,x,10.06+i*.73,-42.93,m.stuccoTrim);
+    kit.box(.57,10.56,.61,x+2.5,10.49,-42.79,m.stuccoTrim);
+    kit.box(4.78,.25,.79,x,6.35,-42.72,m.concrete);
+  }
+  kit.box(118,.59,1.64,-1,15.68,-42.4,m.stuccoTrim);
 
   // Courtyard North facade upper window ribbons & pilasters
   addXFacadeRibbon(kit, -31.5, -8.5, 4.6, -14.0, 1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
   addXFacadeRibbon(kit, 4.5, 25.5, 5.25, -14.0, 1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
 
-  // Walk-Through North Portal framing & overhead soffit (NO_SOLID so lx = -2 stays 100% clear)
-  kit.box(0.85, 5.4, 0.85, -7.2, 2.7, -42.0, m.stuccoTrim, NO_SOLID);
-  kit.box(0.85, 5.4, 0.85, 3.2, 2.7, -42.0, m.stuccoTrim, NO_SOLID);
-  kit.box(10.8, 0.48, 28.2, -2.0, 5.2, -28.0, m.teal, NO_SOLID);
-
-  // Iconic semicircular faceted teal-and-glass-block drum tower over North Portal (ly = 5.4..17.4m)
-  const tx = -2.0;
-  const tz = -42.4;
-  kit.cyl(5.6, 5.2, 0.56, tx, 5.68, tz, m.stuccoTrim, { ...NO_SOLID, segs: 16 });
-  kit.cyl(5.35, 5.35, 10.4, tx, 11.16, tz, m.teal, { ...NO_SOLID, segs: 12 });
-  for (const ry of [7.35, 10.55, 13.75]) {
-    kit.cyl(5.43, 5.43, 1.85, tx, ry, tz, m.windowWarm, { ...NO_SHADOW, segs: 12 });
-    kit.cyl(5.5, 5.5, 0.34, tx, ry + 1.15, tz, m.teal, { ...NO_SOLID, segs: 12 });
-  }
-  for (let i = 0; i < 9; i++) {
-    const ang = Math.PI * (0.08 + (i * 0.84) / 8);
-    const fx = tx + Math.cos(ang) * 5.48;
-    const fz = tz - Math.sin(ang) * 5.48;
-    kit.box(0.24, 10.4, 0.36, fx, 11.16, fz, i % 2 === 0 ? m.stuccoTrim : m.teal, {
-      ...NO_SOLID,
-      ry: ang - Math.PI / 2,
-    });
-  }
-  kit.cyl(5.72, 5.5, 0.56, tx, 16.58, tz, m.stuccoTrim, { ...NO_SOLID, segs: 16 });
-  kit.cyl(3.4, 4.1, 0.55, tx, 17.12, tz, m.teal, { ...NO_SOLID, segs: 12 });
-  kit.cyl(0.42, 0.58, 0.55, tx, 17.65, tz, m.goldMetal, { ...NO_SOLID, segs: 12 });
-
-  kit.sign('PETER J. SHIELDS LIBRARY', 'MAIN QUAD WING • EST. 1940', 6.8, 0.85, -2.0, 4.95, -42.35, {
-    ry: Math.PI,
-    bg: '#022851',
-    fg: '#FFBF00',
-    subColor: '#F3EAD8',
-    border: '#1E7874',
-    emissive: true,
-  });
+  addWallX(kit,-42,-7,3,{exteriorDir:-1});
+  addWallX(kit,-14,-7,3,{exteriorDir:1});
+  kit.box(10,.18,28,-2,5.26,-28,m.stuccoTrim);
+  addBookstack(kit,-2,-40.5,6.8,{seed:5});
 }
 
 /**
  * Builds the 1990 West Main Entrance & Scholars Colonnade Wing (h = 16.2m),
- * the open 22m-wide Bike-Portico Breezeway, and the walkable semicircular West Rotunda.
+ * the glazed west entrance vestibule, and the walkable semicircular West Rotunda.
  * @param {import('./types.js').BuildingKit} kit
  */
 function buildWestColonnadeWing(kit) {
@@ -571,17 +550,58 @@ function buildWestColonnadeWing(kit) {
   kit.cyl(5.4, 5.4, 10.8, rx, 10.8, rz, m.stucco, { ...NO_SOLID, segs: 16 });
   kit.collide(rx, rz, 10.8, 10.8, 10.8, { baseOffset: 5.4, circleRadius: 5.4 });
   for (const ry of [6.9, 10.3, 13.7]) {
-    kit.cyl(5.48, 5.48, 1.75, rx, ry, rz, m.windowWarm, { ...NO_SHADOW, segs: 16 });
+    kit.cyl(5.48, 5.48, 1.75, rx, ry, rz, m.steel, { ...NO_SHADOW, segs: 16 });
     kit.cyl(5.54, 5.54, 0.36, rx, ry + 1.15, rz, m.teal, { ...NO_SOLID, segs: 16 });
   }
   kit.cyl(5.68, 5.48, 0.56, rx, 16.4, rz, m.stuccoTrim, { ...NO_SOLID, segs: 16 });
 
+  // Glass-block joints and projecting horizontal shades around the drum.
+  for(let i=0;i<=16;i++){
+    const angle=i*Math.PI/16;
+    const x=rx-5.48*Math.sin(angle),z=rz+5.48*Math.cos(angle);
+    kit.box(.087,10.54,.19,x,10.76,z,m.stuccoTrim,{ry:-angle});
+  }
+  for(const y of [6.9,10.3,13.7]){
+    for(const dy of [-.55,0,.55]) kit.cyl(5.53,5.53,.064,rx,y+dy,rz,m.concrete,{segs:32});
+  }
+  for(const z of [-36,-28,-22,-1,15,23,31,39]){
+    kit.box(1.2,16.19,.92,-61.12,8.1,z,m.concrete);
+  }
+  for(const z of [-29,-34,-39,18,24,30]){
+    kit.box(.68,.16,3.72,-62.66,.53,z,m.stuccoTrim);
+    for(const dz of [-1.48,1.48]) kit.box(.56,.44,.12,-62.66,.25,z+dz,m.steel);
+    for(let j=0;j<12;j++) kit.box(.1,.61,.095,-62.33,.87,z-1.68+j*.305,m.stuccoTrim);
+  }
   // West outer facade & Courtyard West upper reading-room window ribbons & pilasters
   addZFacadeRibbon(kit, -40.5, -23.5, 4.25, -61.0, -1, [7.2, 10.6, 14.0], 1.7, 10.4, 10.8);
   addZFacadeRibbon(kit, -22.5, -0.5, 4.4, -61.0, -1, [7.2, 10.6, 14.0], 1.7, 10.4, 10.8);
   addZFacadeRibbon(kit, 13.0, 38.5, 4.25, -61.0, -1, [7.2, 10.6, 14.0], 1.7, 10.4, 10.8);
   addZFacadeRibbon(kit, -13.0, 13.0, 4.33, -33.0, 1, [7.2, 10.6, 14.0], 1.7, 10.4, 10.8);
 
+  // Glazed entrance, enclosed vestibule, controlled entry and inner court wall.
+  addWallZ(kit,-57,-23,.2,{exteriorDir:-1,openings:[{a:-14.6,b:-8.4}]});
+  addWallZ(kit,-53,-23,.2,{exteriorDir:0,openings:[{a:-14.6,b:-8.4}]});
+  addWallZ(kit,-33,-14,.2,{exteriorDir:1});
+  kit.box(24,.11,23,-45,.029,-11.4,m.sandstone);
+  kit.box(7,.035,4.4,-55,.099,-11.5,m.concreteDark);
+  for(const z of [-13.36,-9.64]){
+    kit.box(1.28,1.19,.19,-51,.64,z,m.steel,{solid:true});
+    kit.box(1.3,.09,.22,-51,1.27,z,m.teal);
+  }
+  addServiceCounter(kit,-41,-6.72,6.3,1.47,{showTerminals:true});
+  kit.sign('WELCOME','INFORMATION',3.5,.73,-41,2.8,-6.8,{ry:Math.PI});
+  // Stair facing the courtyard, with a glazed landing and twin return rails.
+  for(let i=0;i<16;i++){
+    const h=(i+1)*.165;
+    kit.box(.35,h,5.24,-45+i*.34,h/2,-17.9,m.stuccoTrim,{solid:true});
+    if(i%3===0) for(const d of [-1,1])
+      kit.cyl(.043,.043,1,-45+i*.34,h+.49,-17.9+d*2.45,m.darkMetal,{segs:7});
+  }
+  kit.box(5.39,.22,5.24,-37.04,2.53,-17.9,m.stuccoTrim,{solid:true});
+  for(const d of [-1,1]) for(let r=0;r<3;r++)
+    kit.box(6.12,.067,.085,-42.44,1.78+r*.31,-17.9+d*2.45,m.darkMetal,{rz:.452});
+  for(let i=0;i<9;i++) kit.box(.19,5.04,.073,-33.47,2.57,-21.5+i*.87,m.white);
+  kit.box(.08,4.88,7.47,-33.41,2.57,-18.05,m.teal);
   // Fluted limestone colonnade piers framing the Breezeway, Main Lobby & Special Collections doorways
   const pierCoords = [
     [-60.2, -22.0],
@@ -590,11 +610,11 @@ function buildWestColonnadeWing(kit) {
     [-60.2, -2.0],
     [-52.0, -22.0],
     [-42.0, -22.0],
-    [-47.0, -9.6],
+
     [-52.0, -2.0],
     [-42.0, -2.0],
     [-33.8, -22.0],
-    [-33.8, -9.6],
+
     [-33.8, 0.2],
   ];
   for (const [px, pz] of pierCoords) {
@@ -696,18 +716,10 @@ function buildEastAndSouthWings(kit) {
   addXFacadeRibbon(kit, -31.5, -8.5, 4.6, 14.0, -1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
   addXFacadeRibbon(kit, 4.5, 25.5, 5.25, 14.0, -1, [7.2, 10.4, 13.6], 1.7, 10.1, 10.65);
 
-  // Walk-Through South Portal piers, soffit & Mrak Mall sign
-  kit.box(0.85, 5.4, 0.85, -7.2, 2.7, 40.0, m.stuccoTrim, NO_SOLID);
-  kit.box(0.85, 5.4, 0.85, 3.2, 2.7, 40.0, m.stuccoTrim, NO_SOLID);
-  kit.box(10.8, 0.48, 26.2, -2.0, 5.2, 27.0, m.teal, NO_SOLID);
-  kit.sign('SHIELDS LIBRARY • SOUTH PORTAL', 'MRAK MALL & ARBORETUM WALK', 6.4, 0.82, -2.0, 4.95, 40.3, {
-    ry: 0,
-    bg: '#022851',
-    fg: '#FFBF00',
-    subColor: '#F3EAD8',
-    border: '#1E7874',
-    emissive: true,
-  });
+  addWallX(kit,40,-7,3,{exteriorDir:1});
+  addWallX(kit,14,-7,3,{exteriorDir:-1});
+  kit.box(10,.18,26,-2,5.26,27,m.stuccoTrim);
+  addBookstack(kit,-2,38.8,7,{seed:8});
 }
 
 /**
@@ -751,6 +763,23 @@ function buildLibraryInteriors(kit) {
     kit.box(30.2, 0.2, 0.36, 42.5, 5.16, bz, m.teal, NO_SHADOW);
   }
 
+  for(const x of [-26.5,-13.5,8.4,21.6]){
+    for(const z of [-31.9,-24.1]) addShieldsStudyTable(kit,x,z,{length:5.54});
+  }
+  for(const x of [-20,15]){
+    kit.box(24,.024,26,x,.055,-28,m.concrete);
+    for(const z of [-35.8,-31.9,-24.1,-19.2]) kit.box(23,.016,2.55,x,.074,z,m.stuccoTrim);
+  }
+  // Low bookcases and art panels between the reading room doorways.
+  for(const x of [-32.35,-7.63,3.67,26.37]){
+    for(const z of [-35.5,-20.6]){
+      addBookstack(kit,x,z,7.27,{rotY:Math.PI/2,seed:4});
+      const side=x===-32.35 || x===3.67?1:-1;
+      kit.box(.17,1.43,4.62,x,3.68,z,m.woodLight);
+      for(let k=0;k<7;k++) kit.box(.09,.84+.27*Math.cos(k),.56,x+side*.13,3.61,z+(.62*k-1.86),
+        [m.ochre,m.brick,m.teal,m.sandstone][k%4]);
+    }
+  }
   // 2. NW Corner: Special Collections & Map Room (lx in [-61..-33], lz in [-42..-23])
   addBookstack(kit, -54.5, -40.2, 7.6, { seed: 1 });
   addBookstack(kit, -39.5, -40.2, 7.6, { seed: 2 });
@@ -918,26 +947,27 @@ function buildLibraryInteriors(kit) {
  * Builds the 60m x 28m Open-Air Interior Reading Courtyard, keeping LORE_EGGHEADS
  * and N-S / W-E walkways clear.
  * @param {import('./types.js').BuildingKit} kit
- * @returns {{ outerRing: import('./types.js').MeshHandle, innerRing: import('./types.js').MeshHandle, celestialGlobe: import('./types.js').MeshHandle }}
  */
 function buildReadingCourtyard(kit) {
   const m = kit.mats;
 
   // 1. Flush limestone courtyard floor, axial brick walks & central compass medallion
   kit.box(60.0, 0.04, 28.0, -3.0, 0.02, 0.0, m.sandstone, NO_SOLID);
-  kit.box(9.6, 0.05, 84.0, -2.0, 0.025, -1.0, m.brick, NO_SOLID);
-  kit.box(0.4, 0.055, 84.0, -6.7, 0.028, -1.0, m.stuccoTrim, NO_SOLID);
-  kit.box(0.4, 0.055, 84.0, 2.7, 0.028, -1.0, m.stuccoTrim, NO_SOLID);
+  kit.box(9.6, 0.05, 28.0, -2.0, 0.025, 0, m.brick, NO_SOLID);
+  kit.box(0.4, 0.055, 28.0, -6.7, 0.028, 0, m.stuccoTrim, NO_SOLID);
+  kit.box(0.4, 0.055, 28.0, 2.7, 0.028, 0, m.stuccoTrim, NO_SOLID);
   kit.box(29.0, 0.05, 22.0, -47.5, 0.025, -12.0, m.brick, NO_SOLID);
   kit.box(60.0, 0.055, 8.0, -3.0, 0.028, -1.0, m.brick, NO_SOLID);
   kit.cyl(3.2, 3.2, 0.06, -2.0, 0.03, -1.0, m.sandstone, { ...NO_SOLID, segs: 24 });
   kit.ring(2.7, 2.95, -2.0, 0.065, -1.0, m.bronze, { ...NO_SOLID, rx: Math.PI / 2, segs: 24 });
   kit.ring(1.2, 1.38, -2.0, 0.066, -1.0, m.goldMetal, { ...NO_SOLID, rx: Math.PI / 2, segs: 20 });
 
-  // 2. Four raised sandstone tree planters with wood trunks & canopyGreen crowns
+  // 2. Raised sandstone tree planters with wood trunks & canopyGreen crowns
   const planters = [
     [16.5, -7.5],
     [16.5, 7.5],
+    [-24.3, -7.2],
+    [-11.2, -8.1],
     [-16.0, 8.0],
     [5.5, 9.8],
   ];
@@ -945,10 +975,15 @@ function buildReadingCourtyard(kit) {
     kit.box(2.6, 0.54, 2.6, px, 0.27, pz, m.sandstone, { solid: true, collideH: 0.9 });
     kit.box(2.2, 0.58, 2.2, px, 0.29, pz, m.espresso, NO_SOLID);
     kit.cyl(0.22, 0.28, 3.3, px, 2.1, pz, m.wood, { solid: true, collideH: 3.4, segs: 10 });
-    kit.sphere(1.85, px, 4.45, pz, m.canopyGreen, { ...NO_SOLID, sy: 0.78, segs: 12 });
-    kit.sphere(1.35, px + 0.65, 4.95, pz - 0.55, m.canopyGreen, { ...NO_SOLID, sy: 0.82, segs: 10 });
+    kit.sphere(2.37, px, 4.66, pz, m.canopyGreen, { ...NO_SOLID, sy: 0.78, segs: 12 });
+    kit.sphere(2.06, px + 0.65, 5.85, pz - 0.55, m.canopyGreen, { ...NO_SOLID, sy: 0.82, segs: 10 });
   }
 
+  for(const x of [-14,1,19]){
+    for(let i=0;i<5;i++){
+      kit.sphere(.69,x+i*1.3-2.6,.51,-10.94,i%2?m.pubGreen:m.canopyGreen,{segs:7,sy:.72});
+    }
+  }
   // 3. Outdoor scholar study tables & benches
   const tables = [
     [12.5, 2.0],
@@ -964,34 +999,14 @@ function buildReadingCourtyard(kit) {
     kit.collide(tx, tz, 2.05, 2.15, 0.85);
   }
 
-  // 4. Carved book-relief limestone stele & stacked leather volumes (SW plaza)
-  const sx = -10.5;
-  const sz = 6.5;
-  kit.box(1.25, 0.36, 1.55, sx, 0.18, sz - 0.65, m.sandstone, NO_SOLID);
-  kit.box(0.58, 2.25, 1.15, sx - 0.05, 1.48, sz - 0.65, m.stuccoTrim, NO_SOLID);
-  kit.box(0.08, 1.38, 0.78, sx + 0.25, 1.6, sz - 0.65, m.teal, NO_SOLID);
-  kit.box(0.1, 0.56, 0.52, sx + 0.32, 1.6, sz - 0.65, m.goldMetal, NO_SOLID);
-  kit.box(0.95, 0.24, 0.7, sx, 0.12, sz + 0.85, m.navy, { ...NO_SOLID, ry: 0.14 });
-  kit.box(0.84, 0.22, 0.64, sx, 0.35, sz + 0.85, m.terracotta, { ...NO_SOLID, ry: -0.18 });
-  kit.box(0.74, 0.2, 0.56, sx, 0.56, sz + 0.85, m.pubGreen, { ...NO_SOLID, ry: 0.28 });
-  kit.collide(sx, sz + 0.05, 1.4, 2.9, 2.8);
-
-  // 5. Kinetic brass celestial armillary sphere on carved octagonal plinth (lx = +8.5, lz = +6.5)
-  const ax = 8.5;
-  const az = 6.5;
-  kit.cyl(0.54, 0.62, 0.96, ax, 0.48, az, m.sandstone, { ...NO_SOLID, segs: 8 });
-  kit.cyl(0.34, 0.44, 0.18, ax, 1.04, az, m.bronze, { ...NO_SOLID, segs: 12 });
-  const outerRing = kit.ring(0.6, 0.7, ax, 1.82, az, m.goldMetal, { ...NO_SOLID, dynamic: true, rx: 0.35 });
-  const innerRing = kit.ring(0.44, 0.52, ax, 1.82, az, m.gold, {
-    ...NO_SOLID,
-    dynamic: true,
-    rx: -0.45,
-    ry: 0.9,
-  });
-  const celestialGlobe = kit.sphere(0.25, ax, 1.82, az, m.teal, { ...NO_SOLID, dynamic: true, segs: 14 });
-  kit.collide(ax, az, 1.3, 1.3, 2.7);
-
-  // 6. 24-Hour Finals Study Espresso Cart (lx = +9.0, lz = -3.0)
+  memorial(kit);
+  // Courtyard planting beds and low concrete seat edges.
+  for(const [x,z,w,d] of [[-22,-6,14,9],[1,7.6,9,8],[20,7.6,9,7],[-24,10,11,4]]){
+    kit.box(w,.19,d,x,.14,z,m.canopyGreen);
+    kit.box(w,.41,.23,x,.24,z+Math.sign(z)*d/2,m.stuccoTrim);
+    for(let i=-2;i<=2;i++) kit.sphere(.64,x+i*w*.18,.44,z,m.pubGreen,{segs:7,sy:.7});
+  }
+  // 5. 24-Hour Finals Study Espresso Cart (lx = +9.0, lz = -3.0)
   const cx = 9.0;
   const cz = -3.0;
   kit.box(2.05, 0.92, 1.12, cx, 0.46, cz, m.espresso, NO_SOLID);
@@ -1013,7 +1028,7 @@ function buildReadingCourtyard(kit) {
     emissive: true,
   });
 
-  // 7. Two warm pavilion lights & CAFFEINE interaction zone
+  // 6. Two warm pavilion lights & CAFFEINE interaction zone
   kit.light(0xffd27d, 1.25, 18, -44.0, 4.4, -12.0);
   kit.light(0xffd27d, 1.25, 20, 8.5, 4.2, 1.0);
 
@@ -1031,7 +1046,7 @@ function buildReadingCourtyard(kit) {
     tone: 'gold',
   });
 
-  return { outerRing, innerRing, celestialGlobe };
+
 }
 
 /** @param {import('./types.js').BuildingKit} kit */
@@ -1040,15 +1055,5 @@ export function build(kit) {
   buildWestColonnadeWing(kit);
   buildEastAndSouthWings(kit);
   buildLibraryInteriors(kit);
-  const { outerRing, innerRing, celestialGlobe } = buildReadingCourtyard(kit);
-
-  let spinPhase = 0;
-  kit.animate((s) => {
-    const dt = Math.min(s.dt, 0.1);
-    const boost = 1 + s.activeBoost * 3.0;
-    spinPhase += dt * boost;
-    outerRing.setRot(0.35, spinPhase * 0.65, Math.sin(spinPhase * 0.4) * 0.12);
-    innerRing.setRot(-0.45 + Math.cos(spinPhase * 0.5) * 0.18, -spinPhase * 1.15, 0.25);
-    celestialGlobe.setRot(0.15, spinPhase * 1.6, 0);
-  });
+  buildReadingCourtyard(kit);
 }
