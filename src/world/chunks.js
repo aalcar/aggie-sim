@@ -1,3 +1,4 @@
+import {housingProfile,apartmentRoom,apartmentInterior,housingWall,housingGrounds,housingStreets,housingPaths,housingTrees} from './westHousing.js';
 import { WEST_WALKS } from './arboretum.js';
 import { shadeHouses,waterside } from './lodge.js';
 import {clearOfTrees,decorateResidence,residencePalette,studyRoom,furnishStudy} from './residences.js';
@@ -1002,10 +1003,15 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
   const dorm=residencePalette(id);
   const study=bldg.study;
-  if(study) furnishStudy(study,baseY,modelBeam,(x,z,nx,nz,w,height,d,y)=>
-    facadeBeam(glassBuilder,x,z,nx,nz,w,height,d,y,0,new THREE.Color(0x91c5ce)));
+  const housing=housingProfile(id);
+  const glassPane=(x,z,nx,nz,w,height,d,y)=>
+    facadeBeam(glassBuilder,x,z,nx,nz,w,height,d,y,0,new THREE.Color(0x91c5ce));
+  if(housing){
+    housingGrounds(bldg,baseY,modelBeam);
+    if(study) apartmentInterior(study,housing,baseY,modelBeam,glassPane);
+  }else if(study) furnishStudy(study,baseY,modelBeam,glassPane);
   if(dorm) decorateResidence(bldg,baseY,modelBeam);
-  pal=hall??dorm??engineeringPalettes[id]??pal;
+  pal=housing??hall??dorm??engineeringPalettes[id]??pal;
   if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
   if(mondavi){
     // The fly tower rises above the sandstone auditorium on the west side.
@@ -1056,7 +1062,8 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     // Main wall quad
     const lobby=study?.i===i;
     if(lobby){
-      const [a,b]=study.point(-4,0),[c,d]=study.point(4,0);
+      const half=study.half??4;
+      const [a,b]=study.point(-half,0),[c,d]=study.point(half,0);
       appendWallQuad(mainBuilder,x0,z0,a,b,y0,yTop-trimH,nx,nz,shadedWall);
       appendWallQuad(mainBuilder,c,d,x1,z1,y0,yTop-trimH,nx,nz,shadedWall);
       appendWallQuad(mainBuilder,a,b,c,d,baseY+3.16,yTop-trimH,nx,nz,shadedWall);
@@ -1071,6 +1078,14 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
 
     if(custom || hall) continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
+    if(housing){
+      housingWall(bldg,housing,i,len,(s,w,lo,hi,out,color)=>{
+        const x=mx+nx*out-nz*s,z=mz+nz*out+nx*s;
+        appendWallQuad(color===null?winBuilder:mainBuilder,x+nz*w/2,z-nx*w/2,x-nz*w/2,z+nx*w/2,
+          baseY+lo,baseY+hi,nx,nz,color===null?winCol:new THREE.Color(color));
+      },(s,w,height,d,y,out,color)=>modelBeam(mx-nz*s,mz+nx*s,nx,nz,w,height,d,baseY+y,out,color));
+      continue;
+    }
     const story=(h-trimH)/floors;
     if(mondavi && len>13 && nz<-.6){
       const bays=Math.floor(len/7);
@@ -1235,7 +1250,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       }
     }
   } else if(!custom) addRoofCap(mainBuilder, roofCol);
-  if (!custom && !hall && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
+  if (!custom && !hall && !housing && !engineeringPalettes[id]) appendRooftopClutter(mainBuilder,bldg,yTop,wallCol,trimCol,sproul);
   if (silBuilder) {
     addRoofCap(silBuilder, silCol);
   }
@@ -1941,7 +1956,9 @@ export function createChunkManager(scene, terrain, lighting) {
       if(b.campusId===1125){ b.height=21.7; b.levels=3; }
       if(b.campusId===589){ b.height=3.45; b.levels=1; }
       if([588,157,805].includes(b.campusId)) b.height=b.campusId===588?6.48:5.56;
-      const study=residencePalette(b.campusId) ? studyRoom(b) : null;
+      const housing=housingProfile(b.campusId);
+      if(housing){ b.levels=housing.levels; b.height=housing.height; b.pitched=false; }
+      const study=housing ? apartmentRoom(b,housing) : residencePalette(b.campusId) ? studyRoom(b) : null;
       if(residencePalette(b.campusId)) b.levels=4;
       if (b.name === 'Pence Gallery') { b.height = 9.4; b.levels = 2; }
       else if (b.name === 'Varsity Theatre') { b.height = 9.8; b.levels = 2; }
@@ -1971,6 +1988,11 @@ export function createChunkManager(scene, terrain, lighting) {
         };
         if(study){
           registerCollider({...col,footprint:study.ringCut});
+          for(const obstacle of study.obstacles??[]){
+            const xs=obstacle.footprint.map(p=>p[0]),zs=obstacle.footprint.map(p=>p[1]);
+            registerCollider({...col,...obstacle,minX:Math.min(...xs),maxX:Math.max(...xs),
+              minZ:Math.min(...zs),maxZ:Math.max(...zs),topY:baseY+obstacle.height});
+          }
           registerCollider({...col,baseY:baseY+3.14,height:b.height-3.14});
         }else if(b.campusId===1430){
           for(const footprint of shadeHouses) {
@@ -1986,7 +2008,7 @@ export function createChunkManager(scene, terrain, lighting) {
     }
 
     // 2. Trees
-    const rawTrees = Array.isArray(chunkData?.trees) ? chunkData.trees : [];
+    const rawTrees = [...(Array.isArray(chunkData?.trees)?chunkData.trees:[]),...housingTrees(cx,cz,chunkSize)];
     for (let i = 0; i < rawTrees.length; i++) {
       const t = rawTrees[i];
       const tx = Array.isArray(t) ? Number(t[0]) : Number(t.x ?? 0);
@@ -2338,7 +2360,11 @@ export function createChunkManager(scene, terrain, lighting) {
 
     // If JSON had chunks but zero roads, merge fallback corridor roads so minimap & bike lanes always work
     const roadsToBuild = data.campusOnly ? [] : allRoads.length > 0 ? allRoads : createFallbackCorridorData().roads;
-    const autoLampsByChunk = buildRoadNetwork(roadsToBuild, data.roundabouts);
+    const autoLampsByChunk = buildRoadNetwork(data.campusOnly ? roadsToBuild : [
+      ...roadsToBuild,
+      ...housingStreets.map(points=>({kind:'road',points,width:6.6})),
+      ...housingPaths.map(points=>({kind:'walk',points,width:2.35})),
+    ], data.roundabouts);
 
     // Index all building AABBs into 64m grid cells so roadside auto-lamps never clip cross-chunk buildings
     /** @type {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>>} */

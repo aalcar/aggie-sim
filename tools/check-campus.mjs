@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {shopFootprint,siloBlocks,truckOffsets} from '../src/world/silo-layout.js';
+import {housingProfile,apartmentRoom,housingPaths,housingStreets} from '../src/world/westHousing.js';
 import {studyRoom} from '../src/world/residences.js';
 import {WEST_WALKS} from '../src/world/arboretum.js';
 import {wallDistance} from '../src/world/footprint.js';
@@ -20,6 +21,44 @@ const grouped=campusChunks(records);
 assert.equal(Object.values(grouped.chunks).flatMap(c=>c.buildings).length,records.length);
 const game=campusChunks(records,await read('davis_chunks'));
 const buildings=Object.values(game.chunks).flatMap(c=>c.buildings).filter(b=>b.footprint);
+// Walk through the opening and around the furniture to both bedrooms.
+const west=buildings.filter(b=>housingProfile(b.id));
+assert.equal(west.length,25);
+for(const b of west){
+  const profile=housingProfile(b.id);
+  assert(profile);
+  if(profile.service) continue;
+  const room=apartmentRoom(b,profile);
+  assert(room,'No unit fits '+b.id);
+  const walls=[{footprint:room.ringCut},...room.obstacles];
+  for(const side of [-1,1]){
+    const path=profile.center?[[0,-3],[0,4.25]]:profile.green?
+      [[0,-3],[0,1.92],[side*2.57,1.92],[side*2.57,4.55]]:
+      [[0,-3],[0,3.24],[side*2.85,3.24],[side*2.85,5.41]];
+    for(let i=1;i<path.length;i++){
+      const [a,c]=path[i-1],[s,d]=path[i];
+      for(let j=0;j<=36;j++){
+        const [x,z]=room.point(a+(s-a)*j/36,c+(d-c)*j/36);
+        for(const wall of walls) assert(wallDistance(wall,x,z).distance>.33,
+          'Blocked housing route '+b.id+' side '+side+' leg '+i+' step '+j);
+      }
+    }
+  }
+}
+const nearby=buildings.filter(b=>b.footprint[0][0]<-1150 && b.footprint[0][0]>-2700 && b.footprint[0][1]<350);
+for(const path of [...housingPaths,...housingStreets]){
+  const radius=housingStreets.includes(path)?3.3:1.18;
+  for(let j=1;j<path.length;j++){
+    const [x,z]=path[j-1],[u,v]=path[j],steps=Math.ceil(Math.hypot(u-x,v-z));
+    for(let i=0;i<=steps;i++){
+      const a=x+(u-x)*i/steps,c=z+(v-z)*i/steps;
+      for(const b of nearby){
+        if(Math.hypot(a-b.footprint[0][0],c-b.footprint[0][1])>140) continue;
+        assert(wallDistance(b,a,c).distance>radius,'Housing path intersects '+b.id+' at '+a+', '+c);
+      }
+    }
+  }
+}
 // All fifteen Tercero residences must survive the landmark and dairy filters.
 const studyIds=[1193,1260,1261,1262,1322,1323,1325,1326,1327,1328,1361,1362,1363];
 for(const id of [1192,1324,...studyIds]){
