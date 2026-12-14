@@ -28,6 +28,7 @@ export function engineering(b,baseY,beam) {
   for(const edge of edges) {
     const {mx,mz,nx,nz,length,distance}=edge;
     if(length<.5) continue;
+    if(bainer && nx>.95 && mx> -246 && length>30) continue; // East portico in B73
     const panel=(offset,y,out,w,height,d,color)=>
       beam(mx-nz*offset,mz+nx*offset,nx,nz,w,height,d,baseY+y,out,color);
     if(length>=5) {

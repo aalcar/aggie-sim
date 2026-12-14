@@ -84,6 +84,18 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['Shields Library',[-23,5,241],[-47,4.1,242]],
+    ['Shields north facade',[26,7,200],[23,5,153]],
+    ['Shields lobby',[-7,2,234],[-26,2,242]],
+    ['Shields courtyard',[34,3,240],[10,3,245]],
+    ['Shields reading room',[44,2,209],[36,2.35,215]],
+    ['Ghetto Wall',[26,2.19,249],[30,2.71,254]],
+    ['Roessler Hall',[-205,4,522],[-212,3,493]],
+    ['Roessler 66',[-200,2,542],[-207,3.7,533]],
+    ['Room 66 front',[-203,3,529],[-199,2,542]],
+    ['Roessler ramp',[-224,2,521],[-234,5,510]],
+    ['Bainer east steps',[-242,6,502],[-222,3,497]],
+    ['ESDC approach',[-284,3,475],[-292,4,443]],
     ['SR 113 southbound',[-1659,6,254],[-1659,3,199]],
     ['SR 113',[-1636,0,-207],[-1520,104,-85]],
     ['Russell Boulevard bridge',[-1618,5,-500],[-1571,23,-563]],
@@ -259,8 +271,8 @@ try {
   $('#mu').addEventListener('click', ()=>show('Memorial Union',[-8,8,-42],[4,14,18]));
   $('#lounge').addEventListener('click', ()=>show('Memorial Union · Lounge',[-6,3,-52],[2,4,-36]));
   $('#coffee').addEventListener('click', ()=>show('ASUCD Coffee House',[-36,3,-24],[-16,5,-10]));
-  $('#library').addEventListener('click', ()=>show('Shields Library',[30,8,226],[16,14,174]));
-  $('#reading').addEventListener('click', ()=>show('Shields Library · Reading room',[32,3,240],[18,4,236]));
+  $('#library').addEventListener('click', ()=>worldView('Shields Library',[-23,5,241],[-47,4.1,242]));
+  $('#reading').addEventListener('click', ()=>worldView('Shields reading room',[44,2,209],[36,2.35,215]));
   resize();
   const initialTrain=liveries.indexOf(new URLSearchParams(location.search).get('tour')??'');
   if(initialTrain>=0) {

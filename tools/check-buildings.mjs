@@ -1,3 +1,4 @@
+import {roessler,bainerEast,rampLength,rampPoint,scienceFloor} from '../src/world/physicalSciences.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -18,9 +19,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 71, `Expected 71 building modules b01..b71, found ${files.length}`);
+assert.equal(files.length, 73, `Expected 73 building modules b01..b73, found ${files.length}`);
 
-// Verify index.js statically imports all 71 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 73 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -270,7 +271,7 @@ for (const { file, mod } of loadedModules) {
   }
 }
 
-// Spatial hash for our 30 building colliders
+// Spatial hash for building colliders
 const CELL = 64;
 const key = (gx, gz) => gx * 65536 + gz;
 /** @type {Map<number, any[]>} */
@@ -321,6 +322,28 @@ function checkRecPath(origin,path,y=0){
     }
   }
 }
+// Sample the actual floor and collider clearance on both routes to Room 66.
+function checkSciencePath(origin,path){
+  let last=0;
+  for(let i=1;i<path.length;i++){
+    const [a,b]=path[i-1],[u,v]=path[i],steps=Math.ceil(Math.hypot(u-a,v-b)*12);
+    for(let k=0;k<=steps;k++){
+      const x=a+(u-a)*k/steps,z=b+(v-b)*k/steps;
+      const p=localToWorld(origin.x,origin.z,origin.yaw,x,z);
+      const y=scienceFloor(p.x,p.z);
+      assert(Math.abs(last-y)<.21,'Step discontinuity at '+[x,z,last,y]);
+      for(const c of queryCols(p.x,p.z)){
+        if(c.baseOffset>y+1.8 || c.baseOffset+c.height<y+.22) continue;
+        assert(colliderDist(c,p.x,p.z)>.34,'Route blocked by '+c.id+' at '+[x,z]);
+      }
+      last=y;
+    }
+  }
+}
+const arcWalk=Array.from({length:81},(_,i)=>rampPoint(i*rampLength/80));
+checkSciencePath(roessler,[[-4,-10.5],...arcWalk,[-21.5,7.5],[-4.12,7.5],[-4.12,20],[4.12,20],[4.12,8],[0,8],[0,-14]]);
+checkSciencePath(bainerEast,[[0,12],[0,1],[0,12]]);
+checkRecPath([35,240,.2189],[[-65,-11.5],[-47,-11.5],[-47,7],[-24,7],[-24,0],[-2,0]]);
 const arcOrigin=[-882,-110,0];
 checkRecPath(arcOrigin,[[66,0],[41,0],[41,25],[34,25],[34,16],[6.5,16],[6.5,26],[4,26]]);
 checkRecPath(arcOrigin,[[40,0],[40,-34.5],[21.5,-34.5],[21.5,-39]]);
@@ -582,5 +605,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 71 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 73 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );
