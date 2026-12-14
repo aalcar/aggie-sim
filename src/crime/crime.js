@@ -12,6 +12,7 @@ import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
 import { createMissions } from './missions.js';
 import { createGarage } from './bikes.js';
 import { createLore } from './lore.js';
+import { createBank } from './bank.js';
 
 export const CRIME_TUNING = {
   ripHoldMs: 9000,          // E-hold needed to yank the register (inside the 30s silent alarm)
@@ -763,6 +764,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     garage: null,
     /** @type {ReturnType<typeof createLore> | null} */
     lore: null,
+    /** @type {ReturnType<typeof createBank> | null} */
+    bank: null,
     dispose() { offs.forEach((f) => f()); },
   };
 }
@@ -775,6 +778,7 @@ export function startCrime() {
   crime.missions = createMissions(); // after crime so its first 'rank:update' sets the loot bonus
   crime.garage = createGarage();
   crime.lore = createLore();
+  crime.bank = createBank();
   addEventListener('keydown', (e) => {
     if (isCrimeTyping(e) || e.repeat) return;
     if (e.code === 'KeyE') crime.setInteract(true);
@@ -784,7 +788,9 @@ export function startCrime() {
   addEventListener('blur', () => crime.setInteract(false));
   let last = performance.now();
   const loop = (now) => {
-    crime.update(Math.min(0.1, (now - last) / 1000)); // clamp: tab-switch spikes shouldn't teleport cops
+    const dt = Math.min(0.1, (now - last) / 1000); // clamp: tab-switch spikes shouldn't teleport cops
+    crime.update(dt);
+    crime.bank?.update(dt);
     last = now;
     requestAnimationFrame(loop);
   };

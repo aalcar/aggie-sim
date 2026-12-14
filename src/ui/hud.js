@@ -276,6 +276,7 @@ const KNOWN_ADMIN_COMMANDS = new Set([
   'egghead', 'boss',
   'quality', 'perf', 'gfx',
   'waypoints', 'waypoint', 'arrow', 'guide',
+  'bank', 'atm', 'reels', 'shorts',
 ]);
 
 const ADMIN_HELP_ITEMS = Object.freeze([
@@ -295,6 +296,7 @@ const ADMIN_HELP_ITEMS = Object.freeze([
   Object.freeze({ syntax: '/nitro | /methane', sample: '/methane', desc: 'Trigger Turbo Nitro, /caffeine, or Tercero Cow /methane flame boost' }),
   Object.freeze({ syntax: '/tp cows | /moo', sample: '/tp cows', desc: 'Warp to Tercero Dairy Cows, /moo herd chorus, or /cows' }),
   Object.freeze({ syntax: '/egghead | /boss', sample: '/egghead', desc: 'Summon secret 2:00 AM Egghead Colossus boss (/tp egghead)' }),
+  Object.freeze({ syntax: '/bank | /reels', sample: '/bank 5000', desc: 'Open UCU Aggie Bank (/atm pins nearest) or Aggie Reels' }),
   Object.freeze({ syntax: '/time <preset>', sample: '/time 2am', desc: 'day, golden, dusk, 2am, 14:30, or sync' }),
 ]);
 

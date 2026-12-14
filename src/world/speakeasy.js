@@ -92,6 +92,7 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     feltBlue: tMat(new THREE.MeshStandardMaterial({ color: 0x10446b, roughness: 0.85 })),
     feltCrimson: tMat(new THREE.MeshStandardMaterial({ color: 0x701522, roughness: 0.85 })),
     brass: tMat(new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.25, metalness: 0.82 })),
+    navy: tMat(new THREE.MeshStandardMaterial({ color: 0x0d2240, roughness: 0.36, metalness: 0.35 })),
     iron: tMat(new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.45, metalness: 0.65 })),
     white: tMat(new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.5 })),
     amberGlow: tMat(new THREE.MeshStandardMaterial({
@@ -374,6 +375,29 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
   box(root, 0.36, 0.18, 0.4, 0, 2.05, halfD - 0.3, m.amberGlow);
   addSign("EXIT TO SILO ALLEY 🚪", "PRESS E TO RETURN ABOVEGROUND", 3.2, 0.65, 0, 3.55, halfD - 0.55, Math.PI, { fg: '#ffbf00', border: '#ffbf00' });
 
+  // 11. UCU Aggie Bank VIP Gold ATM (+13.25, +0.8, facing West -X)
+  const vipAtmGroup = new THREE.Group();
+  vipAtmGroup.position.set(13.25, 0, 0.8);
+  vipAtmGroup.rotation.y = -Math.PI / 2;
+  root.add(vipAtmGroup);
+
+  box(vipAtmGroup, 1.15, 0.14, 0.95, 0, 0.07, 0, m.iron);
+  box(vipAtmGroup, 1.04, 2.1, 0.82, 0, 1.19, 0, m.navy);
+  box(vipAtmGroup, 0.07, 2.04, 0.08, -0.49, 1.19, 0.39, m.brass);
+  box(vipAtmGroup, 0.07, 2.04, 0.08, 0.49, 1.19, 0.39, m.brass);
+  box(vipAtmGroup, 1.12, 0.14, 0.94, 0, 2.28, 0.04, m.brass);
+  box(vipAtmGroup, 0.86, 0.14, 0.24, 0, 0.98, 0.44, m.brass);
+  box(vipAtmGroup, 0.42, 0.04, 0.14, -0.08, 1.06, 0.45, m.iron);
+  box(vipAtmGroup, 0.72, 0.52, 0.05, 0, 1.54, 0.41, m.amberGlow);
+  box(vipAtmGroup, 0.62, 0.42, 0.04, 0, 1.54, 0.43, m.emeraldGlow);
+  box(vipAtmGroup, 0.24, 0.08, 0.05, 0.24, 1.18, 0.42, m.emeraldGlow);
+  box(vipAtmGroup, 0.46, 0.07, 0.05, 0, 0.8, 0.42, m.iron);
+  box(vipAtmGroup, 0.96, 0.28, 0.36, 0, 2.5, 0.06, m.navy);
+  box(vipAtmGroup, 0.98, 0.05, 0.38, 0, 2.66, 0.06, m.amberGlow);
+  box(vipAtmGroup, 0.78, 0.06, 0.05, 0, 2.5, 0.25, m.amberGlow);
+  addSign("$ ATM", "VIP GOLD TERMINAL", 0.9, 0.24, 13.0, 2.5, 0.8, -Math.PI / 2, { fg: '#ffbf00', border: '#6ee7b7' });
+  addSign("UCU SPEAKEASY VIP ATM", "0% FEE VAULT DEPOSIT & WITHDRAW", 2.8, 0.65, 13.12, 3.35, 0.8, -Math.PI / 2, { fg: '#6ee7b7', border: '#ffbf00' });
+
   // Two pooled Speakeasy PointLights (off unless player is inside)
   const warmLight = new THREE.PointLight(0xffb85c, 0, 28, 1.4);
   warmLight.position.set(0, 4.2, -3.5);
@@ -433,6 +457,7 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     boxCol(0, 4.4, 2.75, 1.1, 'SPEAKEASY_DERBY', 0, 1.45),
     circleCol(0, -0.8, 1.05, 'SPEAKEASY_CRASH', 0, 2.0),
     boxCol(-13.3, 0.8, 1.05, 3.05, 'SPEAKEASY_PLINKO', 0, 3.2),
+    boxCol(13.25, 0.8, 0.95, 1.15, 'SPEAKEASY_VIP_ATM', 0, 2.35),
   ];
 
   const interactiveZones = [
@@ -535,6 +560,16 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
       radius: 2.7,
       label: 'Press E · Order Prohibition Espresso Old Fashioned (+Sprint) 🥃',
       toast: '🥃 Ice-cold Speakeasy Espresso Old Fashioned! (+Caffeine Sprint)',
+    },
+    {
+      id: 'WORLD:ATM:ATM_SPEAKEASY_VIP',
+      kind: 'ATM',
+      atmId: 'ATM_SPEAKEASY_VIP',
+      name: 'Silo Speakeasy VIP Gold ATM',
+      x: ox + 12.15,
+      z: oz + 0.8,
+      radius: 2.85,
+      label: 'Press E · 🏦 Use Speakeasy VIP Gold ATM (0% Fee)',
     },
   ];
 

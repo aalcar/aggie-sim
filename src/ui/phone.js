@@ -1,6 +1,6 @@
 /**
- * AggiePhone Drawer (`N` key) — 6-tab frosted-glass smartphone UI for Aggie Simulator.
- * Tabs: Slots, Garage (bikes + customization), Shop, Lore Codex, Boosts & Ads, Davis.
+ * AggiePhone Drawer (`N` key) — 9-tab frosted-glass smartphone UI for Aggie Simulator.
+ * Tabs: Casino, Reels, Bank, Garage, Shop, Awards, Lore, Boosts, Davis.
  */
 import {
   DavisBus,
@@ -15,6 +15,7 @@ import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { BIKE_CATALOG, CUSTOM_COLORS, TROPHY_COSMETICS } from '../crime/bikes.js';
 import { LORE_ENTRIES } from '../crime/lore.js';
 import { SPRINT_COURSES } from '../world/sprints.js';
+import { ATM_LOCATIONS, ATM_PROXIMITY_METERS, findNearestAtm } from '../world/atm_data.js';
 import {
   EGGHEAD_ORDER,
   EGGHEAD_BY_ID,
@@ -30,6 +31,7 @@ import {
   loadUnlockedAchievements,
   saveUnlockedAchievements,
 } from './achievements.js';
+import { createReelsController } from './reels.js';
 
 const STYLE_ID = 'aggie-phone-styles';
 
@@ -131,6 +133,77 @@ function getCourseStart(course) {
   return Number.isFinite(x) && Number.isFinite(z) ? { x, z } : null;
 }
 
+/** @param {Record<string, any>} entry */
+function formatBankLedgerEntry(entry) {
+  const rawType = String(entry?.type || entry?.kind || '').toUpperCase();
+  const rawLabel = String(entry?.label || entry?.title || '');
+  let isOutflow = rawType.includes('WITHDRAW');
+  let label = rawLabel;
+  if (!label) {
+    if (rawType.includes('CREATOR') || rawType.includes('REEL')) label = '🎬 Creator Deposit';
+    else if (rawType.includes('INTEREST') || rawType.includes('APY')) label = '📈 APY Interest';
+    else if (rawType.includes('WIRE') || rawType.includes('MOBILE')) label = 'Mobile Wire';
+    else if (rawType.includes('ATM')) label = 'ATM Deposit';
+    else if (rawType.includes('DIRECT')) label = 'Direct Deposit';
+    else if (isOutflow) label = 'Withdrawal';
+    else label = 'Bank Transaction';
+  }
+  const rawAmt = Number(entry?.amount) || 0;
+  if (rawAmt < 0) isOutflow = true;
+  const absAmt = Math.abs(rawAmt);
+  const fee = Number(entry?.fee) || 0;
+  const ts = Number(entry?.ts ?? entry?.timestamp ?? entry?.at);
+  let when = typeof entry?.timeLabel === 'string'
+    ? entry.timeLabel
+    : (typeof entry?.dayLabel === 'string' ? entry.dayLabel : '');
+  if (!when && Number.isFinite(ts) && ts > 0) {
+    try {
+      when = new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch { /* ignore */ }
+  }
+  /** @type {string[]} */
+  const subParts = [];
+  const note = entry?.note || entry?.atmName || entry?.desc;
+  if (typeof note === 'string' && note) subParts.push(note);
+  if (fee > 0) subParts.push(`Fee: ${fmtMoney(fee)}`);
+  if (when) subParts.push(when);
+  return {
+    label,
+    isOutflow,
+    absAmt,
+    sub: subParts.join(' · '),
+  };
+}
+
+/**
+ * @param {number} px
+ * @param {number} pz
+ */
+function resolveNearestAtm(px, pz) {
+  const res = /** @type {any} */ (findNearestAtm(px, pz));
+  if (res && typeof res === 'object') {
+    const atm = res.atm && typeof res.atm === 'object' ? res.atm : res;
+    if (atm && Number.isFinite(Number(atm.x)) && Number.isFinite(Number(atm.z))) {
+      const dist = Number.isFinite(Number(res.dist))
+        ? Number(res.dist)
+        : Math.hypot(Number(atm.x) - px, Number(atm.z) - pz);
+      return { atm, dist };
+    }
+  }
+  const list = /** @type {Array<any>} */ (ATM_LOCATIONS || []);
+  if (list.length === 0) return null;
+  let best = list[0];
+  let bestDist = Math.hypot(best.x - px, best.z - pz);
+  for (let i = 1; i < list.length; i++) {
+    const d = Math.hypot(list[i].x - px, list[i].z - pz);
+    if (d < bestDist) {
+      best = list[i];
+      bestDist = d;
+    }
+  }
+  return { atm: best, dist: bestDist };
+}
+
 function injectStyles() {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const t = STYLE_GUIDE.uiTokens;
@@ -165,7 +238,13 @@ function injectStyles() {
       opacity: 1;
       pointer-events: auto;
     }
+    .aggie-phone.is-filming-reel {
+      opacity: 0.14;
+      pointer-events: none;
+      transform: translateY(10px) scale(0.95);
+    }
     .ap-header {
+      flex-shrink: 0;
       padding: 14px 16px 10px;
       background: linear-gradient(180deg, rgba(2, 40, 81, 0.85), rgba(13, 19, 33, 0.3));
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
@@ -237,22 +316,33 @@ function injectStyles() {
       border-color: rgba(110, 231, 183, 0.55);
       color: #a7f3d0;
     }
+    .ap-pill--bank {
+      background: linear-gradient(135deg, rgba(2, 40, 81, 0.78), rgba(16, 185, 129, 0.22));
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #a7f3d0;
+    }
     .ap-tabs {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
-      gap: 2px;
-      padding: 6px 6px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: stretch;
+      gap: 3px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 6px 8px;
       background: rgba(0, 0, 0, 0.25);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
+    .ap-tabs::-webkit-scrollbar { display: none; }
     .ap-tab {
+      flex: 0 0 auto;
+      min-width: 50px;
       border: none;
       background: transparent;
       color: ${t.textMuted};
       font-family: inherit;
       font-size: 9.5px;
       font-weight: 600;
-      padding: 6px 2px;
+      padding: 6px 5px;
       border-radius: 10px;
       cursor: pointer;
       display: flex;
@@ -261,7 +351,6 @@ function injectStyles() {
       justify-content: center;
       gap: 2px;
       line-height: 1.1;
-      min-width: 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -278,9 +367,19 @@ function injectStyles() {
       padding: 12px 14px 16px;
       overflow-y: auto;
       flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       gap: 10px;
+    }
+    .ap-body--reels {
+      padding: 0;
+      overflow: hidden;
+      gap: 0;
+      flex: 1 1 480px;
+      min-height: 440px;
+      display: flex;
+      flex-direction: column;
     }
     .ap-body::-webkit-scrollbar { width: 5px; }
     .ap-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 99px; }
@@ -956,12 +1055,158 @@ function injectStyles() {
       font-size: 10.5px;
       color: ${t.textMuted};
     }
+    .ap-bank-hero {
+      padding: 14px;
+      border-radius: 16px;
+      background: linear-gradient(145deg, rgba(2, 40, 81, 0.85), rgba(16, 185, 129, 0.18));
+      border: 1px solid rgba(52, 211, 153, 0.42);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ap-bank-balances {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .ap-bank-bal-box {
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .ap-bank-bal-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: ${t.textMuted};
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .ap-bank-bal-val {
+      font-size: 18px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #a7f3d0;
+    }
+    .ap-bank-bal-val--pocket {
+      color: ${t.accentGoldCss};
+    }
+    .ap-bank-status {
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: rgba(255, 191, 0, 0.12);
+      border: 1px solid rgba(255, 191, 0, 0.35);
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .ap-bank-status.is-atm {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #a7f3d0;
+    }
+    .ap-bank-chips {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .ap-bank-chip {
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.07);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 7px 3px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    .ap-bank-chip:hover {
+      background: rgba(255, 191, 0, 0.2);
+      border-color: rgba(255, 191, 0, 0.5);
+    }
+    .ap-bank-chip:active { transform: scale(0.96); }
+    .ap-bank-chip--wd:hover {
+      background: rgba(52, 211, 153, 0.18);
+      border-color: rgba(52, 211, 153, 0.5);
+    }
+    .ap-bank-chip-fee {
+      font-size: 9px;
+      font-weight: 600;
+      color: ${t.textMuted};
+      white-space: nowrap;
+    }
+    .ap-bank-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ap-bank-input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(0, 0, 0, 0.28);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      outline: none;
+    }
+    .ap-bank-input:focus {
+      border-color: rgba(255, 191, 0, 0.6);
+    }
+    .ap-atm-row.is-near {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(16, 185, 129, 0.12);
+    }
+    .ap-atm-row.is-pinned {
+      border-color: rgba(90, 200, 250, 0.55);
+      background: rgba(90, 200, 250, 0.12);
+    }
+    .ap-bank-ledger {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ap-bank-ledger-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11.5px;
+    }
+    .ap-bank-ledger-amt {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #6ee7b7;
+      flex-shrink: 0;
+    }
+    .ap-bank-ledger-amt.is-out {
+      color: #fca5a5;
+    }
   `;
   document.head.appendChild(style);
 }
 
-/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio>, onJumpTo2AM?: () => void }} [opts] */
-export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
+/** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio>, onJumpTo2AM?: () => void, getCanvas?: (() => HTMLCanvasElement | null) | null }} [opts] */
+export function createPhone({ bus = DavisBus, audio, onJumpTo2AM, getCanvas = null } = {}) {
   injectStyles();
 
   const initialUnlocked = loadUnlockedAchievements();
@@ -971,6 +1216,17 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     open: false,
     tab: 'slots',
     wallet: { aggieBucks: 20, freeSpins: 0, unbankedLoot: 0 },
+    bank: {
+      balance: 0,
+      totalInterestEarned: 0,
+      apyRate: 0.025,
+      nearAtm: false,
+      nearestAtmId: 'ATM_MU_PLAZA',
+      nearestAtmName: 'Memorial Union Quad Plaza ATM',
+      nearestAtmDist: 0,
+      ledger: /** @type {Array<Record<string, any>>} */ ([]),
+    },
+    bankCustomAmount: '',
     tools: new Set(['BRICK']),
     jackpotPot: 25000,
     nitro: { active: false, secondsLeft: 0 },
@@ -1069,6 +1325,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     </div>
     <div class="ap-tabs" role="tablist">
       <button type="button" class="ap-tab is-active" data-ap-tab="slots" role="tab"><span class="ap-tab-ic">🎰</span><span>Casino</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="reels" role="tab"><span class="ap-tab-ic">🎬</span><span>Reels</span></button>
+      <button type="button" class="ap-tab" data-ap-tab="bank" role="tab"><span class="ap-tab-ic">🏦</span><span>Bank</span></button>
       <button type="button" class="ap-tab" data-ap-tab="garage" role="tab"><span class="ap-tab-ic">🚲</span><span>Garage</span></button>
       <button type="button" class="ap-tab" data-ap-tab="shop" role="tab"><span class="ap-tab-ic">🛠️</span><span>Shop</span></button>
       <button type="button" class="ap-tab" data-ap-tab="achievements" role="tab"><span class="ap-tab-ic">🏆</span><span>Awards</span></button>
@@ -1084,6 +1342,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   const bodyEl = /** @type {HTMLElement} */ (root.querySelector('[data-ap-body]'));
   const tabBtns = /** @type {HTMLElement[]} */ ([...root.querySelectorAll('[data-ap-tab]')]);
 
+  const reels = createReelsController({
+    bus,
+    audio,
+    getCanvas,
+    onClosePhone: () => close(),
+    onFilmingChange: (filming) => root.classList.toggle('is-filming-reel', Boolean(filming)),
+  });
+
   function playClick() {
     try { audio?.play?.('click'); } catch { /* ignore */ }
   }
@@ -1091,6 +1357,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   function renderWalletStrip() {
     const pills = [
       `<span class="ap-pill ap-pill--gold">💵 ${fmtMoney(state.wallet.aggieBucks)}</span>`,
+      `<span class="ap-pill ap-pill--bank">🏦 ${fmtMoney(state.bank.balance)}</span>`,
     ];
     if (state.wallet.freeSpins > 0) {
       pills.push(`<span class="ap-pill ap-pill--gold">🎟️ ${state.wallet.freeSpins} Free Spins</span>`);
@@ -2116,10 +2383,230 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     if (nextBldgList && prevBldgScroll > 0) nextBldgList.scrollTop = prevBldgScroll;
   }
 
+  function locateNearestAtm() {
+    const px = state.player.x;
+    const pz = state.player.z;
+    const hit = resolveNearestAtm(px, pz);
+    if (!hit) return null;
+    const { atm, dist } = hit;
+    const pinName = atm.shortName || atm.name || 'UCU ATM';
+    state.gpsPin = { id: atm.id, name: pinName, x: atm.x, z: atm.z };
+    bus.emit('gps:pin', { id: atm.id, name: pinName, x: atm.x, z: atm.z });
+    bus.emit('toast', {
+      text: `🏧 GPS pinned: ${atm.name} (${Math.round(dist)}m — 0% fee within ${ATM_PROXIMITY_METERS}m)`,
+      tone: 'good',
+    });
+    return hit;
+  }
+
+  function renderReelsTab() {
+    bodyEl.classList.add('ap-body--reels');
+    if (!reels.isMounted()) {
+      bodyEl.innerHTML = '';
+      reels.mount(bodyEl);
+    }
+  }
+
+  function renderBankTab() {
+    const px = state.player.x;
+    const pz = state.player.z;
+    const pyaw = state.player.yaw;
+    const bank = state.bank;
+
+    const prevList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bank-list]'));
+    const prevListScroll = prevList ? prevList.scrollTop : 0;
+    const prevBodyScroll = state.tab === 'bank' ? bodyEl.scrollTop : 0;
+    const prevInput = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-bank-input]'));
+    const inputFocused = Boolean(prevInput && document.activeElement === prevInput);
+    const selStart = inputFocused ? prevInput?.selectionStart ?? null : null;
+    const selEnd = inputFocused ? prevInput?.selectionEnd ?? null : null;
+    if (prevInput && prevInput.value !== state.bankCustomAmount) {
+      state.bankCustomAmount = prevInput.value;
+    }
+
+    const nearestHit = resolveNearestAtm(px, pz);
+    const liveNearestDist = nearestHit ? nearestHit.dist : 0;
+    const nearestDist = (px === 0 && pz === 0 && bank.nearestAtmDist > 0)
+      ? bank.nearestAtmDist
+      : (liveNearestDist > 0 ? liveNearestDist : bank.nearestAtmDist);
+    const nearestName = bank.nearestAtmName || nearestHit?.atm?.name || 'Memorial Union Quad Plaza ATM';
+    const nearAtm = Boolean(bank.nearAtm);
+    const apyPct = ((Number(bank.apyRate) || 0.025) * 100).toFixed(1);
+    const isHot = state.heatStars > 0;
+
+    const wireChipFee = (amt) => (nearAtm ? '0% fee' : `-$${Math.max(1, Math.round(amt * 0.02))} fee`);
+    const wirePctFee = nearAtm ? '0% fee' : '2% fee';
+
+    const sortedAtms = (/** @type {Array<any>} */ (ATM_LOCATIONS || []))
+      .map((atm) => ({
+        atm,
+        dist: Math.hypot(atm.x - px, atm.z - pz),
+        arrow: bearingArrow(px, pz, pyaw, atm.x, atm.z),
+      }))
+      .toSorted((a, b) => a.dist - b.dist);
+
+    const atmRowsHtml = sortedAtms.map(({ atm, dist, arrow }) => {
+      const isNear = dist <= ATM_PROXIMITY_METERS;
+      const isPinned = Boolean(
+        state.gpsPin && (state.gpsPin.id === atm.id || Math.hypot(state.gpsPin.x - atm.x, state.gpsPin.z - atm.z) < 2.5),
+      );
+      return `
+        <div class="ap-landmark-row ap-atm-row${isNear ? ' is-near' : ''}${isPinned ? ' is-pinned' : ''}">
+          <div class="ap-lm-left">
+            <span class="ap-lm-arrow">${arrow}</span>
+            <div style="min-width:0;">
+              <div class="ap-lm-name">${escHtml(atm.shortName || atm.name)}</div>
+              <div class="ap-lm-tag">
+                ${escHtml(formatDistrictLabel(atm.district))}${atm.indoor ? ' · Indoor' : ''} ·
+                <span class="ap-lm-dist">${Math.round(dist)}m</span> ·
+                <span style="color:#6ee7b7;font-weight:700;">0% Fee</span>
+              </div>
+            </div>
+          </div>
+          <div class="ap-lm-right">
+            <button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-atm-pin="${escHtml(atm.id)}" title="Pin GPS to ${escHtml(atm.name)}">📍 Pin</button>
+            <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-atm-warp="${escHtml(atm.id)}" title="${isHot ? 'Clear wanted stars (0★) to Warp' : `Warp to ${escHtml(atm.name)}`}">${isHot ? 'Heat!' : '⚡ Warp'}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const rawLedger = Array.isArray(bank.ledger) ? bank.ledger : [];
+    /** @type {Array<Record<string, any>>} */
+    let recentLedger = [];
+    if (rawLedger.length >= 2) {
+      const t0 = Number(rawLedger[0]?.ts ?? rawLedger[0]?.timestamp ?? rawLedger[0]?.at);
+      const t1 = Number(rawLedger[1]?.ts ?? rawLedger[1]?.timestamp ?? rawLedger[1]?.at);
+      if (Number.isFinite(t0) && Number.isFinite(t1) && t0 >= t1) {
+        recentLedger = rawLedger.slice(0, 10);
+      } else {
+        recentLedger = rawLedger.slice(-10).toReversed();
+      }
+    } else {
+      recentLedger = rawLedger.slice(0, 10);
+    }
+
+    const ledgerRowsHtml = recentLedger.length > 0
+      ? recentLedger.map((entry) => {
+          const meta = formatBankLedgerEntry(entry);
+          return `
+            <div class="ap-bank-ledger-row">
+              <div style="min-width:0;">
+                <div class="ap-lm-name">${escHtml(meta.label)}</div>
+                ${meta.sub ? `<div class="ap-lm-tag">${escHtml(meta.sub)}</div>` : ''}
+              </div>
+              <span class="ap-bank-ledger-amt${meta.isOutflow ? ' is-out' : ''}">${meta.isOutflow ? '-' : '+'}${fmtMoney(meta.absAmt)}</span>
+            </div>
+          `;
+        }).join('')
+      : '<div class="ap-card-sub" style="padding:4px 2px;">No bank transactions yet. Deposit cash at any ATM (0% fee) or via Mobile Wire!</div>';
+
+    bodyEl.innerHTML = `
+      <div class="ap-bank-hero">
+        <div class="ap-card-head">
+          <span class="ap-card-title">🏦 UCU Aggie Bank</span>
+          <span class="ap-pill ap-pill--bank">Campus Vault</span>
+        </div>
+        <div class="ap-bank-balances">
+          <div class="ap-bank-bal-box">
+            <span class="ap-bank-bal-label">Vaulted Balance</span>
+            <span class="ap-bank-bal-val">${fmtMoney(bank.balance)}</span>
+          </div>
+          <div class="ap-bank-bal-box">
+            <span class="ap-bank-bal-label">Pocket Cash</span>
+            <span class="ap-bank-bal-val ap-bank-bal-val--pocket">${fmtMoney(state.wallet.aggieBucks)}</span>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <span class="ap-pill ap-pill--bank">🛡️ 100% Bust-Protected</span>
+          <span class="ap-pill ap-pill--gold">📈 +${apyPct}% Daily APY (${fmtMoney(bank.totalInterestEarned)} earned)</span>
+        </div>
+      </div>
+
+      <div class="ap-bank-status${nearAtm ? ' is-atm' : ''}">
+        ${nearAtm
+          ? `🟢 AT ATM (${escHtml(nearestName)}) — 0% FEE DEPOSITS &amp; WITHDRAWALS`
+          : `📱 MOBILE WIRE MODE — 0% Debit Withdraw · 2% Remote Wire Deposit (Nearest ATM: ${Math.round(nearestDist)}m)`}
+      </div>
+
+      <div class="ap-card" style="gap:8px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title" style="font-size:12.5px;">Deposit (Pocket → Vault)</span>
+          <span class="ap-pill ${nearAtm ? 'ap-pill--bank' : 'ap-pill--gold'}" style="font-size:10px;">
+            ${nearAtm ? '0% ATM Fee' : '2% Wire Fee · $1 min'}
+          </span>
+        </div>
+        <div class="ap-bank-chips">
+          <button type="button" class="ap-bank-chip" data-ap-bank-deposit="100"><span>$100</span><span class="ap-bank-chip-fee">${wireChipFee(100)}</span></button>
+          <button type="button" class="ap-bank-chip" data-ap-bank-deposit="500"><span>$500</span><span class="ap-bank-chip-fee">${wireChipFee(500)}</span></button>
+          <button type="button" class="ap-bank-chip" data-ap-bank-deposit="1000"><span>$1k</span><span class="ap-bank-chip-fee">${wireChipFee(1000)}</span></button>
+          <button type="button" class="ap-bank-chip" data-ap-bank-deposit="HALF"><span>50%</span><span class="ap-bank-chip-fee">${wirePctFee}</span></button>
+          <button type="button" class="ap-bank-chip" data-ap-bank-deposit="MAX"><span>MAX</span><span class="ap-bank-chip-fee">${wirePctFee}</span></button>
+        </div>
+
+        <div class="ap-card-head" style="margin-top:2px;">
+          <span class="ap-card-title" style="font-size:12.5px;">Withdraw (Vault → Pocket)</span>
+          <span class="ap-pill ap-pill--bank" style="font-size:10px;">0% Fee</span>
+        </div>
+        <div class="ap-bank-chips">
+          <button type="button" class="ap-bank-chip ap-bank-chip--wd" data-ap-bank-withdraw="100"><span>$100</span></button>
+          <button type="button" class="ap-bank-chip ap-bank-chip--wd" data-ap-bank-withdraw="500"><span>$500</span></button>
+          <button type="button" class="ap-bank-chip ap-bank-chip--wd" data-ap-bank-withdraw="1000"><span>$1k</span></button>
+          <button type="button" class="ap-bank-chip ap-bank-chip--wd" data-ap-bank-withdraw="HALF"><span>50%</span></button>
+          <button type="button" class="ap-bank-chip ap-bank-chip--wd" data-ap-bank-withdraw="MAX"><span>MAX</span></button>
+        </div>
+
+        <div class="ap-bank-input-row" style="margin-top:2px;">
+          <input type="number" min="1" step="1" class="ap-bank-input" placeholder="Custom $" value="${escHtml(state.bankCustomAmount)}" data-ap-bank-input>
+          <button type="button" class="ap-btn ap-btn--gold ap-btn--sm" data-ap-bank-custom-dep>Deposit</button>
+          <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" data-ap-bank-custom-wd>Withdraw</button>
+        </div>
+      </div>
+
+      <div class="ap-section-label">UCU Campus &amp; Downtown ATMs (${sortedAtms.length} Locations)</div>
+      <div class="ap-card" style="gap:8px;">
+        <button type="button" class="ap-btn ap-btn--gold" data-ap-atm-nearest title="Walk within ${ATM_PROXIMITY_METERS}m for 0% fee deposits">
+          🧭 Pin Nearest ATM
+        </button>
+        <div class="ap-bldg-scroll" data-ap-bank-list>
+          ${atmRowsHtml}
+        </div>
+      </div>
+
+      <div class="ap-section-label">Transaction Ledger</div>
+      <div class="ap-card" style="gap:6px;">
+        <div class="ap-bank-ledger">
+          ${ledgerRowsHtml}
+        </div>
+      </div>
+    `;
+
+    const nextList = /** @type {HTMLElement | null} */ (bodyEl.querySelector('[data-ap-bank-list]'));
+    if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
+    if (prevBodyScroll > 0) bodyEl.scrollTop = prevBodyScroll;
+    if (inputFocused) {
+      const nextInput = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-bank-input]'));
+      if (nextInput) {
+        nextInput.focus({ preventScroll: true });
+        if (selStart !== null && selEnd !== null) {
+          try { nextInput.setSelectionRange(selStart, selEnd); } catch { /* type=number in some browsers */ }
+        }
+      }
+    }
+  }
+
   function render() {
     renderWalletStrip();
     tabBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.apTab === state.tab));
+    tabBtns.find((b) => b.dataset.apTab === state.tab)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (state.tab !== 'reels') {
+      root.classList.remove('is-filming-reel');
+      bodyEl.classList.remove('ap-body--reels');
+      if (reels.isMounted()) reels.unmount();
+    }
     if (state.tab === 'slots') renderSlotsTab();
+    else if (state.tab === 'reels') renderReelsTab();
+    else if (state.tab === 'bank') renderBankTab();
     else if (state.tab === 'garage') renderGarageTab();
     else if (state.tab === 'shop') renderShopTab();
     else if (state.tab === 'achievements') renderAchievementsTab();
@@ -2129,7 +2616,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   }
 
   function open(tab) {
-    if (tab && ['slots', 'garage', 'shop', 'achievements', 'lore', 'boosts', 'davis'].includes(tab)) state.tab = tab;
+    if (tab && ['slots', 'reels', 'bank', 'garage', 'shop', 'achievements', 'lore', 'boosts', 'davis'].includes(tab)) {
+      state.tab = tab;
+    }
     if (!state.open) {
       state.open = true;
       root.classList.add('is-open');
@@ -2137,13 +2626,16 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }
     bus.emit('career:requestState', {});
     bus.emit('sprint:requestState', {});
+    bus.emit('bank:requestState', {});
     render();
   }
 
   function close() {
     if (!state.open) return;
     state.open = false;
-    root.classList.remove('is-open');
+    root.classList.remove('is-open', 'is-filming-reel');
+    bodyEl.classList.remove('ap-body--reels');
+    if (reels.isMounted()) reels.unmount();
     playClick();
   }
 
@@ -2583,6 +3075,109 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         bus.emit('player:teleport', { x: lm.warpX, z: lm.warpZ, name: lm.name });
         close();
       }
+      return;
+    }
+
+    const bankDepBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bank-deposit]'));
+    if (bankDepBtn) {
+      playClick();
+      const raw = bankDepBtn.dataset.apBankDeposit;
+      let amount = 0;
+      if (raw === 'MAX') amount = Math.floor(state.wallet.aggieBucks);
+      else if (raw === 'HALF') amount = state.wallet.aggieBucks >= 1 ? Math.max(1, Math.floor(state.wallet.aggieBucks / 2)) : 0;
+      else amount = Math.floor(Number(raw) || 0);
+      if (amount <= 0) {
+        bus.emit('toast', { text: 'No pocket AggieBucks available to deposit!', tone: 'bad' });
+        return;
+      }
+      bus.emit('bank:deposit', { amount });
+      return;
+    }
+
+    const bankWdBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bank-withdraw]'));
+    if (bankWdBtn) {
+      playClick();
+      const raw = bankWdBtn.dataset.apBankWithdraw;
+      let amount = 0;
+      if (raw === 'MAX') amount = Math.floor(state.bank.balance);
+      else if (raw === 'HALF') amount = state.bank.balance >= 1 ? Math.max(1, Math.floor(state.bank.balance / 2)) : 0;
+      else amount = Math.floor(Number(raw) || 0);
+      if (amount <= 0) {
+        bus.emit('toast', { text: 'Your UCU Bank vault balance is $0!', tone: 'bad' });
+        return;
+      }
+      bus.emit('bank:withdraw', { amount });
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-bank-custom-dep]')) {
+      playClick();
+      const inputEl = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-bank-input]'));
+      const amount = Math.floor(Number(inputEl ? inputEl.value : state.bankCustomAmount));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        bus.emit('toast', { text: 'Enter a valid deposit amount ($1 minimum).', tone: 'bad' });
+        return;
+      }
+      state.bankCustomAmount = '';
+      if (inputEl) inputEl.value = '';
+      bus.emit('bank:deposit', { amount });
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-bank-custom-wd]')) {
+      playClick();
+      const inputEl = /** @type {HTMLInputElement | null} */ (bodyEl.querySelector('[data-ap-bank-input]'));
+      const amount = Math.floor(Number(inputEl ? inputEl.value : state.bankCustomAmount));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        bus.emit('toast', { text: 'Enter a valid withdrawal amount ($1 minimum).', tone: 'bad' });
+        return;
+      }
+      state.bankCustomAmount = '';
+      if (inputEl) inputEl.value = '';
+      bus.emit('bank:withdraw', { amount });
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-atm-nearest]')) {
+      playClick();
+      locateNearestAtm();
+      renderBankTab();
+      return;
+    }
+
+    const atmPinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-atm-pin]'));
+    if (atmPinBtn) {
+      const atm = (/** @type {Array<any>} */ (ATM_LOCATIONS || [])).find((item) => item.id === atmPinBtn.dataset.apAtmPin);
+      if (atm) {
+        playClick();
+        const pinName = atm.shortName || atm.name || 'UCU ATM';
+        state.gpsPin = { id: atm.id, name: pinName, x: atm.x, z: atm.z };
+        bus.emit('gps:pin', { id: atm.id, name: pinName, x: atm.x, z: atm.z });
+        bus.emit('toast', { text: `📍 GPS pinned: ${atm.name}`, tone: 'info' });
+        renderBankTab();
+      }
+      return;
+    }
+
+    const atmWarpBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-atm-warp]'));
+    if (atmWarpBtn) {
+      const atm = (/** @type {Array<any>} */ (ATM_LOCATIONS || [])).find((item) => item.id === atmWarpBtn.dataset.apAtmWarp);
+      if (atm) {
+        playClick();
+        if (state.heatStars > 0) {
+          bus.emit('toast', { text: 'Lose your wanted stars (0★) before fast-traveling!', tone: 'bad' });
+          return;
+        }
+        bus.emit('player:teleport', { x: atm.warpX ?? atm.x, z: atm.warpZ ?? atm.z, name: atm.name });
+        close();
+      }
+    }
+  });
+
+  root.addEventListener('input', (e) => {
+    const bankInput = /** @type {HTMLInputElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-bank-input]'));
+    if (bankInput) {
+      state.bankCustomAmount = bankInput.value;
     }
   });
 
@@ -2609,7 +3204,29 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         freeSpins: Number(d.freeSpins) || 0,
         unbankedLoot: Number(d.unbankedLoot) || 0,
       };
-      if (state.open) render();
+      if (state.open) {
+        if (state.tab === 'reels') renderWalletStrip();
+        else render();
+      }
+    }),
+    bus.on('bank:state', (d) => {
+      if (!d || typeof d !== 'object') return;
+      state.bank = {
+        balance: Math.max(0, Number(d.balance) || 0),
+        totalInterestEarned: Math.max(0, Number(d.totalInterestEarned) || 0),
+        apyRate: Number.isFinite(Number(d.apyRate)) ? Number(d.apyRate) : state.bank.apyRate,
+        nearAtm: Boolean(d.nearAtm),
+        nearestAtmId: typeof d.nearestAtmId === 'string' && d.nearestAtmId ? d.nearestAtmId : state.bank.nearestAtmId,
+        nearestAtmName: typeof d.nearestAtmName === 'string' && d.nearestAtmName ? d.nearestAtmName : state.bank.nearestAtmName,
+        nearestAtmDist: Number.isFinite(Number(d.nearestAtmDist))
+          ? Math.max(0, Number(d.nearestAtmDist))
+          : state.bank.nearestAtmDist,
+        ledger: Array.isArray(d.ledger) ? d.ledger : state.bank.ledger,
+      };
+      if (state.open) {
+        renderWalletStrip();
+        if (state.tab === 'bank') renderBankTab();
+      }
     }),
     bus.on('inventory:update', (d) => {
       if (Array.isArray(d?.tools)) {
@@ -2644,7 +3261,11 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (Number.isFinite(d.x)) state.player.x = d.x;
       if (Number.isFinite(d.z)) state.player.z = d.z;
       if (Number.isFinite(d.yaw)) state.player.yaw = d.yaw;
-      if (state.open && (state.tab === 'davis' || state.tab === 'lore')) {
+      if (state.open && (state.tab === 'davis' || state.tab === 'lore' || state.tab === 'bank')) {
+        if (state.tab === 'bank') {
+          const activeInput = bodyEl.querySelector('[data-ap-bank-input]');
+          if (activeInput && document.activeElement === activeInput) return;
+        }
         const moved = !Number.isFinite(lastRenderPx)
           || Math.hypot(state.player.x - lastRenderPx, state.player.z - lastRenderPz) > 1.2
           || Math.abs(state.player.yaw - lastRenderYaw) > 0.14;
@@ -2656,7 +3277,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           lastRenderPz = state.player.z;
           lastRenderYaw = state.player.yaw;
           if (state.tab === 'davis') renderDavisTab();
-          else renderLoreTab();
+          else if (state.tab === 'lore') renderLoreTab();
+          else renderBankTab();
         }
       }
     }),
@@ -2876,6 +3498,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         state.heatStars = next;
         if (state.open && state.tab === 'davis') renderDavisTab();
         else if (state.open && state.tab === 'lore') renderLoreTab();
+        else if (state.open && state.tab === 'bank') renderBankTab();
       }
     }),
     bus.on('gps:pin', (d) => {
@@ -2884,6 +3507,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         : null;
       if (state.open && state.tab === 'davis') renderDavisTab();
       else if (state.open && state.tab === 'lore') renderLoreTab();
+      else if (state.open && state.tab === 'bank') renderBankTab();
     }),
     bus.on('garage:update', (d) => {
       if (!d) return;
@@ -2946,11 +3570,14 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }),
     bus.on('phone:toggle', () => toggle()),
     bus.on('phone:open', (d) => open(d?.tab)),
+    bus.on('atm:open', () => open('bank')),
+    bus.on('reels:open', () => open('reels')),
   ];
 
   bus.emit('egghead:requestProgress', {});
   bus.emit('career:requestState', {});
   bus.emit('sprint:requestState', {});
+  bus.emit('bank:requestState', {});
   render();
 
   return {
@@ -2961,6 +3588,9 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     dispose() {
       window.removeEventListener('keydown', onKeyDown);
       offs.forEach((f) => f());
+      bodyEl.classList.remove('ap-body--reels');
+      if (reels.isMounted()) reels.unmount();
+      reels.dispose();
       root.remove();
     },
   };

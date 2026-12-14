@@ -92,6 +92,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   phone = createPhone({
     bus: DavisBus,
     audio,
+    getCanvas: () => world.engine.canvas,
   });
 
   career.emitAll?.();
