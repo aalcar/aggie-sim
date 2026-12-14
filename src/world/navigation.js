@@ -1,3 +1,4 @@
+import {lobbyShell} from './lobbyShells.js';
 import { SPOTS } from '../crime/spots.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
 
@@ -27,7 +28,11 @@ export function navigation(map) {
   const grid = new Map();
   const anchors = [...SPOTS,...Object.values(CAMPUS_LANDMARKS).map(l=>latLonToWorld(l.lat,l.lon))];
   // Reserve approach space at locked gameplay coordinates only in play mode.
+  const lobbyIds={'Bainer Hall':618,'Kemper Hall':1063,'Katherine Esau Science Hall':1170};
   const buildings = map.buildings.map(b => {
+    // The city navigation outlines are rounded and less detailed than the UC survey.
+    const lobby=lobbyShell(lobbyIds[b[1]],b[2],1.2);
+    if(lobby) b=[b[0],b[1],lobby.cut,...b.slice(3)];
     const xs=b[2].map(p=>p[0]), zs=b[2].map(p=>p[1]);
     const left=Math.min(...xs)-4, right=Math.max(...xs)+4;
     const top=Math.min(...zs)-4, bottom=Math.max(...zs)+4;

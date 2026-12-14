@@ -88,7 +88,7 @@ export function createPlayerController({
 } = {}) {
   const spawn = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
   const sampleGround = (sx, sz, previousY=Infinity) => {
-    const h = scienceFloor(sx,sz) || terrain?.getGroundHeight?.(sx, sz, previousY);
+    const h = scienceFloor(sx,sz,previousY) || terrain?.getGroundHeight?.(sx, sz, previousY);
     return Number.isFinite(h) ? h : 0;
   };
   const checkWater = (wx, wz, gY) => {

@@ -1,3 +1,4 @@
+import {lobbyShell} from './lobbyShells.js';
 import {highwayRoads} from './sr113.js';
 import {village,bagginsEnd,cottage} from './neighborhoods.js';
 import {standaloneCampusModels,facadeProfile,campusWall} from './campusFacades.js';
@@ -1071,6 +1072,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     const shade = 0.92 + 0.08 * (nx * 0.6 + nz * 0.4);
     const shadedWall = wallCol.clone().multiplyScalar(shade);
 
+    if(bldg.lobby?.edges.has(i)) continue;
     // Main wall quad
     const lobby=study?.i===i;
     if(lobby){
@@ -1973,6 +1975,7 @@ export function createChunkManager(scene, terrain, lighting) {
       const baseY = sunken ? 0 : getGround(b.cx, b.cz);
       const hall=hallFinishes[b.campusId];
       if(hall) b.height=hall.height;
+      if(b.campusId===1170){ b.height=16.2; b.levels=3; }
       if(b.campusId===1125){ b.height=21.7; b.levels=3; }
       if(b.campusId===589){ b.height=3.45; b.levels=1; }
       if([588,157,805].includes(b.campusId)) b.height=b.campusId===588?6.48:5.56;
@@ -1992,7 +1995,8 @@ export function createChunkManager(scene, terrain, lighting) {
       // Full models supply their own walls and colliders in play mode.
       // Retain the survey extrusion only in the standalone GIS catalog.
       if (!isCampusOnlyMode && (standaloneCampusModels.has(b.campusId)||b.name==='Regal Davis Holiday')) continue;
-      buildings.push({ b:study ? {...b,study} : b, baseY });
+      const lobby=isCampusOnlyMode?null:lobbyShell(b.campusId,b.footprint);
+      buildings.push({ b:study||lobby ? {...b,study,lobby} : b, baseY });
       if (
         isValidCollider(b.aabb) &&
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
@@ -2006,7 +2010,10 @@ export function createChunkManager(scene, terrain, lighting) {
           topY: baseY + b.height,
           height: b.height + (sunken ? 3.6 : 0),
         };
-        if(study){
+        if(lobby){
+          registerCollider({...col,footprint:lobby.cut});
+          registerCollider({...col,baseY:baseY+lobby.height,height:b.height-lobby.height});
+        }else if(study){
           registerCollider({...col,footprint:study.ringCut});
           for(const obstacle of study.obstacles??[]){
             const xs=obstacle.footprint.map(p=>p[0]),zs=obstacle.footprint.map(p=>p[1]);

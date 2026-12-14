@@ -18,7 +18,7 @@ const finishes={
   653:['grove',0xa8b399,white],715:['grove',0xa8b399,white],
   757:['punched',0xe3d9c1,steel],1096:['brow',0xead8b6,red],
   1112:['clock',0xaa563e,white],1129:['arcade',0xded3bd,white],
-  1170:['atrium',0xe3d9c1,0xb45736]
+  1170:['esau',0xe3d9c1,0xb45736]
 };
 
 export function facadeProfile(b,palette){
@@ -57,6 +57,21 @@ export function campusWall(b,p,len,front,face,beam){
     face(s,.065,.04,top,.18,white);
     face(s,w*.36,.95,1.03,.2,white);
   };
+  if(kind==='esau'){
+    face(0,len,0,.86,.06,trim);
+    const bays=Math.floor(len/3.5);
+    for(let j=0;j<bays;j++){
+      const x=((j+.5)/bays-.5)*len;
+      for(let k=0;k<3;k++){
+        const y=2.72+k*5.1;
+        face(x,2.24,y-1.44,y+1.44,.09,trim);
+        face(x,1.86,y-1.27,y+1.27,.11,steel);
+        face(x,.065,y-1.27,y+1.27,.13,white);
+        face(x,1.85,y+.55,y+.62,.13,white);
+      }
+    }
+    return;
+  }
   if(kind==='grove'){
     const eave=h-.48;
     for(let s=.24-len/2;s<len/2;s+=.48) face(s,.038,.25,eave,.048,0x798b76);
