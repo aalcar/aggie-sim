@@ -72,6 +72,8 @@ import * as b62 from './b62_currant_hall.js';
 import * as b63 from './b63_aggie_stadium.js';
 import * as b64 from './b64_dobbins.js';
 import * as b65 from './b65_welch.js';
+import * as b66 from './b66_utility_tower.js';
+import * as b67 from './b67_unitrans_maintenance.js';
 
 export const ALL_BUILDINGS = Object.freeze([
   b01,
@@ -134,7 +136,7 @@ export const ALL_BUILDINGS = Object.freeze([
   b58,
   b59,
   b60,
-  b61,b62,b63,b64,b65,
+  b61,b62,b63,b64,b65,b66,b67,
 ]);
 
 const EGGHEAD_ZONE_IDS = new Set([

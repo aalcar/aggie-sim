@@ -82,6 +82,11 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['Unitrans Maintenance Facility',[-900,4,1036],[-943,13,1003]],
+    ['Unitrans service bays',[-906,2.4,1018],[-924,2.5,1023]],
+    ['Unitrans bus yard',[-892,2,1041],[-849,76,1121]],
+    ['Domestic water tower',[-123,28,756],[-147,26,819]],
+    ['Touchdown Tower',[-849,28,442],[-888,24,488]],
     ['Shields Oak Grove',[-1292,1,1460],[-1362,181,1633]],
     ['White Flower Garden',[-1119,3,1401],[-1085,33,1445]],
     ['Western basin',[-1188,0,1599],[-1181,74,1688]],
