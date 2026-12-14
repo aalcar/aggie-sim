@@ -597,7 +597,7 @@ function injectStyles() {
 export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   injectStyles();
 
-  const TABLE_GAME_IDS = new Set(['BLACKJACK', 'POKER', 'POKER_HOLDEM', 'POKER_DRAW', 'ROULETTE', 'DICE', 'CRASH']);
+  const TABLE_GAME_IDS = new Set(['BLACKJACK', 'POKER', 'POKER_HOLDEM', 'POKER_DRAW', 'ROULETTE', 'DICE', 'CRASH', 'DERBY']);
 
   const state = {
     open: false,
@@ -633,6 +633,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
           <button type="button" class="as-slots-tab" data-sl-game="ROULETTE">🎡 Roulette</button>
           <button type="button" class="as-slots-tab" data-sl-game="DICE">🎲 Dice</button>
           <button type="button" class="as-slots-tab" data-sl-game="CRASH">🚀 Crash</button>
+          <button type="button" class="as-slots-tab" data-sl-game="DERBY">🏇 Derby</button>
         </div>
         <button type="button" class="as-slots-close" data-sl-close aria-label="Close Slots">✕</button>
       </div>

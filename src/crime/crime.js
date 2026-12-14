@@ -30,8 +30,15 @@ export const CRIME_TUNING = {
   doubleHaulWindowS: 30,
 };
 
+const ACHIEVED_KEY = 'davisSim.crimeAchieved.v1';
+
 const hourInWindow = (h) => h >= CLOCK_CONFIG.robberyStartHour && h < CLOCK_CONFIG.robberyEndHour;
 const randInt = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
+/**
+ * @param {number} baseMs
+ * @param {number} mult
+ */
+const calcEffectiveHoldMs = (baseMs, mult) => (baseMs > 0 ? Math.max(220, Math.round(baseMs * mult)) : 0);
 
 /**
  * @typedef {{ storeId: string, phase: string, secondsLeft: number, ripMs?: number, alarm?: boolean, lastEmit?: number, chained?: boolean }} Heist
@@ -40,9 +47,9 @@ const randInt = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
  */
 
 /**
- * @param {{ bus?: import('./wallet.js').Bus, rng?: () => number, wallet?: ReturnType<typeof sharedWallet>, tuning?: typeof CRIME_TUNING }} [opts]
+ * @param {{ bus?: import('./wallet.js').Bus, rng?: () => number, wallet?: ReturnType<typeof sharedWallet>, tuning?: typeof CRIME_TUNING, storage?: import('./wallet.js').KV | null }} [opts]
  */
-export function createCrime({ bus = DavisBus, rng = Math.random, wallet = sharedWallet(), tuning = CRIME_TUNING } = {}) {
+export function createCrime({ bus = DavisBus, rng = Math.random, wallet = sharedWallet(), tuning = CRIME_TUNING, storage = null } = {}) {
   const player = { x: RESPAWN.x, z: RESPAWN.z };
   let hour = CLOCK_CONFIG.startingHour, clockT = 0;
   let eDown = false, eLatch = false;
@@ -67,7 +74,45 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
   /** @type {{ id: string, kind: string, x: number, z: number, radius: number, name: string, cowIndex: number }[]} live herd from 'cows:update' */
   let liveCows = [];
   const camsTripped = new Set();
+  /** @type {Set<string>} */
   const achieved = new Set();
+  try {
+    const rawAchieved = storage ? JSON.parse(storage.getItem(ACHIEVED_KEY) || '[]') : [];
+    if (Array.isArray(rawAchieved)) {
+      for (const id of rawAchieved) {
+        if (typeof id === 'string' && id) achieved.add(id);
+      }
+    }
+  } catch { /* corrupt save: start fresh */ }
+
+  let holdDurationMult = 1;
+  /** @param {number} baseMs */
+  const effectiveHoldMs = (baseMs) => calcEffectiveHoldMs(baseMs, holdDurationMult);
+
+  const fenceSpot = SPOTS.find((s) => s.id === 'ARBORETUM_FENCE') ?? null;
+  const chopSpot = SPOTS.find((s) => s.id === 'DEPOT_CHOP') ?? null;
+  /** @type {string | null} */
+  let autoGetawayPinId = null;
+
+  /**
+   * @param {string} id
+   * @param {string} name
+   * @param {Spot | null} spot
+   * @param {string} tone
+   */
+  const pinGetaway = (id, name, spot, tone) => {
+    if (!spot) return;
+    autoGetawayPinId = id;
+    bus.emit('gps:pin', { id, name, x: spot.x, z: spot.z, tone, autoGetaway: true });
+  };
+
+  /** @param {string | null} expectedId */
+  const clearAutoGetawayPin = (expectedId) => {
+    if ((!expectedId && autoGetawayPinId) || (expectedId && autoGetawayPinId === expectedId)) {
+      autoGetawayPinId = null;
+      bus.emit('gps:pin', /** @type {any} */ (null));
+    }
+  };
 
   const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
   const isNight = () => hourInWindow(hour);
@@ -86,7 +131,15 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     wallet.setUnbanked(getRegisterComboTotal() + bikeVal);
   };
   const done = (kind, extra = {}) => bus.emit('crime:done', { kind, night: isNight(), ...extra });
-  const achieve = (id, name) => { if (!achieved.has(id)) { achieved.add(id); bus.emit('achievement:unlock', { id, name }); } };
+  const achieve = (id, name) => {
+    if (!achieved.has(id)) {
+      achieved.add(id);
+      if (storage) {
+        try { storage.setItem(ACHIEVED_KEY, JSON.stringify([...achieved])); } catch { /* quota/private mode */ }
+      }
+      bus.emit('achievement:unlock', { id, name });
+    }
+  };
   const emitHeist = () => heist && bus.emit('heist:state', {
     storeId: heist.storeId,
     phase: heist.phase,
@@ -125,6 +178,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       wallet.spend(fine);
       bus.emit('heist:state', { storeId: heist?.storeId ?? null, phase: 'IDLE', secondsLeft: 0, lootValue: 0 });
       heist = null;
+      clearAutoGetawayPin(null);
       player.x = RESPAWN.x; player.z = RESPAWN.z;
       bus.emit('player:respawn', { x: RESPAWN.x, z: RESPAWN.z });
       toast(`Loot seized. $${fine} citation.`, 'bad');
@@ -229,6 +283,7 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     syncLoot();
     emitHeist();
     done('RIP', { storeId: store.id, value });
+    pinGetaway('AUTO_ARBORETUM_FENCE', 'Arboretum Culvert Fence (Crack Register)', fenceSpot, 'emerald');
     if (regs.length >= 2) {
       const comboTotal = getRegisterComboTotal();
       const canMore = isNight() && !chainAlarmTripped && chainWindowLeft > 2 && regs.length < 4;
@@ -261,6 +316,9 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     syncLoot();
     toast(`Bike liberated (~$${value}). Chop it at the Train Depot.`, 'good');
     done('BIKE_CUT', { value });
+    if (carriedRegisters().length === 0) {
+      pinGetaway('AUTO_DEPOT_CHOP', 'Davis Train Depot Chop Shop', chopSpot, 'gold');
+    }
     if (rng() < (isNight() ? tuning.cutWitnessChance.night : tuning.cutWitnessChance.day)) { heat.atLeast(1); toast('Someone yelled "THAT\'S MY BIKE". 1★', 'bad'); }
   }
 
@@ -289,6 +347,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     if (payout >= 1100) achieve('BIG_REGISTER', 'The $1,100 Register');
     if (count >= 2) achieve('G_STREET_DOUBLE', 'G Street Double-Dipper');
     if (count >= 3) achieve('G_STREET_SWEEP', 'Midnight G Street Kingpin');
+    if (bikes().length > 0) pinGetaway('AUTO_DEPOT_CHOP', 'Davis Train Depot Chop Shop', chopSpot, 'gold');
+    else clearAutoGetawayPin('AUTO_ARBORETUM_FENCE');
   }
 
   function chop() {
@@ -297,6 +357,8 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     wallet.add(total); syncLoot();
     toast(`Chopped. +$${total} AggieBucks.`, 'good');
     done('CHOP', { value: total });
+    if (carriedRegisters().length > 0) pinGetaway('AUTO_ARBORETUM_FENCE', 'Arboretum Culvert Fence (Crack Register)', fenceSpot, 'emerald');
+    else clearAutoGetawayPin('AUTO_DEPOT_CHOP');
   }
 
   function passBills(spot) {
@@ -459,11 +521,12 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     }
 
     const near = nearest();
-    const key = near ? `${near.spot.id}|${near.spec.label}` : '';
+    const reqMs = near ? effectiveHoldMs(near.spec.holdMs) : 0;
+    const key = near ? `${near.spot.id}|${near.spec.label}|${reqMs}` : '';
     if (key !== lastPromptKey) {
       lastPromptKey = key;
       bus.emit('interact:prompt', near
-        ? { targetId: near.spot.id, label: near.spec.label, key: 'E', holdDurationMs: near.spec.holdMs }
+        ? { targetId: near.spot.id, label: near.spec.label, key: 'E', holdDurationMs: reqMs }
         : { targetId: null, label: '', key: 'E', holdDurationMs: 0 });
     }
 
@@ -474,12 +537,12 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
       let progress;
       if (near.spec.rip && heist) {
         heist.ripMs = (heist.ripMs ?? 0) + dt * 1000;
-        progress = Math.min(1, heist.ripMs / near.spec.holdMs);
+        progress = reqMs > 0 ? Math.min(1, heist.ripMs / reqMs) : 1;
         bus.emit('interact:progress', { targetId: near.spot.id, progress });
         if (progress >= 1) { completeRip(heist); hold = { id: null, ms: 0 }; eLatch = true; }
       } else {
         hold.ms += dt * 1000;
-        progress = Math.min(1, hold.ms / near.spec.holdMs);
+        progress = reqMs > 0 ? Math.min(1, hold.ms / reqMs) : 1;
         bus.emit('interact:progress', { targetId: near.spot.id, progress });
         if (progress >= 1) { near.spec.act?.(); hold = { id: null, ms: 0 }; eLatch = true; }
       }
@@ -521,6 +584,26 @@ export function createCrime({ bus = DavisBus, rng = Math.random, wallet = shared
     bus.on('ads:watch', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = true; }),
     bus.on('ads:failed', (d) => { if (bust && d?.placementId === AD_PLACEMENTS.REWARDED_INSTANT_BAIL.placementId) bust.adPlaying = false; }),
     bus.on('rank:update', (d) => { if (Number.isFinite(d?.lootMultiplier)) lootBonus = d.lootMultiplier; }),
+    bus.on('perks:update', (d) => {
+      if (d?.holdDurationMult != null && Number.isFinite(Number(d.holdDurationMult))) {
+        holdDurationMult = Math.max(0.6, Math.min(1, Number(d.holdDurationMult)));
+      }
+    }),
+    bus.on('gps:pin', (d) => {
+      if (!d) autoGetawayPinId = null;
+      else if (d.autoGetaway) autoGetawayPinId = String(d.id || '');
+      else autoGetawayPinId = null;
+    }),
+    bus.on('sprint:complete', (d) => {
+      const cash = Math.max(0, Math.min(2500, Math.round(Number(d?.rewardCash) || 0)));
+      if (cash > 0) wallet.add(cash);
+    }),
+    bus.on('campusEvent:reward', (d) => {
+      const cash = Math.max(0, Math.min(2500, Math.round(Number(d?.cash) || 0)));
+      const spins = Math.max(0, Math.min(10, Math.round(Number(d?.spins) || 0)));
+      if (cash > 0) wallet.add(cash);
+      if (spins > 0) wallet.addSpins(spins);
+    }),
     bus.on('garage:update', (d) => { equippedBikeSpec = d?.bikeSpec ?? null; refreshSpeed(); }),
     bus.on('turkey:splat', (d) => {
       const reward = Math.min(60, 10 + Math.max(1, Math.round(Number(d?.combo) || 1)) * 5);
@@ -688,7 +771,7 @@ const isCrimeTyping = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)
 
 /** Browser boot: keyboard E/Q + rAF loop. Returns the crime instance. */
 export function startCrime() {
-  const crime = createCrime();
+  const crime = createCrime({ storage: globalThis.localStorage });
   crime.missions = createMissions(); // after crime so its first 'rank:update' sets the loot bonus
   crime.garage = createGarage();
   crime.lore = createLore();

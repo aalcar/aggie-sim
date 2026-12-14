@@ -896,21 +896,41 @@ function buildEggheadSculptureAssembly(id, kit, { scale = 1, glowingMrakEye = fa
 }
 
 /** @param {any} d */
-function matchPinnedEgghead(d) {
-  if (!d) return null;
+function matchPinnedWaypoint(d) {
+  if (!d || d.clear) return null;
   const rawId = String(d.id || '');
-  if (rawId === 'final_egghead_raid') {
-    return { x: EGGHEAD_BY_ID.FINAL_OMEGA.x, z: EGGHEAD_BY_ID.FINAL_OMEGA.z };
-  }
   const stripped = rawId.replace(/^(POI_)?EGGHEAD_/, '');
   const byId = EGGHEAD_BY_ID[/** @type {import('./egghead_data.js').EggheadBossId} */ (stripped)];
-  if (byId) return { x: byId.x, z: byId.z };
-  const x = Number(d.x);
-  const z = Number(d.z);
-  if (Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) < 5000) {
-    return { x, z };
+
+  let x = Number(d.x);
+  let z = Number(d.z);
+  let isEgghead = false;
+  if (rawId === 'final_egghead_raid') {
+    x = EGGHEAD_BY_ID.FINAL_OMEGA.x;
+    z = EGGHEAD_BY_ID.FINAL_OMEGA.z;
+    isEgghead = true;
+  } else if (byId) {
+    x = byId.x;
+    z = byId.z;
+    isEgghead = true;
+  } else if (rawId.includes('EGGHEAD')) {
+    isEgghead = true;
   }
-  return null;
+
+  if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) >= 5000) {
+    return null;
+  }
+
+  const tone = typeof d.tone === 'string' ? d.tone : '';
+  const isSprint = Boolean(d.autoSprint) || rawId.startsWith('sprint_') || rawId.startsWith('SPRINT_');
+  let color = 0x00f5d4;
+  if (tone === 'emerald' || rawId === 'AUTO_ARBORETUM_FENCE') {
+    color = 0x10b981;
+  } else if (isEgghead || isSprint || rawId === 'AUTO_DEPOT_CHOP' || tone === 'gold') {
+    color = 0xffbf00;
+  }
+
+  return { x, z, color, autoSprint: Boolean(d.autoSprint) };
 }
 
 /**
@@ -1009,7 +1029,7 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
   let visitedMask = loadSavedMask();
   let pilgrimUnlocked = visitedMask === ALL_SEALS_MASK;
   let bossActive = false;
-  /** @type {{ x: number, z: number } | null} */
+  /** @type {{ x: number, z: number, color: number, autoSprint: boolean } | null} */
   let pinnedTarget = null;
 
   function emitVisitedProgress() {
@@ -1197,7 +1217,7 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
 
     if (pinnedTarget && showWaypoints) {
       const pDistSq = (px - pinnedTarget.x) ** 2 + (pz - pinnedTarget.z) ** 2;
-      if (pDistSq <= 49) {
+      if (!pinnedTarget.autoSprint && pDistSq <= 49) {
         pinnedTarget = null;
         pillarGroup.visible = false;
       } else {
@@ -1241,7 +1261,11 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
       emitVisitedProgress();
     }),
     bus.on('gps:pin', (d) => {
-      pinnedTarget = matchPinnedEgghead(d);
+      pinnedTarget = matchPinnedWaypoint(d);
+      if (pinnedTarget) {
+        pillarBeamMat.color.setHex(pinnedTarget.color);
+        pillarRingMat.color.setHex(pinnedTarget.color);
+      }
       if (!pinnedTarget || !showWaypoints) pillarGroup.visible = false;
     }),
     bus.on('ui:navPrefs', (d) => {

@@ -199,6 +199,8 @@ export function createPlayerController({
   /** @type {any} */
   let hoodieColorVal = null;
   let accessoryId = 'none';
+  let underglowColor = 'cyan';
+  let underglowHex = 0x00e5ff;
 
   // Real 3D bike lights state (auto-on at dusk & night unless toggled manually)
   let lightsOn = false;
@@ -219,6 +221,7 @@ export function createPlayerController({
   let virtualThrottle = 0;
   const camFwd = new THREE.Vector3();
   const camRight = new THREE.Vector3();
+  const camForwardScratch = new THREE.Vector3();
 
   const stunts = createStuntSystem({
     bus,
@@ -249,6 +252,28 @@ export function createPlayerController({
       accessoryId,
       bikeColorVal,
       hoodieColorVal,
+      underglowColor,
+      underglowHex,
+    });
+  }
+
+  /** @param {boolean} [isBikingOverride] */
+  function emitPlayerMove(isBikingOverride) {
+    let cameraYaw = phys.yaw;
+    if (engine?.camera?.getWorldDirection) {
+      engine.camera.getWorldDirection(camForwardScratch);
+      cameraYaw = Math.atan2(-camForwardScratch.x, -camForwardScratch.z);
+    }
+    bus.emit('player:move', {
+      x: phys.x,
+      y: phys.y,
+      z: phys.z,
+      yaw: phys.yaw,
+      cameraYaw,
+      isBiking: isBikingOverride !== undefined ? isBikingOverride : phys.isBiking,
+      speed: Math.hypot(phys.vx, phys.vz),
+      carryingRegisterId,
+      heatStars,
     });
   }
 
@@ -518,15 +543,7 @@ export function createPlayerController({
       [0.35, 0.65],
       true,
     );
-    bus.emit('player:move', {
-      x: phys.x,
-      y: phys.y,
-      z: phys.z,
-      yaw: phys.yaw,
-      isBiking: phys.isBiking,
-      carryingRegisterId,
-      heatStars,
-    });
+    emitPlayerMove();
     return true;
   }
 
@@ -835,7 +852,16 @@ export function createPlayerController({
       if (d.accessory !== undefined) {
         accessoryId = typeof d.accessory === 'string' ? d.accessory.trim().toLowerCase() : 'none';
       }
+      if (d.underglowColor !== undefined) {
+        underglowColor = d.underglowColor || 'cyan';
+      }
+      if (d.underglowHex !== undefined) {
+        underglowHex = Number.isFinite(d.underglowHex) ? d.underglowHex : 0x00e5ff;
+      }
       applyGarageVisuals();
+    }),
+    bus.on('perks:update', (d) => {
+      stunts.setComboBonusSeconds?.(d?.comboBonusSeconds);
     }),
     bus.on('heist:state', (d) => {
       const phase = d?.phase;
@@ -956,10 +982,7 @@ export function createPlayerController({
         phys.yaw = frame.yaw;
         phys.y = sampleGround(phys.x, phys.z);
         bus.emit('unitrans:motion', Object.assign({}, frame, { line: trip.route.line }));
-        bus.emit('player:move', {
-          x: phys.x, y: phys.y, z: phys.z, yaw: phys.yaw,
-          isBiking: false, carryingRegisterId, heatStars,
-        });
+        emitPlayerMove(false);
         return true;
       }
       phys.x = trip.destination.x;
@@ -979,10 +1002,7 @@ export function createPlayerController({
         phys.z = frame.z;
         phys.y = 2;
         bus.emit('rail:motion', Object.assign({ active: true }, frame));
-        bus.emit('player:move', {
-          x: phys.x, y: phys.y, z: phys.z, yaw: phys.yaw,
-          isBiking: false, carryingRegisterId, heatStars,
-        });
+        emitPlayerMove(false);
         return true;
       }
       const destination = STOPS[1 - ride.from];
@@ -1390,15 +1410,7 @@ export function createPlayerController({
           },
           pose,
         );
-        bus.emit('player:move', {
-          x: phys.x,
-          y: phys.y,
-          z: phys.z,
-          yaw: phys.yaw,
-          isBiking: phys.isBiking,
-          carryingRegisterId,
-          heatStars,
-        });
+        emitPlayerMove();
         return;
       }
     }
@@ -1592,15 +1604,7 @@ export function createPlayerController({
       pose,
     );
 
-    bus.emit('player:move', {
-      x: phys.x,
-      y: phys.y,
-      z: phys.z,
-      yaw: phys.yaw,
-      isBiking: phys.isBiking,
-      carryingRegisterId,
-      heatStars,
-    });
+    emitPlayerMove();
   }
 
   function getState() {

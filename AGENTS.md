@@ -90,9 +90,29 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `buildings:progress` | world (buildings) | `{ count, total, interactedIds?, catalog? }` — count, IDs & 65-landmark explorer catalog for `CAMPUS_ARCHITECT_*` |
 | `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
 | `ui:navPrefs` | UI (hud/phone) | `{ showWaypoints, showArrow }` — toggles waypoint sky-beams/HUD pill and overhead 3D arrow |
-| `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH', action, ... }` — dispatches Speakeasy table/arcade action |
-| `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash }` — synced Speakeasy table state |
-| `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, or Crash |
+| `casino:tableAction` | UI (table_games_ui) | `{ game: 'BLACKJACK'\|'POKER'\|'ROULETTE'\|'DICE'\|'CRASH'\|'DERBY', action, ... }` — dispatches Speakeasy table/arcade action |
+| `casino:tableState` | casino | `{ lastEventGame, aggieBucks, blackjack, poker, roulette, dice, crash, derby }` — synced Speakeasy table & derby state |
+| `casino:open` | UI / world | `{ gameId }` — opens Speakeasy casino modal directly to Blackjack, Poker, Roulette, Dice, Crash, or Derby |
+| `casino:derbyResult` | casino | `{ raceId, mode, bet, payout, won }` — emitted when a Tercero Cow / Dachshund Derby race resolves |
+| `career:update` | UI (career) | `{ unlockedIds, stats, lastDailySpinDay, perks, dailySpinsClaimable }` — synced persistent Career Dossier & unlocked trophies |
+| `career:requestState` | UI (phone) | `{}` — asks career tracker to re-emit `perks:update` and `career:update` |
+| `perks:update` | UI (career) | `{ trophyCount, tierBadge, tierTitle, holdDurationMult, comboBonusSeconds, dailyFreeSpins, nextMilestone }` — active Trophy Milestone Perks |
+| `perks:claimDailySpins` | UI (phone) | `{}` — claims once-per-day Trophy VIP free spins reward |
+| `perks:grantSpins` | UI (career) | `{ spins }` — grants claimed daily VIP free spins to wallet via casino |
+| `sprint:start` | UI (phone) / admin | `{ courseId, warp? }` — starts timed campus bike sprint (optional safe warp to Start Arch) |
+| `sprint:cancel` | UI (hud) / admin | `{}` — cancels active timed bike sprint |
+| `sprint:requestState` | UI (phone) | `{}` — asks sprints module to emit `sprint:catalog` |
+| `sprint:catalog` | world (sprints) | `{ courses, personalBests, lobbyRecords, activeSprint, activeEvent }` — sprint courses, PBs & P2P lobby records |
+| `sprint:state` | world (sprints) | `{ active, courseId?, courseName?, cpIndex?, cpCount?, elapsedMs?, stuntBonusMs?, bestTimeMs?, medalTargetMs? }` — live 10Hz sprint split HUD state |
+| `sprint:complete` | world (sprints) | `{ courseId, courseName, timeMs, rawMs, stuntBonusMs, medal, rewardCash, isPersonalBest }` — completed sprint payouts & PB telemetry |
+| `sprint:record` | world (sprints) | `{ courseId, courseName, timeMs, medal }` — net relays sprint PB/records to lobby peers |
+| `sprint:remoteRecord` | net | `{ peerId, by, courseId, courseName, timeMs, medal, isLobbyRecord, bestTimeMs }` — remote peer sprint record callout |
+| `campusEvent:trigger` | UI (phone) / admin | `{ kind: 'DACHSHUND_DASH'\|'GOLDEN_STAMPEDE', warp? }` — launches Picnic Day Dachshund Dash or Golden Cow Stampede |
+| `campusEvent:cancel` | UI (hud) | `{}` — cancels active campus mini-event |
+| `campusEvent:state` | world (sprints) | `{ active, kind?, name?, timeLeftS?, collected?, bonusClaimed? }` — live campus mini-event HUD status |
+| `campusEvent:reward` | world (sprints) | `{ kind, reason?, cash?, spins?, points? }` — awards cash & free spins for campus mini-event ribbons/orbs |
+| `campusEvent:sync` | world (sprints) | `{ kind, action: 'start'\|'win', eventId?, seed?, score?, cash? }` — relays campus mini-event starts/wins to peers |
+| `campusEvent:remoteSync` | net | `{ peerId, by, kind, action, eventId, seed, score, cash }` — incoming peer campus mini-event sync |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

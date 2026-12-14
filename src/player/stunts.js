@@ -83,6 +83,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
   let touchManualTimer = 0;
 
   // Freestyle Combo Chain
+  let activeComboWindowS = COMBO_WINDOW_S;
   let comboActive = false;
   let comboPoints = 0;
   let comboMult = 1;
@@ -157,7 +158,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
       points: comboPoints,
       multiplier: comboMult,
       totalScore,
-      timerRatio: clamp(comboTimer / COMBO_WINDOW_S, 0, 1),
+      timerRatio: clamp(comboTimer / activeComboWindowS, 0, 1),
       chainText: comboChain.slice(-6).join(' + '),
       grade: comboLastGrade,
     });
@@ -231,7 +232,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
     const multStep = Math.max(1, keysList.length);
     comboMult = comboChain.length === 0 ? Math.min(12, 1 + (multStep - 1)) : Math.min(12, comboMult + multStep);
     comboPoints += scaledPts;
-    comboTimer = COMBO_WINDOW_S;
+    comboTimer = activeComboWindowS;
     comboEmitTimer = 0;
     comboChain.push(chainLabel);
     comboLastGrade = grade;
@@ -703,7 +704,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
     phys.isGrounded = false;
 
     if (comboActive) {
-      comboTimer = COMBO_WINDOW_S;
+      comboTimer = activeComboWindowS;
       grindState.tickAccum += dt;
       if (grindState.tickAccum >= 0.25) {
         grindState.tickAccum -= 0.25;
@@ -1298,8 +1299,18 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
     }
   }
 
+  /**
+   * Adjust the freestyle combo expiration window by an active perk bonus (seconds).
+   * @param {number | undefined} [sec]
+   */
+  function setComboBonusSeconds(sec) {
+    const bonus = Math.max(0, Math.min(3.5, Number(sec) || 0));
+    activeComboWindowS = COMBO_WINDOW_S + bonus;
+  }
+
   return {
     airStunt,
+    setComboBonusSeconds,
     resetDriftState,
     resetAirStunt,
     resetTrickAnimations,

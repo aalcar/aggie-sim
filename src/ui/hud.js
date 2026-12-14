@@ -22,6 +22,98 @@ const HEIST_RING_C = 2 * Math.PI * HEIST_RING_R;
 
 const HOLD_RING_R = 16;
 const HOLD_RING_C = 2 * Math.PI * HOLD_RING_R;
+const HUD_EXTRA_STYLE_ID = 'hud-compass-activity-styles';
+
+function injectHudExtraStyles() {
+  if (typeof document === 'undefined' || document.getElementById(HUD_EXTRA_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = HUD_EXTRA_STYLE_ID;
+  style.textContent = `
+    .hud-objective-compass {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(90, 200, 250, 0.16);
+      border: 1px solid rgba(90, 200, 250, 0.42);
+      color: #7dd3fc;
+      flex-shrink: 0;
+      transition: transform 0.08s linear;
+    }
+    .hud-objective-compass.hidden {
+      display: none;
+    }
+    .hud-objective-getaway {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 69, 58, 0.28);
+      border: 1px solid rgba(255, 69, 58, 0.65);
+      color: #fecaca;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .hud-activity {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: min(460px, 88vw);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(13, 19, 33, 0.78);
+      border: 1px solid rgba(255, 191, 0, 0.42);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      font-size: 12px;
+      font-weight: 600;
+      color: #f8fafc;
+      font-variant-numeric: tabular-nums;
+    }
+    .hud-activity.is-event {
+      border-color: rgba(52, 199, 89, 0.5);
+      background: rgba(10, 30, 20, 0.82);
+    }
+    .hud-activity-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hud-activity-bonus {
+      color: #6ee7b7;
+      font-weight: 700;
+    }
+    .hud-activity-cancel {
+      pointer-events: auto;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .hud-activity-cancel:hover {
+      background: rgba(255, 69, 58, 0.35);
+      border-color: rgba(255, 69, 58, 0.65);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+/** @param {number} ms */
+function formatSplitMs(ms) {
+  const totalMs = Math.max(0, Math.round(Number(ms) || 0));
+  const mins = Math.floor(totalMs / 60000);
+  const secs = ((totalMs % 60000) / 1000).toFixed(1).padStart(4, '0');
+  return `${String(mins).padStart(2, '0')}:${secs}`;
+}
 
 function formatClock(hourFloat) {
   const hNorm = ((Number(hourFloat) || 0) % 24 + 24) % 24;
@@ -199,6 +291,7 @@ export function createHud({
   onToggleMap = null,
   onToggleBike = null,
 } = {}) {
+  injectHudExtraStyles();
   const mount = document.getElementById('ui-root') || document.body;
 
   const savedQuality = (() => {
@@ -256,10 +349,13 @@ export function createHud({
     cowCombo: 0,
     lastCowTipMs: 0,
     splashOpen: true,
-    gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
-    objective: /** @type {{ label: string, targetName: string, distance: number | null, tone: string, isPinned: boolean, pinned?: boolean, customPin?: boolean } | null} */ (null),
+    gpsPin: /** @type {{ id: string, name: string, x: number, z: number, tone: string, autoGetaway: boolean } | null} */ (null),
+    objective: /** @type {{ label: string, targetName: string, distance: number | null, x: number | null, z: number | null, autoGetaway: boolean, tone: string, isPinned: boolean, pinned?: boolean, customPin?: boolean } | null} */ (null),
     hasWorldObjective: false,
     playerPos: { x: 0, z: 0 },
+    cameraYaw: 0,
+    activeSprint: /** @type {Record<string, any> | null} */ (null),
+    activeEvent: /** @type {Record<string, any> | null} */ (null),
     radioPlaying: false,
     radioTrack: 'KDVS 90.3 FM',
     lightsOn: false,
@@ -431,9 +527,19 @@ export function createHud({
 
       <div class="hud-objective hidden" id="hud-objective">
         <span class="hud-objective-icon" id="hud-objective-icon">🎯</span>
+        <span class="hud-objective-compass hidden" id="hud-objective-compass" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" focusable="false">
+            <path d="M8 1.5L13 13.5L8 10.6L3 13.5Z" fill="currentColor"></path>
+          </svg>
+        </span>
         <span class="hud-objective-text" id="hud-objective-text"></span>
         <button type="button" class="hud-objective-clear hidden" id="hud-objective-clear" title="Clear GPS Pin" aria-label="Clear GPS Pin">✕</button>
         <button type="button" class="hud-objective-clear" id="hud-objective-hide" title="Hide Waypoints (Y)" aria-label="Hide Waypoints">👁️</button>
+      </div>
+
+      <div class="hud-activity hidden" id="hud-activity" aria-live="polite">
+        <span class="hud-activity-text" id="hud-activity-text"></span>
+        <button type="button" class="hud-activity-cancel" id="hud-activity-cancel" title="Cancel active run">✕ Cancel</button>
       </div>
 
       <div class="hud-heist-ring-wrap hidden" id="hud-heist-ring">
@@ -659,9 +765,13 @@ export function createHud({
   const speedlinesEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-speedlines'));
   const objectiveEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective'));
   const objectiveIconEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-icon'));
+  const objectiveCompassEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-compass'));
   const objectiveTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-text'));
   const objectiveClearBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-clear'));
   const objectiveHideBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-objective-hide'));
+  const activityEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity'));
+  const activityTextEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity-text'));
+  const activityCancelBtn = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-activity-cancel'));
   const stuntFeedEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-stunt-feed'));
   const comboMeterEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-meter'));
   const comboMultEl = /** @type {HTMLElement} */ (hudEl.querySelector('#hud-combo-mult'));
@@ -1049,13 +1159,15 @@ export function createHud({
     const pin = state.gpsPin;
     let obj = state.objective;
 
-    if (!obj && pin) {
-      const dist = Math.hypot(pin.x - state.playerPos.x, pin.z - state.playerPos.z);
+    if (pin) {
       obj = {
-        label: 'GPS Pin',
+        label: pin.autoGetaway ? 'Escape Getaway' : 'GPS Pin',
         targetName: pin.name || 'Waypoint',
-        distance: dist,
-        tone: 'cyan',
+        distance: null,
+        x: pin.x,
+        z: pin.z,
+        autoGetaway: pin.autoGetaway,
+        tone: pin.tone || 'cyan',
         isPinned: true,
       };
     }
@@ -1065,8 +1177,18 @@ export function createHud({
       return;
     }
 
+    const tx = pin && Number.isFinite(pin.x) ? pin.x : (Number.isFinite(obj.x) ? obj.x : null);
+    const tz = pin && Number.isFinite(pin.z) ? pin.z : (Number.isFinite(obj.z) ? obj.z : null);
+    const px = state.playerPos.x;
+    const pz = state.playerPos.z;
+    const hasCoords = tx !== null && tz !== null && Number.isFinite(tx) && Number.isFinite(tz);
+    const liveDist = hasCoords
+      ? Math.hypot(tx - px, tz - pz)
+      : (Number.isFinite(Number(obj.distance)) ? Number(obj.distance) : null);
+
     const isPinned = Boolean(pin || obj.isPinned || obj.pinned || obj.customPin);
-    const toneRaw = String(obj.tone || (isPinned ? 'cyan' : 'info')).toLowerCase();
+    const isAutoGetaway = Boolean(pin?.autoGetaway || obj.autoGetaway);
+    const toneRaw = String(pin?.tone || obj.tone || (isPinned ? 'cyan' : 'info')).toLowerCase();
     objectiveEl.className = 'hud-objective';
     if (toneRaw === 'gold') {
       objectiveEl.classList.add('hud-objective--gold');
@@ -1080,25 +1202,85 @@ export function createHud({
 
     objectiveIconEl.textContent = isPinned ? '📍' : '🎯';
 
+    if (state.showArrow && hasCoords) {
+      const dx = tx - px;
+      const dz = tz - pz;
+      const yaw = Number.isFinite(state.cameraYaw) ? state.cameraYaw : 0;
+      const fwdDot = -dx * Math.sin(yaw) - dz * Math.cos(yaw);
+      const rightDot = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+      const relClockRad = Math.atan2(rightDot, fwdDot);
+      const deg = Math.hypot(dx, dz) < 0.01 ? 0 : Math.round((relClockRad * 180) / Math.PI);
+      objectiveCompassEl.classList.remove('hidden');
+      objectiveCompassEl.style.transform = `rotate(${deg}deg)`;
+    } else {
+      objectiveCompassEl.classList.add('hidden');
+    }
+
     const label = String(obj.label || '').trim();
     const targetName = String(obj.targetName || '').trim();
     const parts = [];
-    if (label && targetName && !label.toLowerCase().includes(targetName.toLowerCase())) {
+    if (isAutoGetaway) {
+      parts.push('<span class="hud-objective-getaway">🚨 GETAWAY</span>');
+    }
+    if (!isAutoGetaway && label && targetName && !label.toLowerCase().includes(targetName.toLowerCase())) {
       parts.push(`<span>${escapeHtml(label)}</span>`);
       parts.push(`<span class="hud-objective-sep">•</span>`);
       parts.push(`<strong>${escapeHtml(targetName)}</strong>`);
     } else if (targetName) {
+      if (isAutoGetaway) parts.push('<span class="hud-objective-sep">•</span>');
       parts.push(`<strong>${escapeHtml(targetName)}</strong>`);
     } else if (label) {
       parts.push(`<strong>${escapeHtml(label)}</strong>`);
     }
-    if (Number.isFinite(Number(obj.distance))) {
+    if (liveDist !== null && Number.isFinite(liveDist)) {
       parts.push(`<span class="hud-objective-sep">•</span>`);
-      parts.push(`<span class="hud-objective-dist">${Math.max(0, Math.round(Number(obj.distance)))}m</span>`);
+      parts.push(`<span class="hud-objective-dist">${Math.max(0, Math.round(liveDist))}m</span>`);
     }
 
     objectiveTextEl.innerHTML = parts.join('');
     objectiveClearBtn.classList.toggle('hidden', !isPinned);
+  }
+
+  function renderActivity() {
+    const sprint = state.activeSprint;
+    const evt = state.activeEvent;
+
+    if (sprint?.active) {
+      const elapsedMs = Number(sprint.elapsedMs ?? (Number(sprint.elapsedSeconds) * 1000)) || 0;
+      const cpIdx = Math.max(0, Math.round(Number(sprint.checkpointIndex ?? sprint.cpIndex ?? sprint.checkpoint ?? 0)));
+      const cpTotal = Math.max(0, Math.round(Number(sprint.cpCount ?? sprint.checkpointCount ?? sprint.checkpointsTotal ?? sprint.totalCheckpoints ?? 0)));
+      const bonusSec = Number(sprint.stuntBonusSeconds ?? sprint.bonusSeconds ?? (Number(sprint.stuntBonusMs) / 1000)) || 0;
+      const parts = [
+        `🏁 ${escapeHtml(sprint.courseName || sprint.name || 'Bike Sprint')}`,
+        `<strong>${formatSplitMs(elapsedMs)}</strong>`,
+      ];
+      if (cpTotal > 0) parts.push(`CP ${Math.min(cpTotal, cpIdx + 1)}/${cpTotal}`);
+      if (bonusSec > 0) parts.push(`<span class="hud-activity-bonus">-${bonusSec.toFixed(1)}s Stunt Bonus</span>`);
+      activityTextEl.innerHTML = parts.join(' • ');
+      activityEl.className = 'hud-activity';
+      activityCancelBtn.textContent = '✕ Cancel';
+      return;
+    }
+
+    if (evt?.active) {
+      const kind = String(evt.kind || '').toUpperCase();
+      const isCow = kind.includes('COW') || kind.includes('STAMPEDE');
+      const icon = isCow ? '🐄' : '🐕';
+      const title = String(evt.title || evt.name || (isCow ? 'Cow Stampede' : 'Dachshund Dash'));
+      const rawSecs = evt.timeLeftS ?? evt.secondsLeft ?? evt.timeLeft
+        ?? (Number.isFinite(Number(evt.timeLeftMs)) ? Number(evt.timeLeftMs) / 1000 : 0);
+      const secs = Math.max(0, Math.ceil(Number(rawSecs) || 0));
+      const score = Math.max(0, Math.round(Number(evt.collected ?? evt.score ?? 0)));
+      const rawGoal = evt.goal ?? evt.totalOrbs ?? evt.targetCount;
+      const goal = Number.isFinite(Number(rawGoal)) && Number(rawGoal) > 0 ? Math.round(Number(rawGoal)) : null;
+      const scoreStr = goal ? `${score}/${goal}` : `${score}`;
+      activityTextEl.innerHTML = `${icon} <strong>${escapeHtml(title)}</strong> • ${secs}s • Score: <strong>${scoreStr}</strong>`;
+      activityEl.className = 'hud-activity is-event';
+      activityCancelBtn.textContent = '✕ End';
+      return;
+    }
+
+    activityEl.className = 'hud-activity hidden';
   }
 
   /** @param {{ title?: string, subtitle?: string, tone?: string }} [opts] */
@@ -1452,6 +1634,16 @@ export function createHud({
     renderObjective();
   };
 
+  const onActivityCancelClick = () => {
+    audio?.unlock?.();
+    audio?.play?.('click');
+    if (state.activeSprint?.active) {
+      bus.emit('sprint:cancel', {});
+    } else if (state.activeEvent?.active) {
+      bus.emit('campusEvent:cancel', {});
+    }
+  };
+
   playBtn.addEventListener('click', onPlayClick);
   jump2amBtn.addEventListener('click', on2amClick);
   qualityBtn.addEventListener('click', onQualityClick);
@@ -1476,6 +1668,7 @@ export function createHud({
   window.addEventListener('keydown', onGlobalKeyDown);
   window.addEventListener('pointerdown', onGlobalPointerDown);
   objectiveClearBtn.addEventListener('click', onObjectiveClearClick);
+  activityCancelBtn.addEventListener('click', onActivityCancelClick);
   offerCtaEl.addEventListener('click', onOfferClick);
 
   // ---------- DavisBus Event Subscriptions ----------
@@ -1507,11 +1700,14 @@ export function createHud({
     bus.on('player:move', (d) => {
       if (Number.isFinite(d?.x)) state.playerPos.x = d.x;
       if (Number.isFinite(d?.z)) state.playerPos.z = d.z;
+      state.cameraYaw = Number.isFinite(d?.cameraYaw)
+        ? d.cameraYaw
+        : (Number.isFinite(d?.yaw) ? d.yaw : state.cameraYaw);
       if (typeof d?.isBiking === 'boolean' && d.isBiking !== state.isBiking) {
         state.isBiking = d.isBiking;
         renderMode();
       }
-      if (state.gpsPin && !state.hasWorldObjective) {
+      if ((state.gpsPin || state.objective) && state.showWaypoints) {
         renderObjective();
       }
     }),
@@ -1695,12 +1891,30 @@ export function createHud({
           label: d.label || '',
           targetName: d.targetName || '',
           distance: Number.isFinite(Number(d.distance)) ? Number(d.distance) : null,
+          x: Number.isFinite(Number(d.x)) ? Number(d.x) : null,
+          z: Number.isFinite(Number(d.z)) ? Number(d.z) : null,
+          autoGetaway: Boolean(d.autoGetaway),
           tone: d.tone || 'info',
           isPinned: Boolean(d.isPinned || d.pinned || d.customPin),
         };
         state.hasWorldObjective = true;
       }
       renderObjective();
+    }),
+
+    bus.on('sprint:state', (d) => {
+      state.activeSprint = d?.active ? { ...d } : null;
+      renderActivity();
+    }),
+
+    bus.on('sprint:complete', () => {
+      state.activeSprint = null;
+      renderActivity();
+    }),
+
+    bus.on('campusEvent:state', (d) => {
+      state.activeEvent = d?.active ? { ...d } : null;
+      renderActivity();
     }),
 
     bus.on('gps:pin', (d) => {
@@ -1710,6 +1924,8 @@ export function createHud({
           name: d.name || 'Waypoint',
           x: Number(d.x),
           z: Number(d.z),
+          tone: String(d.tone || 'cyan'),
+          autoGetaway: Boolean(d.autoGetaway),
         };
       } else {
         state.gpsPin = null;
@@ -1983,6 +2199,7 @@ export function createHud({
   renderCowBadge();
   renderSpeedo();
   renderObjective();
+  renderActivity();
 
   return {
     setSplashVisible,
@@ -2080,6 +2297,7 @@ export function createHud({
       window.removeEventListener('pointerdown', onGlobalPointerDown);
       closeCmdBar();
       objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
+      activityCancelBtn.removeEventListener('click', onActivityCancelClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
       achievementWrapEl.removeEventListener('click', onAchievementBannerClick);
       hudEl.remove();

@@ -252,6 +252,115 @@ function suggestDrawHolds(cards5) {
 const HOLDEM_ANTE_BONUS = Object.freeze({ 3: 1, 4: 2, 5: 3, 6: 5, 7: 15, 8: 40, 9: 100 });
 const DRAW_PAYTABLE_MULT = Object.freeze({ 9: 250, 8: 50, 7: 25, 6: 9, 5: 6, 4: 4, 3: 3, 2: 2 });
 
+/** @typedef {{ id: number, name: string, odds: number, color: string, emoji: string }} DerbyRunner */
+
+export const DERBY_ROSTERS = Object.freeze({
+  COW: Object.freeze([
+    Object.freeze({ id: 1, name: 'Gunrock Gold', odds: 2.4, color: '#ffbf00', emoji: '🐄' }),
+    Object.freeze({ id: 2, name: 'Methane Rocket', odds: 3.2, color: '#00e5ff', emoji: '🐮' }),
+    Object.freeze({ id: 3, name: 'Bessie 777', odds: 4.5, color: '#f43f5e', emoji: '🐮' }),
+    Object.freeze({ id: 4, name: 'Arboretum Belle', odds: 6.5, color: '#34d399', emoji: '🐄' }),
+    Object.freeze({ id: 5, name: 'Silo Tank', odds: 10, color: '#a78bfa', emoji: '🐂' }),
+    Object.freeze({ id: 6, name: 'Sleepy Heifer', odds: 15, color: '#fb923c', emoji: '🐄' }),
+  ]),
+  DACHSHUND: Object.freeze([
+    Object.freeze({ id: 1, name: 'Bratwurst Bolt', odds: 2.4, color: '#ffbf00', emoji: '🐕' }),
+    Object.freeze({ id: 2, name: 'Mustard Missile', odds: 3.2, color: '#facc15', emoji: '🌭' }),
+    Object.freeze({ id: 3, name: 'Pretzel Torpedo', odds: 4.5, color: '#fb7185', emoji: '🐕' }),
+    Object.freeze({ id: 4, name: 'Cheddar Bullet', odds: 6.5, color: '#34d399', emoji: '🐶' }),
+    Object.freeze({ id: 5, name: 'Longboi Louie', odds: 10, color: '#38bdf8', emoji: '🐕' }),
+    Object.freeze({ id: 6, name: 'Naptime Noodle', odds: 15, color: '#c084fc', emoji: '🌭' }),
+  ]),
+});
+
+/**
+ * Sample a weighted permutation of runner IDs [1st..6th] using 1 / odds weights.
+ * @param {readonly DerbyRunner[]} runners
+ * @param {() => number} [rng]
+ * @returns {number[]}
+ */
+export function sampleDerbyOrder(runners, rng = Math.random) {
+  const pool = runners.map((r) => ({ id: r.id, w: 1 / Math.max(1.01, r.odds) }));
+  /** @type {number[]} */
+  const order = [];
+  while (pool.length > 0) {
+    let totalW = 0;
+    for (let i = 0; i < pool.length; i++) totalW += pool[i].w;
+    let roll = rng() * totalW;
+    let pickedIdx = pool.length - 1;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= pool[i].w;
+      if (roll <= 0) {
+        pickedIdx = i;
+        break;
+      }
+    }
+    order.push(pool[pickedIdx].id);
+    pool.splice(pickedIdx, 1);
+  }
+  return order;
+}
+
+/**
+ * Build 6 normalized 12-point progression curves (0..1) keyed by lane index (0..5),
+ * ordered at the finish line by finish rank with mid-race underdog surges.
+ * @param {number[]} finishOrder
+ * @param {readonly DerbyRunner[]} runners
+ * @param {() => number} [rng]
+ * @returns {number[][]}
+ */
+function buildDerbyKeyframes(finishOrder, runners, rng = Math.random) {
+  const finishTargets = [1.0, 0.95, 0.9, 0.85, 0.8, 0.75];
+  return runners.map((runner) => {
+    const rank = Math.max(0, finishOrder.indexOf(runner.id));
+    const end = finishTargets[rank] ?? 0.75;
+    const isUnderdog = runner.odds >= 6.5;
+    const paceExp = rank === 0
+      ? 1.05 + rng() * 0.25
+      : (isUnderdog ? 0.76 + rng() * 0.2 : 0.88 + rng() * 0.3);
+    const surgeAmp = (isUnderdog || rank > 0 ? 0.09 : 0.04) * (0.6 + rng() * 0.7);
+    const curve = [0];
+    let prev = 0;
+    for (let step = 1; step <= 10; step++) {
+      const u = step / 11;
+      const base = Math.pow(u, paceExp) * end;
+      const surge = Math.sin(u * Math.PI) * surgeAmp + (rng() - 0.45) * 0.025;
+      const maxAllowed = end - (11 - step) * 0.012;
+      const val = Math.max(prev, Math.min(maxAllowed, base + surge));
+      const rounded = Number(val.toFixed(4));
+      curve.push(rounded);
+      prev = rounded;
+    }
+    curve.push(end);
+    return curve;
+  });
+}
+
+/**
+ * Generate lively race commentary from the finish order.
+ * @param {'COW' | 'DACHSHUND'} mode
+ * @param {number[]} finishOrder
+ * @param {readonly DerbyRunner[]} runners
+ * @param {() => number} [rng]
+ * @returns {string}
+ */
+function buildDerbyCallout(mode, finishOrder, runners, rng = Math.random) {
+  const first = runners.find((r) => r.id === finishOrder[0]) || runners[0];
+  const second = runners.find((r) => r.id === finishOrder[1]) || runners[1];
+  const lines = mode === 'COW'
+    ? [
+      `💨 ${first.name} hit the turf jets down the backstretch!`,
+      `🔥 ${first.name} edged out ${second.name} at the brass wire!`,
+      `🐄 ${first.name} stampeded past ${second.name} for the crown!`,
+    ]
+    : [
+      `💨 ${first.name} hit the turf jets down the backstretch!`,
+      `🌭 ${first.name} stretched a nose past ${second.name} at the wire!`,
+      `🐕 ${first.name} zoomed ahead of ${second.name} for Picnic Day glory!`,
+    ];
+  return lines[Math.floor(rng() * lines.length)] || lines[0];
+}
+
 const clampBet = (raw, min, max) => Math.round(Math.min(max, Math.max(min, Number(raw) || min)));
 
 function evaluateRouletteBet(b, pocket) {
@@ -595,6 +704,42 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
     };
   }
 
+  // ---------------- 6. TERCERO & PICNIC DAY DERBY ----------------
+  /**
+   * @type {{
+   *   mode: 'COW' | 'DACHSHUND',
+   *   runners: DerbyRunner[],
+   *   betType: 'WIN' | 'PLACE' | 'EXACTA',
+   *   pick1: number,
+   *   pick2: number,
+   *   bet: number,
+   *   raceId: number,
+   *   order: number[],
+   *   keyframes: number[][] | null,
+   *   calloutText: string,
+   *   lastBet: number,
+   *   lastPayout: number,
+   *   lastMultiplier: number,
+   *   message: string,
+   * }}
+   */
+  const derby = {
+    mode: 'COW',
+    runners: [...DERBY_ROSTERS.COW],
+    betType: 'WIN',
+    pick1: 1,
+    pick2: 2,
+    bet: 25,
+    raceId: 0,
+    order: [1, 2, 3, 4, 5, 6],
+    keyframes: null,
+    calloutText: '',
+    lastBet: 0,
+    lastPayout: 0,
+    lastMultiplier: 0,
+    message: 'Pick a champion Cow or Dachshund & back WIN / PLACE / EXACTA!',
+  };
+
   function getSnapshot(lastEventGame = '') {
     return {
       lastEventGame,
@@ -614,6 +759,12 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
         history: [...diceState.history],
       },
       crash: crashPublicSnapshot(),
+      derby: {
+        ...derby,
+        runners: [...derby.runners],
+        order: [...derby.order],
+        keyframes: derby.keyframes ? derby.keyframes.map((curve) => [...curve]) : null,
+      },
     };
   }
 
@@ -957,6 +1108,102 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
         }
       }
       return getSnapshot('CRASH');
+    }
+
+    // ---- TERCERO & PICNIC DAY DERBY ----
+    if (game === 'DERBY') {
+      if (action === 'SET_MODE') {
+        const nextMode = req?.mode === 'DACHSHUND' ? 'DACHSHUND' : req?.mode === 'COW' ? 'COW' : null;
+        if (nextMode) {
+          derby.mode = nextMode;
+          derby.runners = [...DERBY_ROSTERS[nextMode]];
+          derby.keyframes = null;
+          derby.calloutText = '';
+          derby.message = nextMode === 'COW'
+            ? '🐄 Tercero Cow Derby — Back WIN, PLACE, or EXACTA!'
+            : '🐕 Picnic Day Dachshund Derby — Back WIN, PLACE, or EXACTA!';
+        }
+        return getSnapshot('DERBY');
+      }
+
+      if (action === 'SET_CONFIG') {
+        if (req?.betType === 'WIN' || req?.betType === 'PLACE' || req?.betType === 'EXACTA') {
+          derby.betType = req.betType;
+        }
+        if (req?.pick1 != null) derby.pick1 = clampBet(req.pick1, 1, 6);
+        if (req?.pick2 != null) derby.pick2 = clampBet(req.pick2, 1, 6);
+        if (derby.betType === 'EXACTA' && derby.pick2 === derby.pick1) {
+          derby.pick2 = (derby.pick1 % 6) + 1;
+        }
+        if (req?.bet != null) derby.bet = clampBet(req.bet, 10, 1000);
+        return getSnapshot('DERBY');
+      }
+
+      if (action === 'START_RACE') {
+        if (req?.mode === 'COW' || req?.mode === 'DACHSHUND') {
+          derby.mode = req.mode;
+          derby.runners = [...DERBY_ROSTERS[req.mode]];
+        }
+        const betType = (req?.betType === 'PLACE' || req?.betType === 'EXACTA' || req?.betType === 'WIN')
+          ? req.betType
+          : derby.betType;
+        const pick1 = clampBet(req?.pick1 ?? derby.pick1, 1, 6);
+        let pick2 = clampBet(req?.pick2 ?? derby.pick2, 1, 6);
+        if (betType === 'EXACTA' && pick2 === pick1) {
+          pick2 = (pick1 % 6) + 1;
+        }
+        const bet = clampBet(req?.bet ?? derby.bet, 10, 1000);
+        derby.betType = betType;
+        derby.pick1 = pick1;
+        derby.pick2 = pick2;
+        derby.bet = bet;
+
+        if (!spendOrBroke(bet, 'DERBY')) {
+          derby.lastBet = 0;
+          derby.lastPayout = 0;
+          derby.lastMultiplier = 0;
+          return getSnapshot('DERBY');
+        }
+
+        const finishOrder = sampleDerbyOrder(derby.runners, rng);
+        const r1 = derby.runners.find((r) => r.id === pick1) || derby.runners[0];
+        const r2 = derby.runners.find((r) => r.id === pick2) || derby.runners[1];
+        let payout = 0;
+        let mult = 0;
+        if (betType === 'WIN') {
+          if (finishOrder[0] === pick1) {
+            mult = r1.odds;
+            payout = Math.round(bet * r1.odds);
+          }
+        } else if (betType === 'PLACE') {
+          if (finishOrder[0] === pick1 || finishOrder[1] === pick1) {
+            mult = Math.max(1.4, Number((r1.odds * 0.48).toFixed(2)));
+            payout = Math.round(bet * mult);
+          }
+        } else if (betType === 'EXACTA') {
+          if (finishOrder[0] === pick1 && finishOrder[1] === pick2) {
+            mult = Math.min(28, Math.round(r1.odds * r2.odds * 0.55));
+            payout = Math.round(bet * mult);
+          }
+        }
+
+        if (payout > 0) wallet.add(payout);
+        derby.keyframes = buildDerbyKeyframes(finishOrder, derby.runners, rng);
+        derby.calloutText = buildDerbyCallout(derby.mode, finishOrder, derby.runners, rng);
+        derby.raceId += 1;
+        derby.order = finishOrder;
+        derby.lastBet = bet;
+        derby.lastPayout = payout;
+        derby.lastMultiplier = mult;
+
+        const winR = derby.runners.find((r) => r.id === finishOrder[0]) || derby.runners[0];
+        const secR = derby.runners.find((r) => r.id === finishOrder[1]) || derby.runners[1];
+        derby.message = payout > 0
+          ? `🏆 #${winR.id} ${winR.name} wins (${mult}x)! +$${payout.toLocaleString()} AggieBucks!`
+          : `#${winR.id} ${winR.name} 1st · #${secR.id} ${secR.name} 2nd — Back in the next heat!`;
+        return getSnapshot('DERBY');
+      }
+      return getSnapshot('DERBY');
     }
 
     return getSnapshot(game);

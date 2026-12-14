@@ -30,6 +30,44 @@ const DICE_OPTIONS = Object.freeze([
   { kind: 'boxcars_snake', title: '2 or 12', sub: '32x' },
 ]);
 
+const DERBY_CHIPS = Object.freeze([10, 25, 50, 100, 250, 500]);
+const DERBY_RACE_DURATION_MS = 2800;
+
+/** @param {number} winOdds */
+function derbyPlaceOdds(winOdds) {
+  return Math.max(1.4, Number((winOdds * 0.48).toFixed(2)));
+}
+
+/** @param {number} odds1 @param {number} odds2 */
+function derbyExactaOdds(odds1, odds2) {
+  return Math.min(28, Math.round(odds1 * odds2 * 0.55));
+}
+
+/**
+ * Interpolate a 12-point 0..1 curve at normalized time t in [0, 1].
+ * @param {number[] | undefined} curve
+ * @param {number} t
+ */
+function interpolateDerbyCurve(curve, t) {
+  if (!Array.isArray(curve) || curve.length === 0) return 0;
+  const maxIdx = curve.length - 1;
+  const pos = Math.max(0, Math.min(1, t)) * maxIdx;
+  const i0 = Math.floor(pos);
+  const i1 = Math.min(maxIdx, i0 + 1);
+  const frac = pos - i0;
+  const v0 = Number(curve[i0]) || 0;
+  const v1 = Number(curve[i1]) || 0;
+  return v0 + (v1 - v0) * frac;
+}
+
+/** @param {number} rank */
+function derbyRankBadge(rank) {
+  if (rank === 0) return '🥇';
+  if (rank === 1) return '🥈';
+  if (rank === 2) return '🥉';
+  return `${rank + 1}th`;
+}
+
 const fmtMoney = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
 
 function esc(str) {
@@ -179,6 +217,46 @@ function injectStyles() {
     .tg-crash-mult.is-crashed { color: #fb7185; text-shadow: 0 0 24px rgba(244,63,94,0.55); }
     .tg-hist { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
     .tg-hist-dot { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.15); }
+    .tg-derby-track {
+      display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border-radius: 13px;
+      background: linear-gradient(90deg, rgba(6,44,24,0.85), rgba(10,64,34,0.75));
+      border: 1px solid rgba(255,191,0,0.32); position: relative;
+    }
+    .tg-derby-lane { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; gap: 7px; }
+    .tg-derby-lane-num { font-size: 11px; font-weight: 900; text-align: center; color: #ffdf73; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 3px 0; }
+    .tg-derby-lane-bar {
+      position: relative; height: 24px; border-radius: 999px;
+      background: rgba(0,0,0,0.36); border: 1px solid rgba(255,255,255,0.1); overflow: hidden;
+    }
+    .tg-derby-finish-line {
+      position: absolute; top: 0; bottom: 0; right: 10%; width: 3px;
+      background: repeating-linear-gradient(180deg, #ffbf00 0 4px, #111827 4px 8px); opacity: 0.85;
+    }
+    .tg-derby-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; opacity: 0.3; pointer-events: none; }
+    .tg-derby-runner {
+      position: absolute; top: 50%; left: 0%; transform: translateY(-50%) scaleX(-1);
+      font-size: 17px; line-height: 1; user-select: none; will-change: left, transform;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.7));
+    }
+    .tg-derby-rank { font-size: 12px; font-weight: 900; text-align: center; color: #e2e8f0; }
+    .tg-derby-callout { font-size: 12px; font-weight: 800; color: #fde047; text-align: center; min-height: 18px; }
+    .tg-derby-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    @media (max-width: 560px) { .tg-derby-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .tg-derby-card {
+      border: 1.5px solid rgba(255,255,255,0.16); border-radius: 11px; padding: 7px 9px;
+      background: rgba(0,0,0,0.34); color: #fff; font-family: inherit; text-align: left;
+      cursor: pointer; display: flex; flex-direction: column; gap: 3px; position: relative;
+      transition: border-color 0.12s ease, background 0.12s ease, transform 0.08s ease;
+    }
+    .tg-derby-card:hover { border-color: rgba(255,191,0,0.55); transform: translateY(-1px); }
+    .tg-derby-card.is-pick1 { border-color: #ffbf00; background: rgba(255,191,0,0.18); box-shadow: 0 0 14px rgba(255,191,0,0.28); }
+    .tg-derby-card.is-pick2 { border-color: #38bdf8; background: rgba(56,189,248,0.16); box-shadow: 0 0 14px rgba(56,189,248,0.25); }
+    .tg-derby-badge {
+      position: absolute; top: 5px; right: 6px; font-size: 9px; font-weight: 900;
+      padding: 1px 6px; border-radius: 999px; letter-spacing: 0.04em;
+    }
+    .tg-derby-badge--1 { background: #ffbf00; color: #09101d; }
+    .tg-derby-badge--2 { background: #38bdf8; color: #09101d; }
   `;
   document.head.appendChild(s);
 }
@@ -203,6 +281,19 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
   let crashStartMs = 0;
   let crashRaf = 0;
   let crashLastTickSent = 0;
+
+  const localDerby = {
+    mode: /** @type {'COW' | 'DACHSHUND'} */ ('COW'),
+    betType: /** @type {'WIN' | 'PLACE' | 'EXACTA'} */ ('WIN'),
+    pick1: 1,
+    pick2: 2,
+    bet: 25,
+  };
+  let derbyExactaSlot = 1;
+  let derbyAnimRaf = 0;
+  let derbyAnimRaceId = 0;
+  let derbyAnimStartMs = 0;
+  let derbyAnimating = false;
 
   /** @type {any} */
   let snapshot = null;
@@ -518,6 +609,229 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
     }
   }
 
+  function stopDerbyAnim() {
+    if (derbyAnimRaf) {
+      cancelAnimationFrame(derbyAnimRaf);
+      derbyAnimRaf = 0;
+    }
+    derbyAnimating = false;
+  }
+
+  function renderDerby() {
+    const db = snapshot?.derby;
+    if (!db) return '';
+    const runners = Array.isArray(db.runners) ? db.runners : [];
+    const mode = localDerby.mode;
+    const betType = localDerby.betType;
+    const isExacta = betType === 'EXACTA';
+    const r1 = runners.find((r) => r.id === localDerby.pick1) || runners[0];
+    const r2 = runners.find((r) => r.id === localDerby.pick2) || runners[1];
+    const estExacta = r1 && r2 ? derbyExactaOdds(r1.odds, r2.odds) : 12;
+
+    const showFinal = !derbyAnimating && db.raceId > 0 && Array.isArray(db.keyframes);
+    const lanesHtml = runners.map((r, idx) => {
+      const endProg = showFinal ? (Number(db.keyframes[idx]?.[11]) || 0) : 0;
+      const rank = showFinal && Array.isArray(db.order) ? db.order.indexOf(r.id) : -1;
+      return `
+        <div class="tg-derby-lane">
+          <div class="tg-derby-lane-num">#${r.id}</div>
+          <div class="tg-derby-lane-bar">
+            <div class="tg-derby-finish-line"></div>
+            <div class="tg-derby-fill" data-tg-derby-fill="${idx}" style="width:${(endProg * 94).toFixed(2)}%;background:${esc(r.color)};"></div>
+            <div class="tg-derby-runner" data-tg-derby-runner="${idx}" style="left:${(endProg * 88).toFixed(2)}%;">${esc(r.emoji)}</div>
+          </div>
+          <div class="tg-derby-rank" data-tg-derby-rank="${idx}">${rank >= 0 ? derbyRankBadge(rank) : ''}</div>
+        </div>
+      `;
+    }).join('');
+
+    const cardsHtml = runners.map((r) => {
+      const isP1 = r.id === localDerby.pick1;
+      const isP2 = isExacta && r.id === localDerby.pick2;
+      const cls = ['tg-derby-card'];
+      if (isP1) cls.push('is-pick1');
+      if (isP2) cls.push('is-pick2');
+      const badge = isP1
+        ? '<span class="tg-derby-badge tg-derby-badge--1">1ST</span>'
+        : isP2
+          ? '<span class="tg-derby-badge tg-derby-badge--2">2ND</span>'
+          : '';
+      return `
+        <button type="button" class="${cls.join(' ')}" data-tg-derby-pick="${r.id}">
+          ${badge}
+          <div style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;">
+            <span style="color:${esc(r.color)};">#${r.id}</span>
+            <span>${esc(r.emoji)}</span>
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.name)}</span>
+          </div>
+          <div style="font-size:10.5px;color:rgba(255,228,158,0.88);font-weight:700;">
+            WIN ${r.odds}× · PLACE ${derbyPlaceOdds(r.odds)}×
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    const bannerCls = derbyAnimating
+      ? 'tg-banner'
+      : db.raceId > 0
+        ? (db.lastPayout > 0 ? 'tg-banner is-win' : 'tg-banner is-lose')
+        : 'tg-banner';
+    const bannerText = derbyAnimating
+      ? "🏇 AND THEY'RE OFF! Watch the turf down the backstretch!"
+      : db.message;
+    const calloutText = derbyAnimating
+      ? '📣 Breaking from the Silo starting gate...'
+      : (db.calloutText || '🏁 Pick your runner(s) and hit POST TIME!');
+
+    return `
+      <div class="tg-felt">
+        <div class="tg-head-row">
+          <div class="tg-btn-row">
+            <button type="button" class="tg-btn${mode === 'COW' ? ' is-active' : ''}" data-tg-derby-mode="COW">🐄 Tercero Cow Derby</button>
+            <button type="button" class="tg-btn${mode === 'DACHSHUND' ? ' is-active' : ''}" data-tg-derby-mode="DACHSHUND">🐕 Picnic Day Dachshunds</button>
+          </div>
+          <span class="tg-pill tg-pill--gold" data-tg-derby-odds-pill>${isExacta ? `Exacta Est. ${estExacta}× (Max 28×)` : 'Up to 28× Exacta'}</span>
+        </div>
+
+        <div class="tg-head-row">
+          <div class="tg-btn-row">
+            <button type="button" class="tg-btn${betType === 'WIN' ? ' is-active' : ''}" data-tg-derby-type="WIN">🥇 WIN</button>
+            <button type="button" class="tg-btn${betType === 'PLACE' ? ' is-active' : ''}" data-tg-derby-type="PLACE">🥈 PLACE (Top 2)</button>
+            <button type="button" class="tg-btn${betType === 'EXACTA' ? ' is-active' : ''}" data-tg-derby-type="EXACTA">🎯 EXACTA (1st+2nd)</button>
+          </div>
+          <span class="tg-pill" data-tg-derby-pick-hint>${isExacta ? `1st #${localDerby.pick1} → 2nd #${localDerby.pick2}` : `Backed #${localDerby.pick1}`}</span>
+        </div>
+
+        <div class="tg-derby-track">${lanesHtml}</div>
+        <div class="tg-derby-callout" data-tg-derby-callout>${esc(calloutText)}</div>
+        <div class="tg-derby-grid">${cardsHtml}</div>
+        <div class="${bannerCls}" data-tg-derby-msg>${esc(bannerText)}</div>
+
+        <div class="tg-actions">
+          <div class="tg-chips">
+            ${DERBY_CHIPS.map((amt) => `<button type="button" class="tg-chip${localDerby.bet === amt ? ' is-active' : ''}" data-tg-derby-chip="${amt}" style="${localDerby.bet === amt ? 'border-color:#ffbf00;background:rgba(255,191,0,0.28);color:#fff;' : ''}">$${amt}</button>`).join('')}
+          </div>
+          <button type="button" class="tg-btn tg-btn--gold" data-tg-derby-start${derbyAnimating ? ' disabled' : ''}>🏇 POST TIME — START RACE! (${fmtMoney(localDerby.bet)})</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function syncDerbySelectionDom() {
+    const isExacta = localDerby.betType === 'EXACTA';
+    const runners = Array.isArray(snapshot?.derby?.runners) ? snapshot.derby.runners : [];
+    const r1 = runners.find((r) => r.id === localDerby.pick1) || runners[0];
+    const r2 = runners.find((r) => r.id === localDerby.pick2) || runners[1];
+    const estExacta = r1 && r2 ? derbyExactaOdds(r1.odds, r2.odds) : 12;
+
+    container.querySelectorAll('[data-tg-derby-type]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      btn.classList.toggle('is-active', btn.dataset.tgDerbyType === localDerby.betType);
+    });
+    container.querySelectorAll('[data-tg-derby-chip]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const active = Number(btn.dataset.tgDerbyChip) === localDerby.bet;
+      btn.classList.toggle('is-active', active);
+      btn.style.borderColor = active ? '#ffbf00' : '';
+      btn.style.background = active ? 'rgba(255,191,0,0.28)' : '';
+      btn.style.color = active ? '#fff' : '';
+    });
+    container.querySelectorAll('[data-tg-derby-pick]').forEach((el) => {
+      const card = /** @type {HTMLElement} */ (el);
+      const id = Number(card.dataset.tgDerbyPick);
+      const isP1 = id === localDerby.pick1;
+      const isP2 = isExacta && id === localDerby.pick2;
+      card.classList.toggle('is-pick1', isP1);
+      card.classList.toggle('is-pick2', isP2);
+      const existingBadge = card.querySelector('.tg-derby-badge');
+      if (existingBadge) existingBadge.remove();
+      if (isP1 || isP2) {
+        const badge = document.createElement('span');
+        badge.className = `tg-derby-badge ${isP1 ? 'tg-derby-badge--1' : 'tg-derby-badge--2'}`;
+        badge.textContent = isP1 ? '1ST' : '2ND';
+        card.prepend(badge);
+      }
+    });
+    const oddsPill = container.querySelector('[data-tg-derby-odds-pill]');
+    if (oddsPill) {
+      oddsPill.textContent = isExacta ? `Exacta Est. ${estExacta}× (Max 28×)` : 'Up to 28× Exacta';
+    }
+    const hintEl = container.querySelector('[data-tg-derby-pick-hint]');
+    if (hintEl) {
+      hintEl.textContent = isExacta
+        ? `1st #${localDerby.pick1} → 2nd #${localDerby.pick2}`
+        : `Backed #${localDerby.pick1}`;
+    }
+    const startBtn = /** @type {HTMLButtonElement | null} */ (container.querySelector('[data-tg-derby-start]'));
+    if (startBtn) {
+      startBtn.textContent = `🏇 POST TIME — START RACE! (${fmtMoney(localDerby.bet)})`;
+    }
+  }
+
+  /** @param {any} derbySnap */
+  function startDerbyAnim(derbySnap) {
+    stopDerbyAnim();
+    if (!Array.isArray(derbySnap?.keyframes)) return;
+    derbyAnimating = true;
+    derbyAnimStartMs = performance.now();
+    let calloutShown = false;
+
+    const step = (now) => {
+      if (activeGame !== 'DERBY' || !derbyAnimating) {
+        stopDerbyAnim();
+        return;
+      }
+      const t = Math.min(1, Math.max(0, (now - derbyAnimStartMs) / DERBY_RACE_DURATION_MS));
+      for (let idx = 0; idx < 6; idx++) {
+        const prog = interpolateDerbyCurve(derbySnap.keyframes[idx], t);
+        const runnerEl = /** @type {HTMLElement | null} */ (container.querySelector(`[data-tg-derby-runner="${idx}"]`));
+        const fillEl = /** @type {HTMLElement | null} */ (container.querySelector(`[data-tg-derby-fill="${idx}"]`));
+        if (runnerEl) {
+          runnerEl.style.left = `${(prog * 88).toFixed(2)}%`;
+          const bob = t < 1 ? Math.sin(t * 28 + idx * 1.1) * -2.5 : 0;
+          runnerEl.style.transform = `translateY(calc(-50% + ${bob.toFixed(2)}px)) scaleX(-1)`;
+        }
+        if (fillEl) {
+          fillEl.style.width = `${(prog * 94).toFixed(2)}%`;
+        }
+      }
+      if (!calloutShown && t >= 0.35) {
+        calloutShown = true;
+        const calloutEl = container.querySelector('[data-tg-derby-callout]');
+        if (calloutEl && derbySnap.calloutText) calloutEl.textContent = derbySnap.calloutText;
+      }
+      if (t < 1) {
+        derbyAnimRaf = requestAnimationFrame(step);
+        return;
+      }
+
+      derbyAnimating = false;
+      derbyAnimRaf = 0;
+      const runners = Array.isArray(derbySnap.runners) ? derbySnap.runners : [];
+      for (let idx = 0; idx < runners.length; idx++) {
+        const rank = Array.isArray(derbySnap.order) ? derbySnap.order.indexOf(runners[idx].id) : -1;
+        const rankEl = container.querySelector(`[data-tg-derby-rank="${idx}"]`);
+        if (rankEl && rank >= 0) rankEl.textContent = derbyRankBadge(rank);
+      }
+      const msgEl = container.querySelector('[data-tg-derby-msg]');
+      if (msgEl) {
+        msgEl.textContent = derbySnap.message;
+        msgEl.className = `tg-banner ${derbySnap.lastPayout > 0 ? 'is-win' : 'is-lose'}`;
+      }
+      const startBtn = /** @type {HTMLButtonElement | null} */ (container.querySelector('[data-tg-derby-start]'));
+      if (startBtn) startBtn.disabled = false;
+
+      if (derbySnap.lastPayout > 0) {
+        playSfx('win');
+        if (derbySnap.lastMultiplier >= 4 || derbySnap.lastPayout >= derbySnap.lastBet * 4) {
+          launchConfetti?.(2600);
+        }
+      }
+    };
+
+    derbyAnimRaf = requestAnimationFrame(step);
+  }
+
   function ensureCrashLoop() {
     if (snapshot?.crash?.status !== 'FLYING') {
       stopCrashLoop();
@@ -561,17 +875,20 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
     else if (activeGame === 'CRASH') {
       container.innerHTML = renderCrash();
       ensureCrashLoop();
+    } else if (activeGame === 'DERBY') {
+      container.innerHTML = renderDerby();
     }
   }
 
   function setGame(gameId) {
+    if (gameId !== 'DERBY') stopDerbyAnim();
     if (gameId === 'POKER_HOLDEM') {
       activeGame = 'POKER';
       send({ game: 'POKER', action: 'SET_MODE', mode: 'HOLDEM' });
     } else if (gameId === 'POKER_DRAW') {
       activeGame = 'POKER';
       send({ game: 'POKER', action: 'SET_MODE', mode: 'DRAW' });
-    } else if (['BLACKJACK', 'POKER', 'ROULETTE', 'DICE', 'CRASH'].includes(gameId)) {
+    } else if (['BLACKJACK', 'POKER', 'ROULETTE', 'DICE', 'CRASH', 'DERBY'].includes(gameId)) {
       activeGame = gameId;
     }
     render();
@@ -744,6 +1061,77 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
       const elapsedSec = crashStartMs ? Math.max(0, (performance.now() - crashStartMs) / 1000) : 0;
       playSfx('win');
       send({ game: 'CRASH', action: 'CASHOUT', elapsedSec });
+      return;
+    }
+
+    const derbyModeBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-derby-mode]'));
+    if (derbyModeBtn && derbyModeBtn.dataset.tgDerbyMode) {
+      const mode = derbyModeBtn.dataset.tgDerbyMode === 'DACHSHUND' ? 'DACHSHUND' : 'COW';
+      stopDerbyAnim();
+      localDerby.mode = mode;
+      playSfx('click');
+      send({ game: 'DERBY', action: 'SET_MODE', mode });
+      return;
+    }
+
+    const derbyTypeBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-derby-type]'));
+    if (derbyTypeBtn && derbyTypeBtn.dataset.tgDerbyType) {
+      const t = derbyTypeBtn.dataset.tgDerbyType;
+      if (t === 'WIN' || t === 'PLACE' || t === 'EXACTA') {
+        localDerby.betType = t;
+        if (t === 'EXACTA' && localDerby.pick2 === localDerby.pick1) {
+          localDerby.pick2 = (localDerby.pick1 % 6) + 1;
+        }
+        derbyExactaSlot = 1;
+        playSfx('click');
+        syncDerbySelectionDom();
+      }
+      return;
+    }
+
+    const derbyPickBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-derby-pick]'));
+    if (derbyPickBtn) {
+      const id = Math.max(1, Math.min(6, Number(derbyPickBtn.dataset.tgDerbyPick) || 1));
+      if (localDerby.betType === 'EXACTA') {
+        if (id === localDerby.pick1) {
+          derbyExactaSlot = 2;
+        } else if (derbyExactaSlot === 1) {
+          localDerby.pick1 = id;
+          if (localDerby.pick2 === id) localDerby.pick2 = (id % 6) + 1;
+          derbyExactaSlot = 2;
+        } else {
+          localDerby.pick2 = id;
+          derbyExactaSlot = 1;
+        }
+      } else {
+        localDerby.pick1 = id;
+        if (localDerby.pick2 === id) localDerby.pick2 = (id % 6) + 1;
+      }
+      playSfx('click');
+      syncDerbySelectionDom();
+      return;
+    }
+
+    const derbyChipBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-derby-chip]'));
+    if (derbyChipBtn) {
+      localDerby.bet = Math.max(10, Math.min(1000, Number(derbyChipBtn.dataset.tgDerbyChip) || 25));
+      playSfx('click');
+      syncDerbySelectionDom();
+      return;
+    }
+
+    if (target.closest('[data-tg-derby-start]')) {
+      if (derbyAnimating) return;
+      playSfx('click');
+      send({
+        game: 'DERBY',
+        action: 'START_RACE',
+        mode: localDerby.mode,
+        betType: localDerby.betType,
+        pick1: localDerby.pick1,
+        pick2: localDerby.pick2,
+        bet: localDerby.bet,
+      });
     }
   });
 
@@ -757,6 +1145,9 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
       && nextSnap?.crash?.status === 'FLYING'
       && Boolean(container.querySelector('[data-tg-crash-cashout]'));
     if (stayFlyingCrash) return;
+    if (activeGame === 'DERBY' && derbyAnimating && nextSnap?.derby?.raceId === derbyAnimRaceId) {
+      return;
+    }
     if (g === 'BLACKJACK' && nextSnap.blackjack?.phase === 'SETTLED' && nextSnap.blackjack?.totalPayout > 0) {
       playSfx('win');
       if (nextSnap.blackjack.hands?.some((h) => h.outcome === 'BLACKJACK')) launchConfetti?.(2600);
@@ -778,6 +1169,19 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
       } else if (nextSnap.crash?.status === 'CRASHED') {
         playSfx('smash');
       }
+    } else if (g === 'DERBY' && nextSnap.derby) {
+      if (nextSnap.derby.mode === 'COW' || nextSnap.derby.mode === 'DACHSHUND') {
+        localDerby.mode = nextSnap.derby.mode;
+      }
+      if (nextSnap.derby.raceId > derbyAnimRaceId && Array.isArray(nextSnap.derby.keyframes)) {
+        derbyAnimRaceId = nextSnap.derby.raceId;
+        if (activeGame === 'DERBY') {
+          derbyAnimating = true;
+          render();
+          startDerbyAnim(nextSnap.derby);
+          return;
+        }
+      }
     }
     render();
   });
@@ -790,6 +1194,7 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
     isFlyingCrash: () => snapshot?.crash?.status === 'FLYING',
     dispose() {
       stopCrashLoop();
+      stopDerbyAnim();
       offState();
       container.innerHTML = '';
     },

@@ -68,7 +68,13 @@ function applyPeerCustomization(entry) {
 
   const acc = entry.acc || 'none';
   v.crateGroup.visible = acc === 'crate';
-  v.underglowMesh.visible = acc === 'underglow';
+  v.underglowMesh.visible = acc === 'underglow' || Boolean(entry.uHex);
+  entry.underglowPrismatic = entry.uHex === 'pris';
+  if (entry.uHex && entry.uHex !== 'pris') {
+    v.underglowMat.color.set(entry.uHex);
+  } else if (!entry.uHex) {
+    v.underglowMat.color.setHex(0x00e5ff);
+  }
   v.cowbellGroup.visible = acc === 'cowbell';
   v.crownGroup.visible = acc === 'crown';
 }
@@ -740,6 +746,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       const cow = Boolean(p.cow);
       const hHex = Number.isFinite(p.hHex) ? p.hHex : null;
       const acc = typeof p.acc === 'string' ? p.acc : 'none';
+      const uHex = typeof p.uHex === 'string' && p.uHex ? p.uHex : null;
       const air = Boolean(p.air);
       const targetSpin = Number.isFinite(p.spin) ? p.spin : 0;
       const targetFlip = Number.isFinite(p.flip) ? p.flip : 0;
@@ -771,6 +778,8 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           cow,
           hHex,
           acc,
+          uHex,
+          underglowPrismatic: uHex === 'pris',
           air,
           spin: targetSpin,
           flip: targetFlip,
@@ -803,13 +812,15 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
           entry.bHex !== bHex ||
           entry.cow !== cow ||
           entry.hHex !== hHex ||
-          entry.acc !== acc;
+          entry.acc !== acc ||
+          entry.uHex !== uHex;
         if (customChanged) {
           entry.frame = frame;
           entry.bHex = bHex;
           entry.cow = cow;
           entry.hHex = hHex;
           entry.acc = acc;
+          entry.uHex = uHex;
           applyPeerCustomization(entry);
         }
         if (entry.name !== name || entry.stars !== stars) {
@@ -2407,6 +2418,9 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       }
 
       if (entry.visual.underglowMesh.visible) {
+        if (entry.underglowPrismatic) {
+          entry.visual.underglowMat.color.setHSL((animT * 0.35) % 1, 0.95, 0.58);
+        }
         entry.visual.underglowMat.opacity = 0.55 + Math.sin(animT * 4.5) * 0.22;
       }
     }
