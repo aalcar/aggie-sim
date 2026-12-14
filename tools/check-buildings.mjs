@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import {gymPoint} from '../src/world/buildings/arcGym.js';
 import { SPOTS } from '../src/crime/spots.js';
 import { PARODY_TARGETS } from '../contracts/WORLD_CONTRACT.js';
 import { storeWorldPoint } from '../src/world/storefronts.js';
@@ -302,6 +303,34 @@ function colliderDist(c, px, pz) {
     : wallDistance(c, px, pz).distance;
 }
 
+// Sample from each entrance, including the interior turns. A building may pass
+// the city flood fill even when its only route to the court is a side gap.
+function checkRecPath(origin,path,y=0){
+  for(let i=1;i<path.length;i++){
+    const [x,z]=path[i-1],[u,v]=path[i];
+    const n=Math.ceil(5*Math.hypot(u-x,v-z));
+    for(let j=0;j<=n;j++){
+      const p=localToWorld(origin[0],origin[1],origin[2],x+(u-x)*j/n,z+(v-z)*j/n);
+      const cols=queryCols(p.x,p.z);
+      if(y) assert(cols.some(c=>Math.abs(c.baseOffset+c.height-y)<.08 && colliderDist(c,p.x,p.z)<=.02),
+        'Track deck gap at '+JSON.stringify(p));
+      for(const col of cols){
+        if(col.baseOffset>y+1.9 || col.baseOffset+col.height<y+.22) continue;
+        assert(colliderDist(col,p.x,p.z)>.34,'Blocked athletics route '+col.id+' at '+JSON.stringify(p));
+      }
+    }
+  }
+}
+const arcOrigin=[-882,-110,0];
+checkRecPath(arcOrigin,[[66,0],[41,0],[41,25],[34,25],[34,16],[6.5,16],[6.5,26],[4,26]]);
+checkRecPath(arcOrigin,[[40,0],[40,-34.5],[21.5,-34.5],[21.5,-39]]);
+checkRecPath(arcOrigin,[[40,0],[14,0],[14,9],[-16.6,9],[6.5,9],[6.5,15],[-35,15],[-41,7],[-39,2]]);
+checkRecPath(arcOrigin,[[6.5,16],[6.5,30],[-39.6,30],[-39.6,40]]);
+checkRecPath(arcOrigin,[[0,36.6],[14.45,36.6],[14.45,-36.6],[-14.45,-36.6],
+  [-14.45,36.6],[0,36.6]].map(([x,z])=>gymPoint(x,z)),5.4);
+for(const side of [-1,1]){
+  checkRecPath([-843.32,9.65,1.56],[[side*12,16],[side*12,-2.1],[0,-2.1],[0,-38.5],[8.54,-38.5]]);
+}
 // 1. Check SPOTS clearances (>= 0.65m) and G St. doorways (>= 0.8m)
 for (const sp of SPOTS) {
   for (const c of queryCols(sp.x, sp.z)) {
@@ -458,12 +487,12 @@ const ATTACHED_SLUGS = new Set([
   'b13_sproul_hall', 'b14_mrak_hall', 'b15_mondavi_center', 'b16_manetti_shrem_museum',
   'b17_north_hall', 'b18_south_hall', 'b19_wellman_hall', 'b20_hart_hall',
   'b21_walker_hall', 'b22_student_community_center', 'b23_hickey_gym', 'b24_teaching_learning_complex',
-  'b25_kemper_hall', 'b26_arc_recreation_center', 'b27_old_city_hall', 'b28_pence_gallery',
+  'b25_kemper_hall', 'b27_old_city_hall', 'b28_pence_gallery',
   'b29_us_bicycling_hall_of_fame', 'b30_hattie_weber_museum', 'b31_varsity_theatre',
   'b40_king_hall_law', 'b41_bainer_engineering', 'b42_roessler_physics', 'b43_chemistry_courtyard',
   'b44_freeborn_plaza', 'b45_young_hall_courtyard', 'b46_voorhies_literary_court',
   'b47_olson_hall_plaza', 'b48_clark_kerr_tower', 'b49_pitzer_recital_hall',
-  'b50_ucu_pavilion_arena', 'b51_quad_parking_beacon', 'b52_gateway_welcome_arch',
+  'b51_quad_parking_beacon', 'b52_gateway_welcome_arch',
   'b53_hallmark_inn_clock', 'b55_wyatt_pavilion_theater', 'b56_everson_hall_arcade',
   'b57_california_hall_rotunda', 'b58_latitude_dining_market', 'b59_buehler_alumni_rotunda',
   'b60_mondavi_wine_food_institute',

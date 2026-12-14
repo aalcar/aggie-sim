@@ -1971,7 +1971,7 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // The district supplies full models. Keep the survey collision polygons
       // here, and keep the plain extrusions for the standalone GIS catalog.
-      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1208,1209,816,817,1006,1053,1054,309].includes(b.campusId)) continue;
+      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1175,1208,1209,816,817,1006,1053,1054,309].includes(b.campusId)) continue;
       buildings.push({ b:study ? {...b,study} : b, baseY });
       if (
         isValidCollider(b.aabb) &&

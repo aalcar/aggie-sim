@@ -1,248 +1,213 @@
-/**
- * Activities and Recreation Center (ARC Rotunda) — Architectural Module B26.
- *
- * Curved Glass Fitness Rotunda & Climbing Tower Modernism at UC Davis:
- * faceted curved-glass & steel rotunda entry canopy, outdoor bouldering/climbing
- * pinnacle fin with colorful geometric holds and brass summit bell, and the
- * Shake Smart / Pre-Workout Smoothie Kiosk topped by a spinning golden dumbbell
- * weathervane.
- *
- * Pure BuildingKit module — zero `'three'` imports.
- */
+import {fourCourts} from './arcGym.js';
+import {fitness} from './arcFitness.js';
 
-/** @type {import('./types.js').BuildingMeta} */
-export const META = Object.freeze({
-  id: 'B26_ARC_RECREATION_CENTER',
-  slug: 'b26_arc_recreation_center',
-  name: 'Activities and Recreation Center (ARC Rotunda)',
-  district: 'WEST_CAMPUS_AG',
-  campusId: 1175,
-  origin: Object.freeze({ x: -893.59, z: -178.12, yaw: 2.7545 }),
-  detailRadius: 280,
-  architecturalStyle: 'Curved Glass Fitness Rotunda & Climbing Tower Modernism',
-  references: Object.freeze([
-    'https://campusrecreation.ucdavis.edu/arc',
-    'https://localwiki.org/davis/Activities_and_Recreation_Center',
-    'https://campusmap.ucdavis.edu/',
-  ]),
-});
-
-/**
- * Builds the UC Davis ARC rotunda entry canopy, outdoor climbing pinnacle fin,
- * and Shake Smart smoothie kiosk with front colliders strictly at lz > 0 and
- * full-depth 360° side/rear return wing walls socketed to lz = -1.2m.
- *
- * @param {import('./types.js').BuildingKit} kit
- */
-export function build(kit) {
-  const m = kit.mats;
-
-  // =========================================================================
-  // 1. PLAZA APRON & FACETED CURVED-GLASS ROTUNDA CANOPY (lx in [-3.6..3.6])
-  // =========================================================================
-
-  // Stepped concrete entry apron & dark athletic runner (socketed to lz = -1.2)
-  kit.box(12.8, 0.12, 3.67, 0, 0.06, 0.635, m.concrete, { solid: false });
-  kit.box(4.8, 0.04, 3.65, 0, 0.14, 0.625, m.concreteDark, { solid: false });
-
-  // Sealed interior rotunda backing shell, flank wing returns & mullions (lz = -1.2 .. 0.90)
-  kit.box(6.70, 4.00, 1.36, 0, 2.08, -0.52, m.concreteDark, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(2.05, 3.92, 0.56, sx * 2.45, 2.08, 0.12, m.concreteDark, {
-      ry: -sx * 0.24,
-      solid: false,
-    });
-    kit.box(0.36, 4.08, 2.10, sx * 3.42, 2.10, -0.15, m.concreteDark, { solid: false });
-    kit.box(0.12, 3.98, 0.22, sx * 1.58, 2.11, 0.28, m.steel, { solid: false });
-    kit.box(0.16, 3.98, 0.22, sx * 3.35, 2.11, 0.76, m.steel, { solid: false });
-  }
-
-  // Faceted curved-glass rotunda curtain wall & illuminated entry lobby
-  kit.box(3.2, 3.85, 0.16, 0, 2.04, 0.24, m.windowWarm, { solid: true });
-  kit.box(2.0, 3.85, 0.16, -2.45, 2.04, 0.48, m.glass, { ry: 0.24, solid: true });
-  kit.box(2.0, 3.85, 0.16, 2.45, 2.04, 0.48, m.glass, { ry: -0.24, solid: true });
-  kit.collide(0, 0.35, 6.8, 0.48, 4.2);
-
-  // Automatic entry sliding-door transom & center mullion
-  kit.box(3.3, 0.18, 0.22, 0, 2.75, 0.30, m.darkMetal, { solid: false });
-  kit.box(0.10, 2.55, 0.20, 0, 1.42, 0.30, m.steel, { solid: false });
-
-  // Four structural steel rotunda columns along the curved canopy arc
-  for (const [cx, cz] of [[-3.35, 1.05], [-1.55, 1.85], [1.55, 1.85], [3.35, 1.05]]) {
-    kit.cyl(0.13, 0.15, 3.92, cx, 2.08, cz, m.steel, { segs: 12, solid: true });
-  }
-
-  // Faceted steel rotunda canopy fascia wings, soffit & rear roof tie-in deck (lz = -1.2 .. 1.98)
-  kit.box(3.2, 0.30, 3.18, 0, 4.18, 0.39, m.darkMetal, { solid: false });
-  kit.box(2.1, 0.28, 1.35, -2.45, 4.18, 1.22, m.darkMetal, { ry: 0.22, solid: false });
-  kit.box(2.1, 0.28, 1.35, 2.45, 4.18, 1.22, m.darkMetal, { ry: -0.22, solid: false });
-  kit.box(7.00, 0.08, 2.00, 0, 3.99, -0.20, m.concreteDark, { solid: false });
-  kit.box(7.05, 0.24, 1.80, 0, 4.18, -0.30, m.darkMetal, { solid: false });
-
-  // Faceted curved-glass rotunda skylight panels
-  kit.box(2.9, 0.08, 1.40, 0, 4.36, 1.15, m.glass, { solid: false });
-  kit.box(1.9, 0.08, 1.12, -2.45, 4.35, 1.22, m.glass, { ry: 0.22, solid: false });
-  kit.box(1.9, 0.08, 1.12, 2.45, 4.35, 1.22, m.glass, { ry: -0.22, solid: false });
-
-  // Upper rotunda louver gallery & structural steel truss tie-ins (lz = -1.2 .. 1.15)
-  kit.box(6.90, 1.35, 1.45, 0, 5.01, -0.475, m.concreteDark, { solid: false });
-  kit.box(7.10, 0.14, 1.55, 0, 5.75, -0.425, m.steel, { solid: false });
-  for (const ly of [4.70, 5.05, 5.40]) {
-    kit.box(6.40, 0.08, 0.24, 0, ly, 0.32, m.steel, { rx: 0.24, solid: false });
-  }
-  for (const lx of [-3.25, -1.55, 1.55, 3.25]) {
-    kit.box(0.16, 0.18, 2.35, lx, 4.45, -0.025, m.steel, { solid: false });
-  }
-
-  // Steel sign backing & primary ARC marquee sign
-  kit.box(5.96, 1.06, 0.22, 0, 4.40, 2.05, m.steel, { solid: false });
-  kit.sign('THE ARC • UC DAVIS', 'CLIMBING WALL • SHAKE SMART • FITNESS', 5.8, 0.95, 0, 4.4, 2.2, {
-    bg: '#022851',
-    fg: '#ffbf00',
-    subColor: '#f5efe0',
-    border: '#d97706',
-    emissive: true,
-  });
-
-  // Warm architectural rotunda canopy light
-  kit.light(0xffd699, 1.6, 16, 0, 3.6, 1.65);
-
-  // =========================================================================
-  // 2. OUTDOOR BOULDERING / CLIMBING WALL PINNACLE FIN (lx in [-6.25..-3.95])
-  // =========================================================================
-
-  // Padded navy bouldering crash mat, vertical slab, & overhanging pinnacle fin
-  kit.box(2.30, 0.32, 1.90, -5.10, 0.28, 1.25, m.navy, { solid: true });
-  kit.box(1.90, 3.60, 0.85, -5.10, 2.24, 1.05, m.concreteDark, { solid: true });
-  kit.box(1.65, 3.80, 0.70, -5.10, 5.75, 1.24, m.stuccoTrim, { rx: 0.08, solid: false });
-  kit.box(0.24, 4.30, 0.86, -5.10, 5.82, 1.12, m.steel, { solid: false });
-  kit.collide(-5.10, 1.25, 2.30, 1.90, 7.6);
-
-  // Rear plinth, return buttress wall, transition wing & upper pinnacle truss tie-ins (lz = -1.2)
-  kit.box(2.30, 0.30, 1.60, -5.10, 0.27, -0.40, m.concreteDark, { solid: false });
-  kit.box(1.84, 3.58, 1.90, -5.10, 2.23, -0.25, m.concreteDark, { solid: false });
-  kit.box(0.76, 4.06, 1.75, -3.72, 2.09, -0.325, m.concreteDark, { solid: false });
-  kit.box(0.22, 3.45, 2.20, -5.10, 5.78, -0.10, m.steel, { solid: false });
-  for (const ly of [4.30, 5.65, 6.95]) {
-    kit.box(1.50, 0.18, 2.25, -5.10, ly, -0.075, m.darkMetal, { solid: false });
-  }
-  for (const sx of [-1, 1]) {
-    kit.box(0.14, 3.20, 2.10, -5.10 + sx * 0.72, 5.65, -0.15, m.concreteDark, { solid: false });
-  }
-
-  // Colorful geometric climbing holds ascending the lower slab & upper overhang
-  /** @type {Array<[number, number, number, import('./types.js').MaterialKey, number]>} */
-  const holds = [
-    [-5.65, 1.10, 1.50, m.hotRed, 0.40],
-    [-4.65, 1.65, 1.50, m.neonGold, -0.35],
-    [-5.35, 2.35, 1.50, m.teal, 0.15],
-    [-4.55, 3.05, 1.50, m.neonCyan, 0.25],
-    [-5.50, 3.70, 1.50, m.canopyGreen, -0.45],
-    [-4.70, 4.75, 1.52, m.ochre, 0.30],
-    [-5.35, 5.85, 1.62, m.neonMagenta, -0.25],
-  ];
-  for (const [hx, hy, hz, mat, rz] of holds) {
-    kit.box(0.24, 0.18, 0.12, hx, hy, hz, mat, { rz, solid: false });
-  }
-
-  // Brass summit bell & bracket at the top of the climbing pinnacle
-  kit.box(0.14, 0.14, 0.42, -5.10, 7.50, 1.68, m.darkMetal, { solid: false });
-  kit.cyl(0.12, 0.26, 0.34, -5.10, 7.28, 1.84, m.goldMetal, { segs: 16, solid: false });
-  kit.sphere(0.08, -5.10, 7.08, 1.84, m.bronze, { segs: 10, solid: false });
-
-  // =========================================================================
-  // 3. SHAKE SMART / PRE-WORKOUT SMOOTHIE KIOSK (lx in [3.85..6.35])
-  // =========================================================================
-
-  // Kiosk base counter, crisp prep countertop, awning posts, & sloped canopy
-  kit.box(2.30, 0.96, 1.20, 5.10, 0.60, 1.35, m.espresso, { solid: true });
-  kit.box(2.42, 0.10, 1.32, 5.10, 1.13, 1.35, m.white, { solid: false });
-  kit.collide(5.10, 1.35, 2.30, 1.20, 2.8);
-
-  // Kiosk rear alcove housing, side return wing walls, menu board & canopy tie-in (lz = -1.2)
-  kit.box(0.64, 4.06, 1.75, 3.70, 2.09, -0.325, m.concreteDark, { solid: false });
-  kit.box(2.26, 1.04, 2.00, 5.10, 0.60, -0.20, m.espresso, { solid: false });
-  kit.box(2.26, 1.62, 1.90, 5.10, 1.93, -0.25, m.stuccoTrim, { solid: false });
-  kit.box(1.55, 0.75, 0.08, 5.10, 1.95, 0.72, m.darkMetal, { solid: false });
-  kit.box(1.40, 0.60, 0.04, 5.10, 1.95, 0.75, m.windowWarm, { solid: false });
-  kit.box(0.22, 2.66, 2.20, 3.98, 1.42, -0.10, m.espresso, { solid: false });
-  kit.box(0.22, 2.66, 2.20, 6.22, 1.42, -0.10, m.espresso, { solid: false });
-  kit.box(2.46, 0.18, 2.15, 5.10, 2.76, -0.125, m.darkMetal, { solid: false });
-
-  kit.cyl(0.06, 0.06, 1.55, 4.15, 1.95, 0.95, m.darkMetal, { segs: 10, solid: false });
-  kit.cyl(0.06, 0.06, 1.55, 6.05, 1.95, 0.95, m.darkMetal, { segs: 10, solid: false });
-  kit.box(2.50, 0.16, 1.48, 5.10, 2.75, 1.35, m.terracotta, { rx: 0.14, solid: false });
-  kit.box(2.54, 0.08, 0.12, 5.10, 2.66, 2.08, m.neonGold, { solid: false });
-
-  // Twin Pre-Workout Smoothie Blender Domes (Berry Surge & Citrus Fuel)
-  kit.box(0.28, 0.18, 0.28, 4.65, 1.27, 1.40, m.darkMetal, { solid: false });
-  kit.cyl(0.13, 0.10, 0.34, 4.65, 1.53, 1.40, m.neonMagenta, { segs: 12, solid: false });
-  kit.box(0.28, 0.18, 0.28, 5.55, 1.27, 1.40, m.darkMetal, { solid: false });
-  kit.cyl(0.13, 0.10, 0.34, 5.55, 1.53, 1.40, m.ochre, { segs: 12, solid: false });
-
-  // Spinning golden dumbbell weathervane mounted atop the Shake Smart canopy
-  const vaneX = 5.10;
-  const vaneY = 3.45;
-  const vaneZ = 1.35;
-  const bellOffset = 0.44;
-
-  kit.cyl(0.045, 0.06, 0.68, vaneX, 3.16, vaneZ, m.darkMetal, { segs: 10, solid: false });
-  const vaneBar = kit.box(0.88, 0.06, 0.06, vaneX, vaneY, vaneZ, m.goldMetal, {
-    dynamic: true,
-    solid: false,
-  });
-  const vaneLeftBell = kit.cyl(0.16, 0.16, 0.12, vaneX - bellOffset, vaneY, vaneZ, m.gold, {
-    rz: Math.PI / 2,
-    segs: 12,
-    dynamic: true,
-    solid: false,
-  });
-  const vaneRightBell = kit.cyl(0.16, 0.16, 0.12, vaneX + bellOffset, vaneY, vaneZ, m.gold, {
-    rz: Math.PI / 2,
-    segs: 12,
-    dynamic: true,
-    solid: false,
-  });
-
-  // =========================================================================
-  // 4. INTERACTION & ANIMATION
-  // =========================================================================
-
-  kit.interact({
-    id: 'ARC_PREWORKOUT',
-    lx: 0,
-    lz: 4.2,
-    radius: 4.0,
-    holdDurationMs: 800,
-    effect: 'SPEED_SURGE',
-    surgeSpeed: 15,
-    surgeSeconds: 8,
-    label: 'Hold E: Chug ARC Pre-Workout Berry Smoothie & Ring Summit Bell',
-    title: '💪 ARC PR UNLOCKED!',
-    subtitle: 'Activities & Recreation Center • Maximum Wattage Legs!',
-    toast: '💪 Chugged an ARC pre-workout smoothie and rang the climbing wall summit bell — 1,000W legs!',
-    tone: 'orange',
-  });
-
-  let vaneAngle = 0;
-
-  kit.animate((s) => {
-    const dt = Math.min(Math.max(Number(s.dt) || 0, 0), 0.1);
-    const boost = Math.max(0, Number(s.activeBoost) || 0);
-    const spinSpeed = 1.15 + Math.min(boost, 3) * 3.2;
-
-    if (dt > 0) {
-      vaneAngle += dt * spinSpeed;
-    } else {
-      vaneAngle = s.time * spinSpeed;
+export const META={
+  id:'B26_ARC_RECREATION_CENTER',slug:'b26_arc_recreation_center',
+  name:'Activities and Recreation Center (ARC)',district:'WEST_CAMPUS_AG',
+  campusId:1175,origin:{x:-882,z:-110,yaw:0},detailRadius:460,
+  architecturalStyle:'East glass lobby, conference courtyard and diagonal four-court hall',
+  references:['https://campusrecreation.ucdavis.edu/arc/open-rec/fitness-center',
+    'https://campusrecreation.ucdavis.edu/arc/open-rec/indoor-track',
+    'https://ces.ucdavis.edu/arc-ballroom',
+    'https://www.ucdavis.edu/sites/default/files/news/campus-news/2019/mar/arc-weight-racks-uc-davis-wide.jpg',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/100612/42409']
+};
+const solid={solid:true},east=Math.PI/2;
+function entrance(kit){
+  const {box,cyl,sign}=kit;
+  box(19,.1,59,65,.014,1,'concrete');
+  box(21,.12,56,45.5,.02,3,'stuccoTrim');
+  box(23,.37,56,46,10.98,3,'stucco');
+  for(const d of [-1,1]){
+    box(.14,10.75,20.9,55.85,5.45,d*13.45,'glass',solid);
+    box(.24,10.82,7,54,5.42,d*27.5,'stucco',solid);
+    for(let j=1;j<=8;j++) box(.17,10.74,.095,56,5.42,d*3*j,'steel');
+    for(let j=0;j<=3;j++) cyl(.37,.41,12.2,59,6.12,d*(4.3+j*6.2),'white',solid);
+    for(let j=0;j<9;j++){
+      const z=d*(8+j*1.64);
+      box(2.4,.083,.083,66,.92,z,'steel');
+      for(const x of [64.84,67.16]) box(.09,.86,.09,x,.49,z,'steel');
     }
-
-    const cosV = Math.cos(vaneAngle);
-    const sinV = Math.sin(vaneAngle);
-    vaneBar.setRot(0, vaneAngle, 0);
-    vaneLeftBell.setPos(vaneX - bellOffset * cosV, vaneY, vaneZ + bellOffset * sinV);
-    vaneLeftBell.setRot(0, vaneAngle, Math.PI / 2);
-    vaneRightBell.setPos(vaneX + bellOffset * cosV, vaneY, vaneZ - bellOffset * sinV);
-    vaneRightBell.setRot(0, vaneAngle, Math.PI / 2);
+    for(let j=0;j<5;j++) box(.36,2.25,.47,48,1.14,d*(3.84+j*1.36),'steel',solid);
+    box(.33,3.42,.18,56,1.73,d*2.98,'white');
+  }
+  for(let j=-7;j<=7;j++){
+    box(.2,1.14,2.5,56.24,6.17,j*2.5,['teal','navy','ochre','teal','terracotta'][(j+7)%5]);
+  }
+  box(.18,7.48,6,55.88,7.16,0,'glass');
+  for(const h of [3.43,5.04,7.02,8.31,9.62]) box(.21,.13,48,56.04,h,0,'white');
+  box(10.32,.34,51,57.75,12.23,0,'white');
+  box(6.65,.28,40,58.83,4.44,0,'white');
+  for(let j=-8;j<=8;j++){
+    box(8,.21,.12,58.27,11.84,j*3,'steel');
+    box(4.5,.1,.14,58.3,4.24,2.4*j,'steel');
+  }
+  sign('THE ARC     •     ACTIVITIES & RECREATION CENTER','',26.1,1.38,58.8,5.33,0,
+    {ry:east,fg:'#ffffff',bg:'#235876',border:'#efa535',emissive:false});
+  sign('MEMBER SERVICES','CHECK IN     /     EQUIPMENT',6.55,1.19,44.55,3.14,-5,{ry:east});
+  box(2,1.13,7,44,.61,-5,'wood',solid);
+  box(2.22,.13,7.22,44,1.22,-5,'white');
+  for(const z of [-7,-5,-3]) box(.36,.54,.92,44.7,1.59,z,'darkMetal');
+  box(.3,10.77,20,35,5.38,-14,'glass',solid);
+  box(.3,10.77,8,35,5.38,8,'glass',solid);
+  for(const z of [-21,-15,-9,-4,4,9]) box(.41,10.79,.22,35,5.38,z,'steel');
+  sign('COURTYARD','GYM   •   TRACK   •   CLIMBING',7.8,1.25,35.44,3.87,0,{ry:east});
+  sign('FITNESS CENTER','',8.6,1.15,43,3.92,26,{ry:Math.PI});
+  sign('BALLROOM','',7,1.15,43,3.92,-23.5);
+  for(const z of [-15,0,15]) kit.ring(2.2,2.39,46,7.37,z,'white',{rx:-east});
+  for(const z of [-19,20]){
+    box(2.6,.62,4.77,37,.42,z,'navy',solid);
+    box(.45,1.13,4.79,35.91,.7,z,'wood');
+    for(let j=-2;j<=2;j++) box(1.93,.24,.87,37.17,.81,z+j*.92,'teal');
+  }
+  box(1.42,1.14,6.8,51,.63,16,'wood',solid);
+  box(1.63,.13,7,51,1.22,16,'white');
+  sign('SHAKE SMART','SMOOTHIES',5.1,1.21,51,2.81,16,{ry:-east});
+  for(let j=0;j<8;j++) cyl(.093,.074,.31,50.7,1.46,13.9+j*.61,j%2?'teal':'ochre');
+  kit.interact({id:'ARC_PREWORKOUT',lx:48.6,lz:16,radius:2.65,holdDurationMs:800,
+    effect:'SPEED_SURGE',label:'Hold E · Grab a smoothie',title:'Pre-workout',subtitle:'The ARC',
+    toast:'Smoothie boost ready.',surgeSeconds:8,surgeSpeed:12});
+}
+function conference(kit){
+  const {box,cyl,sign}=kit;
+  box(6,.12,7,52.5,.04,-27,'concrete');
+  box(6,.41,7,52.5,7.61,-27,'stucco');
+  box(6,7.5,.31,52.5,3.75,-30.5,'stucco',solid);
+  box(41,.13,39,29.5,.025,-43.5,'concrete');
+  box(42,.34,39.8,29.5,7.68,-43.5,'stuccoTrim',solid);
+  box(41,7.62,.32,29.5,3.81,-63,'stucco',solid);
+  for(const x of [9,50]) box(.34,7.6,39,x,3.8,-43.5,'stucco',solid);
+  for(let j=0;j<10;j++) box(2.4,3.6,.37,11+j*4,3.3,-63,'teal');
+  box(8,.25,14,4.96,4.73,-39,'white');
+  box(8,4.72,14,4.96,2.36,-39,'stucco',solid);
+  box(24.4,.07,18.6,21.4,.14,-33.3,'espresso');
+  box(24.4,7.55,.25,21.4,3.79,-42.6,'wood',solid);
+  box(24.4,.2,18.6,21.4,6.59,-33.3,'stuccoTrim');
+  for(const x of [15,28]){
+    box(7.1,3.84,.21,x,3.71,-42.33,'darkMetal');
+    box(6.8,3.54,.22,x,3.71,-42.29,'white');
+    const slide=sign('UC DAVIS','CONFERENCE & EVENT SERVICES',5.74,2.85,x,3.7,-42.13);
+    const talk=sign('AGGIE RESEARCH','STUDENT PRESENTATIONS',5.74,2.85,x,3.7,-42.12,
+      {fg:'#163c64',bg:'#fff9dd',subColor:'#163c64',emissive:false});
+    talk.setScale(0,0,0);
+    kit.animate(({activeZone})=>{
+      const on=activeZone==='ARC_CONFERENCE'?1:0;
+      slide.setScale(1-on,1-on,1-on);
+      talk.setScale(on,on,on);
+    });
+  }
+  for(const z of [-40,-26]) box(.24,7.5,5,33.6,3.75,z,'stucco',solid);
+  for(const x of [14,29]){
+    box(9.6,7.58,.24,x,3.8,-24,'glass',solid);
+    for(let j=-2;j<=2;j++) box(.14,7.6,.31,x+j*2.3,3.8,-24,'steel');
+  }
+  for(const x of [13,18,25,30]) for(const z of [-37,-32,-27]){
+    cyl(1.21,1.21,.12,x,.98,z,'white',{segs:16});
+    cyl(.68,.89,.78,x,.57,z,'stuccoTrim',solid);
+    cyl(.024,.024,1.9,x,5.56,z,'steel',{segs:6});
+    kit.sphere(.28,x,4.57,z,'windowWarm');
+    for(let j=0;j<6;j++){
+      const ry=j*Math.PI/3;
+      box(.56,.79,.29,x+1.63*Math.sin(ry),.7,z+1.63*Math.cos(ry),'navy',{ry});
+      box(.55,.11,.56,x+1.43*Math.sin(ry),.59,z+1.43*Math.cos(ry),'navy',{ry});
+    }
+  }
+  sign('ARC BALLROOM','A     /     B',5.2,.92,33.86,3.66,-33,{ry:east});
+  kit.interact({id:'ARC_CONFERENCE',lx:21.5,lz:-39,radius:2.6,effect:'SHOWCASE',
+    label:'Press E · Present at the conference',title:'Guest speaker',subtitle:'ARC Ballroom',toast:'Your presentation is on both screens.'});
+  kit.interact({id:'ARC_STUDIO',lx:20.5,lz:-51,radius:2.5,holdDurationMs:1200,effect:'SHOWCASE',
+    label:'Hold E · Join the stretch session',title:'Group exercise',subtitle:'ARC studios',toast:'Stretch complete.'});
+  // Studios share the corridor behind the ballroom.
+  box(40,.1,18,29.5,.13,-53,'woodLight');
+  for(const x of [19,39]){
+    box(17,3.1,.21,x,2.13,-62.7,'glass');
+    sign(x===19?'GROUP EXERCISE':'MARTIAL ARTS','',9,1.07,x,4.4,-62.26);
+    for(let i=-2;i<=2;i++) for(const z of [-48,-53,-58]) box(1.6,.08,2.61,x+i*3,.25,z,x===19?'teal':'navy');
+  }
+}
+function trainingHall(kit){
+  const {box,sign,cyl}=kit;
+  // Glazed link between the diagonal court doors and the straight fitness wing.
+  box(46,.13,17,-32.8,.02,3.54,'concrete');
+  box(46,.28,17,-32.8,12.65,3.54,'stuccoTrim');
+  box(.33,12.55,12.8,-55.65,6.28,5.68,'stucco',solid);
+  box(10,12.55,.33,-14.85,6.28,-4.91,'glass',solid);
+  box(.33,12.55,10.6,-9.89,6.28,.3,'glass',solid);
+  box(.33,9.21,6.6,-9.89,7.98,8.73,'stucco');
+  for(let j=0;j<5;j++) box(.36,12.55,.14,-9.89,6.27,-4.86+j*2.53,'steel');
+  sign('CLIMBING   /   COURTS','',6.3,1.08,-9.44,4.14,8.72,{ry:east});
+  box(99,.13,39,-11.5,.01,31.5,'concrete');
+  box(100,.46,40,-11.5,9.18,31.5,'concrete',solid);
+  // South exit opens onto the covered walkway beside the arena.
+  for(const [x,w] of [[-20.5,81],[31,14]]) box(w,9,.36,x,4.54,51,'stucco',solid);
+  box(4,5,.36,22,6.5,51,'stucco');
+  sign('ARENA EXIT','',4,.84,22,4.7,50.68,{ry:Math.PI});
+  box(11,.1,20,22,.014,61,'concrete');
+  box(11,.29,20,22,4.24,61,'white');
+  for(const x of [17,27]) for(const z of [54,61,68]) cyl(.17,.2,4.25,x,2.14,z,'steel',solid);
+  box(50,.12,5,46,.009,66,'concrete');
+  box(5,.1,29,66,.012,46,'concrete');
+  for(const x of [-50,-28,0,21]){
+    box(8,1.26,3.77,x,10.02,42,'steel');
+    for(let j=-1;j<=1;j++) cyl(1.08,1.08,.22,x+j*2.4,10.68,42,'darkMetal');
+  }
+  box(.37,9,39,-61,4.54,31.5,'concrete',solid);
+  box(.36,9,20,38,4.54,41,'stucco',solid);
+  box(16,9,.3,46,4.54,31,'glass',solid);
+  for(let j=0;j<17;j++){
+    if(j!==14) box(4.97,3.36,.43,-56+j*5.6,4.83,51,'teal');
+    box(.26,.38,38,-56+j*5.6,8.76,31,'steel');
+  }
+  for(const [x,w] of [[-52,18],[-13,33],[27,16]]) box(w,8.9,.26,x,4.47,12,'glass',solid);
+  for(let j=0;j<3;j++){
+    const x=-56.6+8.5*j;
+    box(8.3,.13,13,x,.14,43.59,'woodLight');
+    box(.21,7.3,14,x-4.14,3.67,43.6,'white',solid);
+    box(8.23,.11,.47,x,1.65,50.73,'hotRed');
+    for(const side of [-1,1]) box(2.93,4.7,.21,x+side*2.62,2.4,36.66,'glass',solid);
+    sign(j===0?'SQUASH':j===1?'RACQUETBALL':'TABLE TENNIS','',6,1,x,5.32,36.4,{ry:Math.PI});
+  }
+  box(.21,7.3,14,-35.48,3.67,43.6,'white',solid);
+  box(1.55,.13,2.74,-39.6,1,43,'teal',solid);
+  box(1.68,.18,.05,-39.6,1.16,43,'white');
+  for(const x of [-40.1,-39.1]) for(const z of [42,44]) box(.08,1,.08,x,.5,z,'steel');
+  const ball=kit.sphere(.065,-39.6,1.15,42,'gold',{dynamic:true});
+  kit.interact({id:'ARC_PING_PONG',lx:-39.6,lz:40.41,radius:1.85,effect:'SHOWCASE',
+    label:'Press E · Serve',title:'Table tennis',subtitle:'Four-wall courts',toast:'Rally started.'});
+  kit.animate(({activeZone,activeBoost})=>{
+    const t=activeZone==='ARC_PING_PONG'?1-activeBoost:0;
+    ball.setPos(-39.6+.4*Math.sin(t*Math.PI*8),1.15+.6*Math.abs(Math.sin(t*Math.PI*8)),43-Math.cos(t*Math.PI*8));
   });
+  for(const x of [-52,-44]) for(let j=0;j<12;j++){
+    box(1.16,2.45,.85,x+j%2*1.19,1.28,16+Math.floor(j/2)*.92,'steel',solid);
+    box(.12,.22,.15,x+(j%2?1.82:-.63),1.37,16+Math.floor(j/2)*.92,'darkMetal');
+  }
+  sign('LOCKERS','',6,1,-48,3.32,21.57);
+  fitness(kit);
+}
+export function build(kit){
+  entrance(kit);
+  conference(kit);
+  trainingHall(kit);
+  fourCourts(kit);
+  kit.box(47,.1,36,11.5,.013,-6,'concrete');
+  kit.box(24,.11,9,2,.024,8,'concrete');
+  for(const x of [-4,4,21,29]) for(const z of [-17,-11,-5]){
+    kit.box(1,.39,2.8,x,.26,z,'concrete');
+    kit.box(1.1,.16,2.98,x,.54,z,'wood');
+  }
+  kit.box(18,.1,36,-1,.018,-6,'concrete');
+  kit.sign('FOUR COURTS   •   TRACK','THROUGH FITNESS CENTER',7.32,1.12,10,3.55,11.82,{ry:Math.PI});
+  kit.sign('GYM   /   TRACK','',6.46,1.19,-36,3.6,12.38);
+  kit.sign('FREE WEIGHTS','',7.5,1.47,2,4.18,24,{ry:east});
+  kit.box(9,.29,3,17,3.86,-22.6,'white');
+
+  for(const x of [0,25]){
+    kit.box(8,.28,14,x,.18,-11,'concreteDark');
+    kit.box(7.6,.13,13.6,x,.35,-11,'canopyGreen');
+    for(const z of [-14,-8]){
+      kit.cyl(.21,.32,3.8,x,2.21,z,'wood');
+      kit.sphere(2.16,x,5.06,z,'pubGreen');
+    }
+  }
 }

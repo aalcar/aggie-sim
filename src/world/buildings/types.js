@@ -72,6 +72,7 @@
  *   dt: number,
  *   nightFactor: number,
  *   activeBoost: number,
+ *   activeZone?: string,
  * }} AnimState
  */
 

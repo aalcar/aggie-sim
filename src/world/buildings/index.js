@@ -254,7 +254,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   scene?.add?.(root);
 
   const resources = createSharedBuildingResources(lighting);
-  /** @type {Array<{ mod: any, meta: import('./types.js').BuildingMeta, lightDescs: Array<{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number }>, scene: ReturnType<typeof instantiateBuildingModule> | null, activeBoost: number }>} */
+  /** @type {Array<{ mod: any, meta: import('./types.js').BuildingMeta, lightDescs: Array<{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number }>, scene: ReturnType<typeof instantiateBuildingModule> | null, activeBoost: number, activeZone: string }>} */
   const records = [];
   /** @type {Map<string, (typeof records)[number]>} */
   const recordById = new Map();
@@ -273,7 +273,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       meta: info.meta,
       lightDescs: info.lightDescs,
       scene: /** @type {ReturnType<typeof instantiateBuildingModule> | null} */ (null),
-      activeBoost: 0,
+      activeBoost: 0, activeZone: "",
     };
     records.push(rec);
     recordById.set(info.meta.id, rec);
@@ -372,7 +372,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   let eggheadBossActive = false;
   let eggheadRumorShown = false;
   /** @type {import('./types.js').AnimState} */
-  const animState = { time: 0, dt: 0.016, nightFactor: 0, activeBoost: 0 };
+  const animState = { time: 0, dt: 0.016, nightFactor: 0, activeBoost: 0, activeZone: "" };
 
   /** @type {Array<() => void>} */
   const unsubs = [];
@@ -463,7 +463,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     zone.cooldownUntilMs = now + (zone.cooldownMs ?? 6000);
 
     const rec = recordById.get(zone.buildingId);
-    if (rec) rec.activeBoost = 1.0;
+    if (rec) { rec.activeBoost = 1.0; rec.activeZone = zone.id; }
 
     switch (zone.effect) {
       case 'CAFFEINE':
@@ -611,6 +611,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
 
       if (sc.animFns.length > 0 && (dSq <= 125 * 125 || rec.activeBoost > 0)) {
         animState.activeBoost = rec.activeBoost;
+        animState.activeZone = rec.activeBoost > 0 ? rec.activeZone : "";
         for (let a = 0; a < sc.animFns.length; a++) {
           sc.animFns[a](animState);
         }
