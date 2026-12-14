@@ -1,7 +1,11 @@
 /**
- * Mobile Touch Controls for Aggie Simulator.
+ * Mobile & Tablet Touch Controls for Aggie Simulator.
  * Auto-detects touch devices and mounts a translucent glass left-thumb virtual joystick
- * plus right-thumb action buttons (holdable E, B bike, Q spray, N AggiePhone, M map).
+ * plus full-parity right-thumb action buttons:
+ *  - Holdable Interact (E), Holdable Bunny-Hop (Jump), Holdable Power-Drift/Sprint (Shift)
+ *  - Directional Swipe / Tap Freestyle Trick (Barspin/Tailwhip/Superman/Tabletop/Manual/Grind)
+ *  - Bike Toggle, Ghost Pepper Spray, Bell, AggiePhone, and Map
+ * Dynamically switches seamlessly between Touch and Console Gamepad on hybrid devices.
  */
 import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 
@@ -11,20 +15,39 @@ function detectTouchDevice() {
 }
 
 /**
- * @param {{ bus?: typeof DavisBus, onMove?: ((dx: number, dz: number) => void) | null, onToggleBike?: (() => void) | null, onTogglePhone?: (() => void) | null, onToggleMap?: (() => void) | null }} [opts]
+ * @param {{
+ *   bus?: typeof DavisBus,
+ *   onMove?: ((dx: number, dz: number) => void) | null,
+ *   onJump?: ((down: boolean) => void) | null,
+ *   onDrift?: ((down: boolean) => void) | null,
+ *   onToggleBike?: (() => void) | null,
+ *   onTogglePhone?: (() => void) | null,
+ *   onToggleMap?: (() => void) | null,
+ * }} [opts]
  */
 export function createTouchControls({
   bus = DavisBus,
   onMove = null,
+  onJump = null,
+  onDrift = null,
   onToggleBike = null,
   onTogglePhone = null,
   onToggleMap = null,
 } = {}) {
   const mount = document.getElementById('ui-root') || document.body;
   let visible = detectTouchDevice();
+  let suppressedByGamepad = false;
   let joystickPointerId = null;
   let interactPointerId = null;
   let interactDown = false;
+  let jumpPointerId = null;
+  let jumpDown = false;
+  let driftPointerId = null;
+  let driftDown = false;
+  let trickPointerId = null;
+  let trickStartX = 0;
+  let trickStartY = 0;
+  let trickSwiped = false;
 
   const rootEl = document.createElement('div');
   rootEl.id = 'touch-controls';
@@ -37,18 +60,31 @@ export function createTouchControls({
     </div>
 
     <div class="touch-actions" id="touch-actions">
-      <button type="button" class="touch-btn touch-btn--phone" id="touch-btn-phone" aria-label="AggiePhone">
-        N<span>Phone</span>
-      </button>
-      <button type="button" class="touch-btn touch-btn--bike" id="touch-btn-bike" aria-label="Toggle Bike">
-        B<span>Bike</span>
-      </button>
-      <button type="button" class="touch-btn touch-btn--spray" id="touch-btn-spray" aria-label="Ghost Pepper Spray">
-        Q<span>Spray</span>
-      </button>
-      <button type="button" class="touch-btn touch-btn--interact" id="touch-btn-interact" aria-label="Interact">
-        E<span>Hold</span>
-      </button>
+      <div class="touch-utility-row">
+        <button type="button" class="touch-pill-btn" id="touch-btn-map" aria-label="Toggle Map">🗺️ Map</button>
+        <button type="button" class="touch-pill-btn" id="touch-btn-bell" aria-label="Ring Bike Bell">🔔 Bell</button>
+        <button type="button" class="touch-pill-btn touch-pill-btn--phone" id="touch-btn-phone" aria-label="AggiePhone">📱 Phone</button>
+      </div>
+      <div class="touch-cluster-grid">
+        <button type="button" class="touch-btn touch-btn--trick" id="touch-btn-trick" aria-label="Freestyle Trick or Swipe">
+          ⚡<span>Trick</span>
+        </button>
+        <button type="button" class="touch-btn touch-btn--drift" id="touch-btn-drift" aria-label="Hold Drift or Sprint">
+          🔥<span>Drift</span>
+        </button>
+        <button type="button" class="touch-btn touch-btn--spray" id="touch-btn-spray" aria-label="Ghost Pepper Spray">
+          🌶️<span>Spray</span>
+        </button>
+        <button type="button" class="touch-btn touch-btn--bike" id="touch-btn-bike" aria-label="Toggle Bike">
+          🚲<span>Bike</span>
+        </button>
+        <button type="button" class="touch-btn touch-btn--jump" id="touch-btn-jump" aria-label="Hold Bunny-Hop or Jump">
+          ⬆<span>Hop</span>
+        </button>
+        <button type="button" class="touch-btn touch-btn--interact" id="touch-btn-interact" aria-label="Interact">
+          E<span>Hold</span>
+        </button>
+      </div>
     </div>
   `;
 
@@ -58,55 +94,59 @@ export function createTouchControls({
   const joyBase = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-joystick-base'));
   const joyKnob = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-joystick-knob'));
   const btnInteract = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-interact'));
+  const btnJump = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-jump'));
+  const btnDrift = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-drift'));
+  const btnTrick = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-trick'));
   const btnBike = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-bike'));
   const btnSpray = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-spray'));
   const btnPhone = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-phone'));
+  const btnMap = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-map'));
+  const btnBell = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-btn-bell'));
 
-  // Compact top row above Phone/Bike buttons: Map + Bell (startles turkeys & makes cows moo!)
-  /** @type {HTMLButtonElement | null} */
-  let btnMap = null;
-  const btnBell = document.createElement('button');
-  btnBell.type = 'button';
-  btnBell.id = 'touch-btn-bell';
-  btnBell.className = 'touch-btn';
-  btnBell.style.width = '100%';
-  btnBell.style.height = '34px';
-  btnBell.style.borderRadius = '999px';
-  btnBell.style.flexDirection = 'row';
-  btnBell.style.gap = '4px';
-  btnBell.style.fontSize = '11px';
-  btnBell.setAttribute('aria-label', 'Ring Bike Bell');
-  btnBell.innerHTML = '🔔 <span>Bell</span>';
+  if (typeof onToggleMap !== 'function') {
+    btnMap.classList.add('hidden');
+  }
 
-  const actionsEl = /** @type {HTMLElement} */ (rootEl.querySelector('#touch-actions'));
-  if (typeof onToggleMap === 'function') {
-    btnMap = document.createElement('button');
-    btnMap.type = 'button';
-    btnMap.id = 'touch-btn-map';
-    btnMap.className = 'touch-btn';
-    btnMap.style.width = '100%';
-    btnMap.style.height = '34px';
-    btnMap.style.borderRadius = '999px';
-    btnMap.style.flexDirection = 'row';
-    btnMap.style.gap = '4px';
-    btnMap.style.fontSize = '11px';
-    btnMap.setAttribute('aria-label', 'Toggle Map');
-    btnMap.innerHTML = 'M <span>Map</span>';
-    actionsEl.prepend(btnBell);
-    actionsEl.prepend(btnMap);
-  } else {
-    btnBell.style.gridColumn = '1 / span 2';
-    actionsEl.prepend(btnBell);
+  function releaseInteract(e) {
+    if (e && interactPointerId !== null && e.pointerId !== interactPointerId) return;
+    if (!interactDown) return;
+    interactPointerId = null;
+    interactDown = false;
+    btnInteract.classList.remove('active');
+    bus.emit('input:interact', { down: false });
+  }
+
+  function releaseJump(e) {
+    if (e && jumpPointerId !== null && e.pointerId !== jumpPointerId) return;
+    if (!jumpDown) return;
+    jumpPointerId = null;
+    jumpDown = false;
+    btnJump.classList.remove('active');
+    onJump?.(false);
+  }
+
+  function releaseDrift(e) {
+    if (e && driftPointerId !== null && e.pointerId !== driftPointerId) return;
+    if (!driftDown) return;
+    driftPointerId = null;
+    driftDown = false;
+    btnDrift.classList.remove('active');
+    onDrift?.(false);
   }
 
   function applyVisibility() {
-    rootEl.classList.toggle('hidden', !visible);
+    const shown = visible && !suppressedByGamepad;
+    rootEl.classList.toggle('hidden', !shown);
     if (typeof document !== 'undefined' && document.body) {
-      document.body.classList.toggle('has-touch-controls', visible);
+      document.body.classList.toggle('has-touch-controls', shown);
     }
-    if (!visible) {
+    if (!shown) {
       resetJoystick();
-      releaseInteract();
+      releaseInteract(null);
+      releaseJump(null);
+      releaseDrift(null);
+      trickPointerId = null;
+      btnTrick.classList.remove('active');
     }
   }
 
@@ -184,14 +224,62 @@ export function createTouchControls({
     bus.emit('input:interact', { down: true });
   }
 
-  function releaseInteract(e) {
-    if (e && interactPointerId !== null && e.pointerId !== interactPointerId) return;
-    if (!interactDown) return;
-    interactPointerId = null;
-    interactDown = false;
-    btnInteract.classList.remove('active');
-    bus.emit('input:interact', { down: false });
+  function pressJump(e) {
+    e.preventDefault();
+    if (jumpDown) return;
+    jumpPointerId = e.pointerId;
+    jumpDown = true;
+    btnJump.classList.add('active');
+    try { btnJump.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    onJump?.(true);
   }
+
+  function pressDrift(e) {
+    e.preventDefault();
+    if (driftDown) return;
+    driftPointerId = e.pointerId;
+    driftDown = true;
+    btnDrift.classList.add('active');
+    try { btnDrift.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    onDrift?.(true);
+  }
+
+  const onTrickDown = (e) => {
+    e.preventDefault();
+    if (trickPointerId !== null) return;
+    trickPointerId = e.pointerId;
+    trickStartX = e.clientX;
+    trickStartY = e.clientY;
+    trickSwiped = false;
+    btnTrick.classList.add('active');
+    try { btnTrick.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  };
+
+  const onTrickMove = (e) => {
+    if (e.pointerId !== trickPointerId || trickSwiped) return;
+    const dx = e.clientX - trickStartX;
+    const dy = e.clientY - trickStartY;
+    if (Math.hypot(dx, dy) < 18) return;
+    trickSwiped = true;
+    /** @type {'barspin' | 'tailwhip' | 'superman' | 'tabletop'} */
+    let trick = 'barspin';
+    if (Math.abs(dx) > Math.abs(dy)) {
+      trick = dx > 0 ? 'tailwhip' : 'tabletop';
+    } else {
+      trick = dy < 0 ? 'barspin' : 'superman';
+    }
+    bus.emit('input:trick', { trick });
+  };
+
+  const onTrickUp = (e) => {
+    if (e.pointerId !== trickPointerId) return;
+    e.preventDefault();
+    trickPointerId = null;
+    btnTrick.classList.remove('active');
+    if (!trickSwiped) {
+      bus.emit('input:trick', {});
+    }
+  };
 
   const onBikeDown = (e) => {
     e.preventDefault();
@@ -223,16 +311,49 @@ export function createTouchControls({
   btnInteract.addEventListener('pointercancel', releaseInteract);
   btnInteract.addEventListener('lostpointercapture', releaseInteract);
 
+  btnJump.addEventListener('pointerdown', pressJump);
+  btnJump.addEventListener('pointerup', releaseJump);
+  btnJump.addEventListener('pointercancel', releaseJump);
+  btnJump.addEventListener('lostpointercapture', releaseJump);
+
+  btnDrift.addEventListener('pointerdown', pressDrift);
+  btnDrift.addEventListener('pointerup', releaseDrift);
+  btnDrift.addEventListener('pointercancel', releaseDrift);
+  btnDrift.addEventListener('lostpointercapture', releaseDrift);
+
+  btnTrick.addEventListener('pointerdown', onTrickDown);
+  btnTrick.addEventListener('pointermove', onTrickMove);
+  btnTrick.addEventListener('pointerup', onTrickUp);
+  btnTrick.addEventListener('pointercancel', onTrickUp);
+  btnTrick.addEventListener('lostpointercapture', onTrickUp);
+
   btnBike.addEventListener('pointerdown', onBikeDown);
   btnSpray.addEventListener('pointerdown', onSprayDown);
   btnPhone.addEventListener('pointerdown', onPhoneDown);
-  btnMap?.addEventListener('pointerdown', onMapDown);
+  btnMap.addEventListener('pointerdown', onMapDown);
   btnBell.addEventListener('pointerdown', onBellDown);
+
+  const onWindowPointerDown = (e) => {
+    if (e.pointerType !== 'touch') return;
+    const wasShown = visible && !suppressedByGamepad;
+    visible = true;
+    suppressedByGamepad = false;
+    if (!wasShown) {
+      applyVisibility();
+      bus.emit('input:device', { mode: 'touch', profile: 'touch' });
+    }
+  };
 
   const onWindowBlur = () => {
     resetJoystick();
-    releaseInteract();
+    releaseInteract(null);
+    releaseJump(null);
+    releaseDrift(null);
+    trickPointerId = null;
+    btnTrick.classList.remove('active');
   };
+
+  window.addEventListener('pointerdown', onWindowPointerDown, { passive: true });
   window.addEventListener('blur', onWindowBlur);
 
   // Pulse the interact button when a crime/casino interaction prompt is in range
@@ -243,16 +364,25 @@ export function createTouchControls({
   ];
 
   applyVisibility();
+  if (visible) {
+    bus.emit('input:device', { mode: 'touch', profile: 'touch' });
+  }
 
   return {
     setVisible(flag) {
       visible = Boolean(flag);
       applyVisibility();
     },
+    setSuppressedByGamepad(flag) {
+      suppressedByGamepad = Boolean(flag);
+      applyVisibility();
+    },
     dispose() {
       offs.forEach((off) => off());
       resetJoystick();
-      releaseInteract();
+      releaseInteract(null);
+      releaseJump(null);
+      releaseDrift(null);
       joyZone.removeEventListener('pointerdown', onJoyDown);
       joyZone.removeEventListener('pointermove', onJoyMove);
       joyZone.removeEventListener('pointerup', onJoyUp);
@@ -262,11 +392,25 @@ export function createTouchControls({
       btnInteract.removeEventListener('pointerup', releaseInteract);
       btnInteract.removeEventListener('pointercancel', releaseInteract);
       btnInteract.removeEventListener('lostpointercapture', releaseInteract);
+      btnJump.removeEventListener('pointerdown', pressJump);
+      btnJump.removeEventListener('pointerup', releaseJump);
+      btnJump.removeEventListener('pointercancel', releaseJump);
+      btnJump.removeEventListener('lostpointercapture', releaseJump);
+      btnDrift.removeEventListener('pointerdown', pressDrift);
+      btnDrift.removeEventListener('pointerup', releaseDrift);
+      btnDrift.removeEventListener('pointercancel', releaseDrift);
+      btnDrift.removeEventListener('lostpointercapture', releaseDrift);
+      btnTrick.removeEventListener('pointerdown', onTrickDown);
+      btnTrick.removeEventListener('pointermove', onTrickMove);
+      btnTrick.removeEventListener('pointerup', onTrickUp);
+      btnTrick.removeEventListener('pointercancel', onTrickUp);
+      btnTrick.removeEventListener('lostpointercapture', onTrickUp);
       btnBike.removeEventListener('pointerdown', onBikeDown);
       btnSpray.removeEventListener('pointerdown', onSprayDown);
       btnPhone.removeEventListener('pointerdown', onPhoneDown);
-      btnMap?.removeEventListener('pointerdown', onMapDown);
+      btnMap.removeEventListener('pointerdown', onMapDown);
       btnBell.removeEventListener('pointerdown', onBellDown);
+      window.removeEventListener('pointerdown', onWindowPointerDown);
       window.removeEventListener('blur', onWindowBlur);
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.remove('has-touch-controls');

@@ -176,22 +176,18 @@ export function createSharedBuildingResources(lighting = null) {
     lighting.registerWindowMaterial(ember, { kind: 'neon', scale: 1.15 });
   }
 
-  /** @param {(data: Uint8ClampedArray, size: number) => void} fillFn */
+  /** @param {(data: Uint8Array, size: number) => void} fillFn */
   const makeBumpTex = (fillFn) => {
-    if (typeof document === 'undefined') return null;
-    const size = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    const img = ctx.createImageData(size, size);
-    fillFn(img.data, size);
-    ctx.putImageData(img, 0, 0);
-    const tex = new THREE.CanvasTexture(canvas);
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    fillFn(data, size);
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(2, 2);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
     tex.needsUpdate = true;
     textures.push(tex);
     return tex;
@@ -199,20 +195,20 @@ export function createSharedBuildingResources(lighting = null) {
 
   const brickBump = makeBumpTex((data, size) => {
     for (let py = 0; py < size; py++) {
-      const row = Math.floor(py / 16);
-      const ry = py & 15;
-      const stagger = (row & 1) * 16;
+      const row = Math.floor(py / 8);
+      const ry = py & 7;
+      const stagger = (row & 1) * 8;
       for (let px = 0; px < size; px++) {
-        const sx = (px + stagger) & 127;
-        const col = Math.floor(sx / 32);
-        const rx = sx & 31;
+        const sx = (px + stagger) & 63;
+        const col = Math.floor(sx / 16);
+        const rx = sx & 15;
         const grain = hash2d(px, py, 13);
         let v;
-        if (ry < 2 || rx < 2) {
+        if (ry === 0 || rx === 0) {
           v = 52 + grain * 18;
         } else {
           const brickTone = (hash2d(col, row, 11) - 0.5) * 44;
-          const bevel = ry === 2 || ry === 15 || rx === 2 || rx === 31 ? -20 : 0;
+          const bevel = ry === 1 || ry === 7 || rx === 1 || rx === 15 ? -20 : 0;
           v = 186 + brickTone + bevel + (grain - 0.5) * 26;
         }
         const idx = (py * size + px) * 4;
@@ -240,14 +236,14 @@ export function createSharedBuildingResources(lighting = null) {
   const concreteBump = makeBumpTex((data, size) => {
     for (let py = 0; py < size; py++) {
       const nv = py / size;
-      const boardIdx = Math.floor(py / 32);
-      const by = py & 31;
+      const boardIdx = Math.floor(py / 16);
+      const by = py & 15;
       const boardTone = (hash2d(boardIdx, 0, 31) - 0.5) * 18;
       for (let px = 0; px < size; px++) {
         const nu = px / size;
         const grain = hash2d(px, py, 34);
         let val;
-        if (by <= 1) {
+        if (by === 0) {
           val = 58 + grain * 18;
         } else {
           const formGrain = tileNoise(nu, nv * 2, 8, 32) * 26;
@@ -264,18 +260,18 @@ export function createSharedBuildingResources(lighting = null) {
   const woodBump = makeBumpTex((data, size) => {
     for (let py = 0; py < size; py++) {
       const nv = py / size;
-      const plankIdx = Math.floor(py / 32);
-      const by = py & 31;
+      const plankIdx = Math.floor(py / 16);
+      const by = py & 15;
       const plankTone = (hash2d(plankIdx, 1, 42) - 0.5) * 26;
       for (let px = 0; px < size; px++) {
         const nu = px / size;
         const grain = hash2d(px, py, 43);
         let val;
-        if (by <= 1) {
+        if (by === 0) {
           val = 46 + grain * 16;
         } else {
           const wave = Math.sin(nu * Math.PI * 2 + plankIdx * 1.7) * 2.2;
-          const phase = (py + wave) * 0.45 + tileNoise(nu, nv, 4, 41) * 3.0;
+          const phase = (py * 2 + wave) * 0.45 + tileNoise(nu, nv, 4, 41) * 3.0;
           const ring = Math.sin(phase * 2.2) * 0.5 + 0.5;
           val = 116 + plankTone + ring * 56 + (grain - 0.5) * 20;
         }
@@ -604,8 +600,9 @@ export function createSharedBuildingResources(lighting = null) {
    * @param {number} width
    * @param {number} height
    * @param {import('./types.js').SignOpts} [opts]
+   * @param {number} [maxCanvasWidth]
    */
-  function buildSignGroup(text, subtext, width, height, opts = {}) {
+  function buildSignGroup(text, subtext, width, height, opts = {}, maxCanvasWidth = 512) {
     const signGroup = new THREE.Group();
     const backing = new THREE.Mesh(unitBox, matMap.darkMetal);
     backing.scale.set(width, height, 0.06);
@@ -622,7 +619,7 @@ export function createSharedBuildingResources(lighting = null) {
       if (rasterized || typeof document === 'undefined') return;
       rasterized = true;
       const aspect = Math.max(1.2, Math.min(8, width / Math.max(0.15, height)));
-      const cw = width < 2.6 ? 256 : 512;
+      const cw = Math.min(maxCanvasWidth, width < 2.6 ? 256 : 512);
       const ch = Math.max(64, Math.round(cw / aspect));
       const faceMat = getOrCreateSignMaterial(text, subtext, cw, ch, opts);
       if (!faceMat) return;
@@ -801,11 +798,135 @@ function makeCircleCollider(label, ox, oz, yaw, baseY, lx, lz, radius, height, b
 }
 
 /**
+ * Fast zero-Three.js metadata extraction pass for a building module (colliders, interact zones, lights).
+ * Lets createBuildings() populate physics & UI immediately without allocating any 3D meshes at boot.
+ * @param {{ META: import('./types.js').BuildingMeta, build: (kit: import('./types.js').BuildingKit) => void }} mod
+ * @param {any} [terrain]
+ */
+export function extractBuildingMetadata(mod, terrain = null) {
+  const meta = mod.META;
+  const { x: ox, z: oz, yaw } = meta.origin;
+  const rawBaseY = terrain?.getGroundHeight?.(ox, oz) ?? 0;
+  const baseY = Number.isFinite(rawBaseY) ? rawBaseY : 0;
+
+  /** @type {any[]} */
+  const colliders = [];
+  /** @type {any[]} */
+  const interactiveZones = [];
+  /** @type {Array<{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number }>} */
+  const lightDescs = [];
+  const noopHandle = Object.freeze({
+    setPos() {},
+    setRot() {},
+    setScale() {},
+  });
+
+  /** @type {import('./types.js').BuildingKit} */
+  const kit = {
+    mats: MAT_KEYS,
+    box(w, h, d, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        const ch = opts.collideH ?? h;
+        const bo = Math.max(0, ly - h * 0.5);
+        colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, w, d, ch, bo, opts.ry ?? 0));
+      }
+      return noopHandle;
+    },
+    cyl(rTop, rBot, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        const maxR = Math.max(Math.abs(rTop), Math.abs(rBot), 0.001);
+        const ch = opts.collideH ?? h;
+        const bo = Math.max(0, ly - h * 0.5);
+        colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, maxR, ch, bo));
+      }
+      return noopHandle;
+    },
+    cone(radius, h, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        const ch = opts.collideH ?? h;
+        const bo = Math.max(0, ly - h * 0.5);
+        colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, radius, ch, bo));
+      }
+      return noopHandle;
+    },
+    sphere(radius, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        const syMult = opts.sy ?? 1;
+        const ch = opts.collideH ?? radius * 2 * syMult;
+        const bo = Math.max(0, ly - radius * syMult);
+        colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, radius, ch, bo));
+      }
+      return noopHandle;
+    },
+    ring(_innerR, outerR, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, outerR, opts.collideH ?? 0.5, Math.max(0, ly)));
+      }
+      return noopHandle;
+    },
+    arch(span, height, _thickness, depth, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, span, depth, opts.collideH ?? height, Math.max(0, ly), opts.ry ?? 0));
+      }
+    },
+    gable(width, rise, depth, lx, ly, lz, _mat, opts = {}) {
+      if (opts.solid === true) {
+        colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, width, depth, opts.collideH ?? rise, Math.max(0, ly), opts.ry ?? 0));
+      }
+    },
+    sign() {
+      return noopHandle;
+    },
+    light(colorHex, intensity, distance, lx, ly, lz) {
+      const pos = localToWorldXZ(ox, oz, yaw, lx, lz);
+      lightDescs.push({
+        colorHex,
+        intensity,
+        distance,
+        x: pos.x,
+        y: baseY + ly,
+        z: pos.z,
+      });
+    },
+    collide(lx, lz, w, d, height = 3.0, opts = {}) {
+      const baseOffset = opts.baseOffset ?? 0;
+      if (opts.circleRadius && opts.circleRadius > 0) {
+        colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, opts.circleRadius, height, baseOffset));
+      } else {
+        colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, w, d, height, baseOffset, 0));
+      }
+    },
+    interact(spec) {
+      const pos = localToWorldXZ(ox, oz, yaw, spec.lx, spec.lz);
+      interactiveZones.push({
+        ...spec,
+        buildingId: meta.id,
+        buildingName: meta.name,
+        targetId: `WORLD:BLDG:${spec.id}`,
+        x: pos.x,
+        y: baseY + (spec.ly ?? 0),
+        z: pos.z,
+        originBaseY: baseY,
+        radius: spec.radius ?? 3.4,
+        yRadius: spec.yRadius ?? 3.2,
+        holdDurationMs: spec.holdDurationMs ?? 0,
+        cooldownMs: spec.cooldownMs ?? 6000,
+        cooldownUntilMs: 0,
+      });
+    },
+    animate() {},
+  };
+
+  mod.build(kit);
+  return { meta, baseY, colliders, interactiveZones, lightDescs };
+}
+
+/**
  * Instantiate one detailed building module into a Three.js scene group.
  * @param {{ META: import('./types.js').BuildingMeta, build: (kit: import('./types.js').BuildingKit) => void }} mod
- * @param {{ root: any, terrain?: any, resources: ReturnType<typeof createSharedBuildingResources> }} ctx
+ * @param {{ root: any, terrain?: any, resources: ReturnType<typeof createSharedBuildingResources>, skipMetadata?: boolean, maxSignWidth?: number }} ctx
  */
-export function instantiateBuildingModule(mod, { root, terrain, resources }) {
+export function instantiateBuildingModule(mod, { root, terrain, resources, skipMetadata = false, maxSignWidth = 512 }) {
   const meta = mod.META;
   const { x: ox, z: oz, yaw } = meta.origin;
   const rawBaseY = terrain?.getGroundHeight?.(ox, oz) ?? 0;
@@ -836,6 +957,8 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   const pendingShellSigns = [];
   /** @type {Array<() => void>} */
   const pendingDetailSigns = [];
+  /** @type {any[]} */
+  const localInstances = [];
 
   /**
    * @param {any} mesh
@@ -892,7 +1015,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
 
     box(w, h, d, lx, ly, lz, mat, opts = {}) {
       const mesh = new THREE.Mesh(resources.unitBox, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         const ch = opts.collideH ?? h;
         const bo = Math.max(0, ly - h * 0.5);
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, w, d, ch, bo, opts.ry ?? 0));
@@ -905,7 +1028,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       const geo = resources.getCylGeo(rTop, rBot, segs);
       const maxR = Math.max(Math.abs(rTop), Math.abs(rBot), 0.001);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         const ch = opts.collideH ?? h;
         const bo = Math.max(0, ly - h * 0.5);
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, maxR, ch, bo));
@@ -916,7 +1039,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     cone(radius, h, lx, ly, lz, mat, opts = {}) {
       const geo = resources.getConeGeo(opts.segs ?? 16);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         const ch = opts.collideH ?? h;
         const bo = Math.max(0, ly - h * 0.5);
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, radius, ch, bo));
@@ -928,7 +1051,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
       const geo = resources.getSphereGeo(opts.segs ?? 14);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
       const syMult = opts.sy ?? 1;
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         const ch = opts.collideH ?? radius * 2 * syMult;
         const bo = Math.max(0, ly - radius * syMult);
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, radius, ch, bo));
@@ -939,7 +1062,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     ring(innerR, outerR, lx, ly, lz, mat, opts = {}) {
       const geo = resources.getRingGeo(innerR, outerR, opts.segs ?? 24);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, outerR, opts.collideH ?? 0.5, Math.max(0, ly)));
       }
       return mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, hintMaxDim: outerR * 2, hintVolume: outerR * outerR });
@@ -948,7 +1071,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     arch(span, height, thickness, depth, lx, ly, lz, mat, opts = {}) {
       const geo = resources.getArchGeo(span, height, thickness, depth);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, span, depth, opts.collideH ?? height, Math.max(0, ly), opts.ry ?? 0));
       }
       mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, forceShell: true });
@@ -957,14 +1080,14 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     gable(width, rise, depth, lx, ly, lz, mat, opts = {}) {
       const geo = resources.getGableGeo(width, rise, depth);
       const mesh = new THREE.Mesh(geo, resources.resolveMat(mat));
-      if (opts.solid === true) {
+      if (!skipMetadata && opts.solid === true) {
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, width, depth, opts.collideH ?? rise, Math.max(0, ly), opts.ry ?? 0));
       }
       mountMesh(mesh, 1, 1, 1, lx, ly, lz, { ...opts, forceShell: true });
     },
 
     sign(text, subtext, width, height, lx, ly, lz, opts = {}) {
-      const { signGroup, rasterize } = resources.buildSignGroup(text, subtext, width, height, opts);
+      const { signGroup, rasterize } = resources.buildSignGroup(text, subtext, width, height, opts, maxSignWidth);
       signGroup.position.set(lx, ly, lz);
       const isSmallSign = width < 3.2;
       (isSmallSign ? detailGroup : shellGroup).add(signGroup);
@@ -983,6 +1106,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     },
 
     light(colorHex, intensity, distance, lx, ly, lz) {
+      if (skipMetadata) return;
       const pos = localToWorldXZ(ox, oz, yaw, lx, lz);
       lightDescs.push({
         colorHex,
@@ -995,6 +1119,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     },
 
     collide(lx, lz, w, d, height = 3.0, opts = {}) {
+      if (skipMetadata) return;
       const baseOffset = opts.baseOffset ?? 0;
       if (opts.circleRadius && opts.circleRadius > 0) {
         colliders.push(makeCircleCollider(meta.id, ox, oz, yaw, baseY, lx, lz, opts.circleRadius, height, baseOffset));
@@ -1004,7 +1129,6 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     },
 
     interact(spec) {
-      const pos = localToWorldXZ(ox, oz, yaw, spec.lx, spec.lz);
       if ((spec.ly ?? 0) <= 0.6) {
         const ringMat =
           spec.tone === 'cyan' ? resources.matMap.neonCyan : resources.matMap.neonGold;
@@ -1016,21 +1140,24 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
           forceShell: true,
         });
       }
-      interactiveZones.push({
-        ...spec,
-        buildingId: meta.id,
-        buildingName: meta.name,
-        targetId: `WORLD:BLDG:${spec.id}`,
-        x: pos.x,
-        y: baseY + (spec.ly ?? 0),
-        z: pos.z,
-        originBaseY: baseY,
-        radius: spec.radius ?? 3.4,
-        yRadius: spec.yRadius ?? 3.2,
-        holdDurationMs: spec.holdDurationMs ?? 0,
-        cooldownMs: spec.cooldownMs ?? 6000,
-        cooldownUntilMs: 0,
-      });
+      if (!skipMetadata) {
+        const pos = localToWorldXZ(ox, oz, yaw, spec.lx, spec.lz);
+        interactiveZones.push({
+          ...spec,
+          buildingId: meta.id,
+          buildingName: meta.name,
+          targetId: `WORLD:BLDG:${spec.id}`,
+          x: pos.x,
+          y: baseY + (spec.ly ?? 0),
+          z: pos.z,
+          originBaseY: baseY,
+          radius: spec.radius ?? 3.4,
+          yRadius: spec.yRadius ?? 3.2,
+          holdDurationMs: spec.holdDurationMs ?? 0,
+          cooldownMs: spec.cooldownMs ?? 6000,
+          cooldownUntilMs: 0,
+        });
+      }
     },
 
     animate(fn) {
@@ -1041,8 +1168,8 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
   };
 
   mod.build(kit);
-  batchArchitecture(shellGroup, { instances: resources.instances });
-  batchArchitecture(detailGroup, { instances: resources.instances });
+  batchArchitecture(shellGroup, { instances: localInstances });
+  batchArchitecture(detailGroup, { instances: localInstances });
   // Small micro-props & interior furnishings never need to cast directional sun shadows
   detailGroup.traverse((obj) => {
     if (obj.isMesh || obj.isInstancedMesh) {
@@ -1073,6 +1200,17 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     pendingDetailSigns.length = 0;
   }
 
+  function disposeScene() {
+    for (let i = 0; i < localInstances.length; i++) {
+      localInstances[i]?.dispose?.();
+    }
+    localInstances.length = 0;
+    pendingShellSigns.length = 0;
+    pendingDetailSigns.length = 0;
+    animFns.length = 0;
+    root.remove(group);
+  }
+
   return {
     meta,
     group,
@@ -1084,6 +1222,7 @@ export function instantiateBuildingModule(mod, { root, terrain, resources }) {
     animFns,
     ensureShellSigns,
     ensureDetailSigns,
+    disposeScene,
     activeBoost: 0,
   };
 }

@@ -46,7 +46,8 @@ function launchConfetti(durationMs = 4200) {
   if (typeof document === 'undefined') return;
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:900;';
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const isLow = document.documentElement?.dataset?.quality === 'low';
+  const dpr = 1;
   const w = window.innerWidth;
   const h = window.innerHeight;
   canvas.width = w * dpr;
@@ -56,7 +57,8 @@ function launchConfetti(durationMs = 4200) {
   ctx.scale(dpr, dpr);
 
   const colors = ['#FFBF00', '#FFD700', '#022851', '#FF453A', '#34C759', '#FFFFFF', '#38BDF8'];
-  const pieces = Array.from({ length: 150 }, () => ({
+  const count = isLow ? 72 : 120;
+  const pieces = Array.from({ length: count }, () => ({
     x: w * (0.15 + Math.random() * 0.7),
     y: h * (0.2 + Math.random() * 0.25),
     vx: (Math.random() - 0.5) * 16,
@@ -71,6 +73,8 @@ function launchConfetti(durationMs = 4200) {
   function frame(now) {
     const elapsed = now - start;
     if (elapsed > durationMs) {
+      canvas.width = 1;
+      canvas.height = 1;
       canvas.remove();
       return;
     }

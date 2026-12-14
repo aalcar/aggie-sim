@@ -195,6 +195,12 @@ export function loadSurvey() {
   return surveyPromise;
 }
 
+export function releaseBootCaches() {
+  campusPromise = null;
+  baseChunksPromise = null;
+  surveyPromise = null;
+}
+
 export function bounds({ footprint }) {
   let left = Infinity;
   let right = -Infinity;

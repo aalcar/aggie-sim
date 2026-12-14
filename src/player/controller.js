@@ -214,6 +214,9 @@ export function createPlayerController({
   const keys = new Set();
   let virtualDx = 0;
   let virtualDz = 0;
+  let virtualJumpDown = false;
+  let virtualShiftDown = false;
+  let virtualThrottle = 0;
   const camFwd = new THREE.Vector3();
   const camRight = new THREE.Vector3();
 
@@ -532,6 +535,31 @@ export function createPlayerController({
     virtualDz = Number.isFinite(dz) ? clamp(dz, -1, 1) : 0;
   }
 
+  function setVirtualJump(down) {
+    const next = Boolean(down);
+    if (next && !virtualJumpDown && !modalOpen && !adShowing) {
+      stunts.handleJump({
+        phys,
+        isBusted,
+        ragdollTimer,
+        stuntPop: bikeSpec.stuntPop,
+        bikeHopVel: TUNING.bikeHopVel,
+        footJumpVel: TUNING.footJumpVel,
+        adminJumpMult,
+        pose,
+      });
+    }
+    virtualJumpDown = next;
+  }
+
+  function setVirtualShift(down) {
+    virtualShiftDown = Boolean(down);
+  }
+
+  function setVirtualThrottle(amount) {
+    virtualThrottle = Number.isFinite(amount) ? clamp(amount, 0, 1) : 0;
+  }
+
   // ---- Keyboard listeners ----
   const onKeyDown = (e) => {
     if (isTypingTarget(e.target) || modalOpen || adShowing) return;
@@ -596,6 +624,9 @@ export function createPlayerController({
     keys.clear();
     virtualDx = 0;
     virtualDz = 0;
+    virtualJumpDown = false;
+    virtualShiftDown = false;
+    virtualThrottle = 0;
     stunts.clearTouchHolds();
   };
 
@@ -730,6 +761,27 @@ export function createPlayerController({
       bus.emit('toast', { text: `Warped to ${d.name || 'destination'}!`, tone: 'good' });
     }),
     bus.on('input:trick', (d) => {
+      const trickName = typeof d?.trick === 'string' ? d.trick.toLowerCase() : '';
+      if (
+        phys.isGrounded &&
+        phys.isBiking &&
+        !ride &&
+        !isBusted &&
+        ragdollTimer <= 0 &&
+        !stunts.isGrinding() &&
+        stunts.canEnterGrind() &&
+        (!trickName || trickName === 'grind')
+      ) {
+        const railHit = toys?.findGrindRail?.(phys.x, phys.y, phys.z, phys.vx, phys.vz, {
+          snapRadius: 2.1,
+          minUpTol: -1.15,
+          maxUpTol: 0.45,
+        });
+        if (railHit) {
+          stunts.startGrind(railHit, { phys, mode: 'feeble', pose });
+          return;
+        }
+      }
       stunts.handleInputTrick(d, buildTrickCtx());
     }),
     bus.on('pursuit:roadblockClear', () => {
@@ -822,11 +874,21 @@ export function createPlayerController({
     }),
     bus.on('ui:modalOpen', (d) => {
       modalOpen = Boolean(d?.open);
-      if (modalOpen) keys.clear();
+      if (modalOpen) {
+        keys.clear();
+        virtualJumpDown = false;
+        virtualShiftDown = false;
+        virtualThrottle = 0;
+      }
     }),
     bus.on('ads:showing', (d) => {
       adShowing = Boolean(d?.showing);
-      if (adShowing) keys.clear();
+      if (adShowing) {
+        keys.clear();
+        virtualJumpDown = false;
+        virtualShiftDown = false;
+        virtualThrottle = 0;
+      }
     }),
     bus.on('admin:command', (d) => {
       runPlayerAdminCommand(d, {
@@ -973,18 +1035,29 @@ export function createPlayerController({
       if (keys.has('KeyS') || keys.has('ArrowDown')) inputZ += 1;
     }
 
-    const inputMag = Math.hypot(inputX, inputZ);
+    let inputMag = Math.hypot(inputX, inputZ);
     if (inputMag > 1) {
       inputX /= inputMag;
       inputZ /= inputMag;
     }
 
     getCameraBasis();
-    const wishX = camRight.x * inputX + camFwd.x * (-inputZ);
-    const wishZ = camRight.z * inputX + camFwd.z * (-inputZ);
-    const hasMoveInput = inputMag > 0.04;
+    let wishX = camRight.x * inputX + camFwd.x * (-inputZ);
+    let wishZ = camRight.z * inputX + camFwd.z * (-inputZ);
+    let hasMoveInput = inputMag > 0.04;
 
-    const shiftHeld = !blocked && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    if (phys.isBiking && !blocked && virtualThrottle > 0.04) {
+      if (!hasMoveInput) {
+        wishX = -Math.sin(phys.yaw) * virtualThrottle;
+        wishZ = -Math.cos(phys.yaw) * virtualThrottle;
+        inputMag = virtualThrottle;
+        hasMoveInput = true;
+      } else {
+        inputMag = Math.min(1, Math.max(inputMag, virtualThrottle));
+      }
+    }
+
+    const shiftHeld = !blocked && (keys.has('ShiftLeft') || keys.has('ShiftRight') || virtualShiftDown);
     const sprinting = !phys.isBiking && shiftHeld;
     const baseSpeed = phys.isBiking
       ? getActiveBikeBaseSpeed()
@@ -1197,7 +1270,7 @@ export function createPlayerController({
             phys,
             curSpd,
             blocked,
-            spaceHeld: keys.has('Space'),
+            spaceHeld: keys.has('Space') || virtualJumpDown,
             bikeSpec,
             pose,
           });
@@ -1381,7 +1454,7 @@ export function createPlayerController({
       if (!wasAirborne) {
         stunts.setJumpStartedOnRoof(roofFloorY > baseFloorY + 2.5);
       }
-      stunts.applyHopCharge(dt, phys, blocked, isBusted, ragdollTimer, keys.has('Space'), bikeSpec.stuntPop);
+      stunts.applyHopCharge(dt, phys, blocked, isBusted, ragdollTimer, keys.has('Space') || virtualJumpDown, bikeSpec.stuntPop);
 
       phys.vy -= TUNING.gravity * dt;
       phys.y += phys.vy * dt;
@@ -1426,6 +1499,7 @@ export function createPlayerController({
           hasRide: Boolean(ride),
           keys,
           virtualDx,
+          virtualDz,
           stuntPop: bikeSpec.stuntPop,
         });
 
@@ -1626,6 +1700,9 @@ export function createPlayerController({
     update,
     getState,
     setVirtualInput,
+    setVirtualJump,
+    setVirtualShift,
+    setVirtualThrottle,
     toggleBike,
     toggleLights,
     ringBell,

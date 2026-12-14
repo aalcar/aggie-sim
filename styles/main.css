@@ -63,6 +63,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0d1321;
   color: var(--text);
   font-family: var(--font-sans);
@@ -71,6 +72,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 button,
@@ -87,6 +89,7 @@ select {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 1;
   overflow: hidden;
   touch-action: none;
@@ -101,6 +104,8 @@ select {
 #ui-root {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   z-index: 10;
   pointer-events: none;
   overflow: hidden;
@@ -2448,13 +2453,55 @@ body.has-touch-controls .hud-offer-wrap {
 
 .touch-actions {
   position: fixed;
-  right: calc(18px + var(--safe-right));
-  bottom: calc(22px + var(--safe-bottom));
-  display: grid;
-  grid-template-columns: 58px 74px;
-  grid-auto-rows: auto;
-  gap: 10px;
+  right: calc(14px + var(--safe-right));
+  bottom: calc(18px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.touch-utility-row {
+  display: flex;
   align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.touch-pill-btn {
+  pointer-events: auto;
+  touch-action: none;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(13, 19, 33, 0.7);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+
+.touch-pill-btn--phone {
+  color: var(--cyan);
+  border-color: rgba(90, 200, 250, 0.35);
+}
+
+.touch-pill-btn:active {
+  transform: scale(0.93);
+  border-color: var(--gold);
+}
+
+.touch-cluster-grid {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 8px;
+  align-items: end;
   justify-items: center;
   pointer-events: none;
 }
@@ -2462,13 +2509,11 @@ body.has-touch-controls .hud-offer-wrap {
 .touch-btn {
   pointer-events: auto;
   touch-action: none;
-  width: 54px;
-  height: 54px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(13, 19, 33, 0.62);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background: rgba(13, 19, 33, 0.68);
   color: var(--text);
   display: flex;
   flex-direction: column;
@@ -2483,7 +2528,7 @@ body.has-touch-controls .hud-offer-wrap {
 }
 
 .touch-btn span {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: var(--weight-regular);
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -2498,17 +2543,34 @@ body.has-touch-controls .hud-offer-wrap {
 }
 
 .touch-btn--interact {
-  width: 72px;
-  height: 72px;
-  font-size: 20px;
+  width: 66px;
+  height: 66px;
+  font-size: 19px;
   border-color: var(--gold-border);
-  background: rgba(255, 191, 0, 0.22);
+  background: rgba(255, 191, 0, 0.24);
   color: var(--gold);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 191, 0, 0.2);
 }
 
 .touch-btn--interact.has-prompt {
   animation: pulseGoldRing 1.2s ease-in-out infinite;
+}
+
+.touch-btn--jump {
+  width: 56px;
+  height: 56px;
+  border-color: rgba(90, 200, 250, 0.55);
+  color: #9ae4ff;
+}
+
+.touch-btn--drift {
+  border-color: rgba(255, 159, 10, 0.55);
+  color: #ffc266;
+}
+
+.touch-btn--trick {
+  border-color: rgba(191, 90, 242, 0.55);
+  color: #e4b5ff;
 }
 
 .touch-btn--spray {
@@ -2520,8 +2582,10 @@ body.has-touch-controls .hud-offer-wrap {
   color: var(--green);
 }
 
-.touch-btn--phone {
-  color: var(--cyan);
+.is-gamepad-focus {
+  outline: 2.5px solid #FFBF00 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(255, 191, 0, 0.28), 0 8px 22px rgba(0, 0, 0, 0.5) !important;
 }
 
 /* When touch controls are active, lift minimap and toast stack so nothing overlaps */
@@ -2532,29 +2596,77 @@ body.has-touch-controls .hud-action-bar {
 body.has-touch-controls .minimap-container {
   top: calc(74px + var(--safe-top));
   bottom: auto;
-  width: 122px;
-  height: 122px;
+  width: 118px;
+  height: 118px;
   border-radius: 16px;
 }
 
 body.has-touch-controls .hud-toast-stack {
-  bottom: calc(180px + var(--safe-bottom));
+  bottom: calc(192px + var(--safe-bottom));
 }
 
 body.has-touch-controls .hud-interact-wrap {
-  bottom: calc(120px + var(--safe-bottom));
+  bottom: calc(134px + var(--safe-bottom));
 }
 
 body.has-touch-controls .hud-speedo {
-  top: calc(204px + var(--safe-top));
+  top: calc(198px + var(--safe-top));
   right: calc(16px + var(--safe-right));
   bottom: auto;
-  width: 122px;
+  width: 118px;
   padding: 7px 9px;
 }
 
 body.has-touch-controls .hud-speedo-mph {
   font-size: 17px;
+}
+
+@media (max-height: 520px) {
+  body.has-touch-controls .touch-joystick-zone {
+    left: calc(12px + var(--safe-left));
+    bottom: calc(12px + var(--safe-bottom));
+    width: 112px;
+    height: 112px;
+  }
+
+  body.has-touch-controls .touch-joystick-base {
+    width: 100px;
+    height: 100px;
+  }
+
+  body.has-touch-controls .touch-joystick-knob {
+    width: 42px;
+    height: 42px;
+    margin-left: -21px;
+    margin-top: -21px;
+  }
+
+  body.has-touch-controls .touch-actions {
+    right: calc(12px + var(--safe-right));
+    bottom: calc(12px + var(--safe-bottom));
+    gap: 5px;
+  }
+
+  body.has-touch-controls .touch-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 13px;
+  }
+
+  body.has-touch-controls .touch-btn--jump {
+    width: 48px;
+    height: 48px;
+  }
+
+  body.has-touch-controls .touch-btn--interact {
+    width: 56px;
+    height: 56px;
+    font-size: 16px;
+  }
+
+  body.has-touch-controls .hud-speedo {
+    display: none;
+  }
 }
 
 /* ==========================================================================
@@ -2681,6 +2793,12 @@ body.has-touch-controls .hud-speedo-mph {
     max-width: 62vw;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .hud-cmdbar-input,
+  .as-input,
+  .as-select {
+    font-size: 16px;
   }
 
   .splash-card {

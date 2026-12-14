@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { CLOCK_CONFIG, DavisBus } from '../../../contracts/WORLD_CONTRACT.js';
-import { createSharedBuildingResources, instantiateBuildingModule } from './kit.js';
+import { createSharedBuildingResources, extractBuildingMetadata, instantiateBuildingModule } from './kit.js';
 
 import * as b01 from './b01_memorial_union.js';
 import * as b02 from './b02_shields_library.js';
@@ -145,7 +145,7 @@ const is2amWitchingHour = (h) => Number.isFinite(h) && h >= 1.85 && h < 4.0;
 /**
  * @param {any} light
  * @param {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} desc
- * @param {ReturnType<typeof instantiateBuildingModule> | null} rec
+ * @param {{ activeBoost: number } | null} rec
  * @param {number} distSq
  * @param {number} nightFactor
  */
@@ -181,9 +181,9 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   scene?.add?.(root);
 
   const resources = createSharedBuildingResources(lighting);
-  /** @type {Array<ReturnType<typeof instantiateBuildingModule>>} */
+  /** @type {Array<{ mod: any, meta: import('./types.js').BuildingMeta, lightDescs: Array<{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number }>, scene: ReturnType<typeof instantiateBuildingModule> | null, activeBoost: number }>} */
   const records = [];
-  /** @type {Map<string, ReturnType<typeof instantiateBuildingModule>>} */
+  /** @type {Map<string, (typeof records)[number]>} */
   const recordById = new Map();
   /** @type {any[]} */
   const colliders = [];
@@ -191,14 +191,22 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   const interactiveZones = [];
 
   for (let i = 0; i < ALL_BUILDINGS.length; i++) {
-    const rec = instantiateBuildingModule(ALL_BUILDINGS[i], { root, terrain, resources });
+    const mod = ALL_BUILDINGS[i];
+    const info = extractBuildingMetadata(mod, terrain);
+    const rec = {
+      mod,
+      meta: info.meta,
+      lightDescs: info.lightDescs,
+      scene: /** @type {ReturnType<typeof instantiateBuildingModule> | null} */ (null),
+      activeBoost: 0,
+    };
     records.push(rec);
-    recordById.set(rec.meta.id, rec);
-    for (let j = 0; j < rec.colliders.length; j++) {
-      colliders.push(rec.colliders[j]);
+    recordById.set(info.meta.id, rec);
+    for (let j = 0; j < info.colliders.length; j++) {
+      colliders.push(info.colliders[j]);
     }
-    for (let j = 0; j < rec.interactiveZones.length; j++) {
-      interactiveZones.push(rec.interactiveZones[j]);
+    for (let j = 0; j < info.interactiveZones.length; j++) {
+      interactiveZones.push(info.interactiveZones[j]);
     }
   }
 
@@ -210,23 +218,33 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
     root.add(light);
     return light;
   });
-  let detailScale = 0.88;
-  let propDist = 105;
+  /** @type {'low' | 'medium' | 'high'} */
+  let qualityTier = 'medium';
+  let detailScale = 0.85;
+  let propDist = 96;
   let lightSlotsAllowed = 1;
 
   /** @param {'low' | 'medium' | 'high'} tier */
   function setQualityTier(tier) {
-    if (tier === 'low') {
-      detailScale = 0.72;
-      propDist = 70;
+    qualityTier = tier === 'low' || tier === 'high' ? tier : 'medium';
+    if (qualityTier === 'low') {
+      detailScale = 0.64;
+      propDist = 54;
       lightSlotsAllowed = 0;
-    } else if (tier === 'high') {
+      for (let i = 0; i < records.length; i++) {
+        const rec = records[i];
+        if (rec.scene && !rec.scene.group.visible && rec.activeBoost <= 0) {
+          rec.scene.disposeScene();
+          rec.scene = null;
+        }
+      }
+    } else if (qualityTier === 'high') {
       detailScale = 1.0;
       propDist = 145;
       lightSlotsAllowed = 2;
     } else {
-      detailScale = 0.88;
-      propDist = 105;
+      detailScale = 0.85;
+      propDist = 96;
       lightSlotsAllowed = 1;
     }
   }
@@ -404,16 +422,19 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
 
     /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
     let best0Desc = null;
-    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
+    /** @type {(typeof records)[number] | null} */
     let best0Rec = null;
     let best0DistSq = Infinity;
     /** @type {{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number } | null} */
     let best1Desc = null;
-    /** @type {ReturnType<typeof instantiateBuildingModule> | null} */
+    /** @type {(typeof records)[number] | null} */
     let best1Rec = null;
     let best1DistSq = Infinity;
 
     const maxLightDistSq = 42 * 42;
+    const maxCap = qualityTier === 'low' ? 92 : 115;
+    const evictMargin = qualityTier === 'low' ? 75 : 200;
+    const maxSignWidth = qualityTier === 'high' ? 512 : 256;
 
     for (let i = 0; i < records.length; i++) {
       const rec = records[i];
@@ -425,26 +446,48 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
       const dz = pz - rec.meta.origin.z;
       const dSq = dx * dx + dz * dz;
       const baseR = rec.meta.detailRadius || 60;
-      const r = Math.max(Math.min(baseR, 115), baseR * detailScale);
-      const thresh = rec.group.visible ? r + 6 : r;
+      const r = Math.max(Math.min(baseR, maxCap), baseR * detailScale);
+      const wasVisible = Boolean(rec.scene && rec.scene.group.visible);
+      const thresh = wasVisible ? r + 6 : r;
       const visible = dSq <= thresh * thresh;
-      rec.group.visible = visible;
 
-      if (!visible) continue;
-      rec.ensureShellSigns();
-
-      if (rec.detailGroup) {
-        const effectivePropR = baseR >= 350 ? Math.max(propDist, 128) : propDist;
-        const propThresh = rec.detailGroup.visible ? effectivePropR + 8 : effectivePropR;
-        const detailVisible = dSq <= propThresh * propThresh;
-        rec.detailGroup.visible = detailVisible;
-        if (detailVisible) rec.ensureDetailSigns();
+      if (!visible) {
+        if (rec.scene) {
+          rec.scene.group.visible = false;
+          const evictR = r + evictMargin;
+          if (dSq > evictR * evictR && rec.activeBoost <= 0) {
+            rec.scene.disposeScene();
+            rec.scene = null;
+          }
+        }
+        continue;
       }
 
-      if (rec.animFns.length > 0 && (dSq <= 125 * 125 || rec.activeBoost > 0)) {
+      if (!rec.scene) {
+        rec.scene = instantiateBuildingModule(rec.mod, {
+          root,
+          terrain,
+          resources,
+          skipMetadata: true,
+          maxSignWidth,
+        });
+      }
+      const sc = rec.scene;
+      sc.group.visible = true;
+      sc.ensureShellSigns();
+
+      if (sc.detailGroup) {
+        const effectivePropR = baseR >= 350 ? Math.max(propDist, qualityTier === 'low' ? 96 : 128) : propDist;
+        const propThresh = sc.detailGroup.visible ? effectivePropR + 8 : effectivePropR;
+        const detailVisible = dSq <= propThresh * propThresh;
+        sc.detailGroup.visible = detailVisible;
+        if (detailVisible) sc.ensureDetailSigns();
+      }
+
+      if (sc.animFns.length > 0 && (dSq <= 125 * 125 || rec.activeBoost > 0)) {
         animState.activeBoost = rec.activeBoost;
-        for (let a = 0; a < rec.animFns.length; a++) {
-          rec.animFns[a](animState);
+        for (let a = 0; a < sc.animFns.length; a++) {
+          sc.animFns[a](animState);
         }
       }
 
@@ -489,6 +532,10 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
 
   function dispose() {
     for (const off of unsubs) off();
+    for (let i = 0; i < records.length; i++) {
+      records[i].scene?.disposeScene?.();
+      records[i].scene = null;
+    }
     scene?.remove?.(root);
     resources.dispose();
   }

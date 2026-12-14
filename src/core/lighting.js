@@ -251,8 +251,8 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
 
   // Directional Sun / Moon light with tightly-fitted player-tracking shadow frustum
   const sunLight = new THREE.DirectionalLight(0xff9e44, 1.45);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(maxShadow, maxShadow);
+  sunLight.castShadow = false;
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.left = -56;
   sunLight.shadow.camera.right = 56;
   sunLight.shadow.camera.top = 56;
@@ -576,8 +576,29 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
   applyLighting({ x: 0, y: 0, z: 0 });
   emitTick();
 
-  function setShadowEnabled(enabled) {
-    sunLight.castShadow = Boolean(enabled);
+  /**
+   * Enable/disable shadows and dynamically resize or free the GPU depth render target.
+   * @param {boolean} enabled
+   * @param {number} [mapSize]
+   */
+  function setShadowEnabled(enabled, mapSize = 1024) {
+    if (!enabled) {
+      sunLight.castShadow = false;
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      return;
+    }
+    const targetSize = Math.min(maxShadow, Math.max(512, Math.round(Number(mapSize) || 1024)));
+    if (sunLight.shadow.mapSize.x !== targetSize || sunLight.shadow.mapSize.y !== targetSize) {
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      sunLight.shadow.mapSize.set(targetSize, targetSize);
+    }
+    sunLight.castShadow = true;
   }
 
   function dispose() {
@@ -585,6 +606,10 @@ export function createLighting(scene, { bus = DavisBus } = {}) {
     offTimeCommand?.();
     offTimeRemoteSync?.();
     trackedMaterials.clear();
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
     scene.remove(hemiLight);
     scene.remove(sunLight);
     scene.remove(sunLight.target);

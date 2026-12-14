@@ -220,10 +220,21 @@ export function mapLabels(ctx,w,h,player,full) {
 // a bitmap. Dynamic icons, camera sweeps and labels remain in screen space.
 export function baseCache() {
   const bitmap=document.createElement('canvas');
-  const buffer=bitmap.getContext('2d');
-  if (!buffer) throw new Error('Canvas 2D unavailable');
+  const rawBuffer=bitmap.getContext('2d');
+  if (!rawBuffer) throw new Error('Canvas 2D unavailable');
+  const buffer=rawBuffer;
+  /** @type {any} */
   let last;
-  return (ctx,layer,roads,project,scale,w,h)=>{
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {any} layer
+   * @param {any[]} roads
+   * @param {(x: number, z: number) => { x: number, y: number }} project
+   * @param {number} scale
+   * @param {number} w
+   * @param {number} h
+   */
+  function draw(ctx, layer, roads, project, scale, w, h) {
     const dpr=ctx.getTransform().a;
     const origin=project(0,0);
     const pad=80;
@@ -238,5 +249,12 @@ export function baseCache() {
     }
     ctx.drawImage(bitmap,origin.x-last.x-pad,origin.y-last.y-pad,bitmap.width/dpr,bitmap.height/dpr);
     return last.labels;
-  };
+  }
+  return Object.assign(draw, {
+    clear() {
+      bitmap.width = 1;
+      bitmap.height = 1;
+      last = undefined;
+    },
+  });
 }

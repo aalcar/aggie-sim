@@ -21,39 +21,42 @@ function onContextMenu(e) {
 
 /**
  * Graphics quality presets balancing sharpness, shadow cost, and world detail distance.
- * @type {Record<'low' | 'medium' | 'high', { tier: 'low' | 'medium' | 'high', label: string, maxDpr: number, minDpr: number, shadows: boolean, shadowInterval: number, cameraFar: number, detailScale: number, propDist: number }>}
+ * @type {Record<'low' | 'medium' | 'high', { tier: 'low' | 'medium' | 'high', label: string, maxDpr: number, minDpr: number, shadows: boolean, shadowInterval: number, shadowMapSize: number, cameraFar: number, detailScale: number, propDist: number }>}
  */
 export const QUALITY_PRESETS = Object.freeze({
   low: Object.freeze({
     tier: 'low',
     label: 'Low',
-    maxDpr: 1.0,
-    minDpr: 0.7,
+    maxDpr: 0.9,
+    minDpr: 0.55,
     shadows: false,
     shadowInterval: 0,
-    cameraFar: 680,
-    detailScale: 0.72,
-    propDist: 70,
+    shadowMapSize: 0,
+    cameraFar: 520,
+    detailScale: 0.64,
+    propDist: 54,
   }),
   medium: Object.freeze({
     tier: 'medium',
     label: 'Balanced',
-    maxDpr: 1.35,
-    minDpr: 0.8,
+    maxDpr: 1.25,
+    minDpr: 0.72,
     shadows: true,
     shadowInterval: 3,
-    cameraFar: 880,
-    detailScale: 0.88,
-    propDist: 105,
+    shadowMapSize: 1024,
+    cameraFar: 800,
+    detailScale: 0.85,
+    propDist: 96,
   }),
   high: Object.freeze({
     tier: 'high',
     label: 'High',
-    maxDpr: 1.75,
-    minDpr: 0.9,
+    maxDpr: 1.65,
+    minDpr: 0.85,
     shadows: true,
     shadowInterval: 2,
-    cameraFar: 1050,
+    shadowMapSize: 2048,
+    cameraFar: 1040,
     detailScale: 1.0,
     propDist: 145,
   }),
@@ -67,6 +70,7 @@ export function normalizeQualityTier(raw) {
   return 'medium';
 }
 
+/** @returns {'low' | 'medium' | 'high' | null} */
 function loadSavedQualityTier() {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -75,6 +79,30 @@ function loadSavedQualityTier() {
     }
   } catch {
     // Ignore restricted storage environments
+  }
+  return null;
+}
+
+/**
+ * Auto-detect optimal graphics preset for older phones, consoles, and low-RAM/low-core devices.
+ * @param {number} viewW
+ * @param {number} viewH
+ * @returns {'low' | 'medium'}
+ */
+function detectHardwareQualityTier(viewW, viewH) {
+  const nav = typeof navigator !== 'undefined' ? /** @type {any} */ (navigator) : null;
+  const devMem = Number(nav?.deviceMemory) || 0;
+  const cores = Number(nav?.hardwareConcurrency) || 0;
+  const hasTouch = Boolean(nav && nav.maxTouchPoints > 0) || (typeof window !== 'undefined' && 'ontouchstart' in window);
+  const shortSide = Math.min(viewW || 1280, viewH || 720);
+  const ua = String(nav?.userAgent || '');
+  if (
+    (devMem > 0 && devMem <= 4) ||
+    (cores > 0 && cores <= 4) ||
+    (hasTouch && shortSide <= 600) ||
+    /\b(iPhone OS (1[0-5]|[7-9])_|CPU OS (1[0-4]|[7-9])_|Android [4-9]\.|CrOS|NintendoBrowser|PlayStation 4)\b/i.test(ua)
+  ) {
+    return 'low';
   }
   return 'medium';
 }
@@ -112,11 +140,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
   const initWidth = (host && host.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1280);
   const initHeight = (host && host.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 720);
 
-  let qualityTier = loadSavedQualityTier();
+  const savedTier = loadSavedQualityTier();
+  let qualityTier = savedTier ?? detectHardwareQualityTier(initWidth, initHeight);
   let activePreset = QUALITY_PRESETS[qualityTier];
-  if (typeof document !== 'undefined' && document.documentElement) {
-    document.documentElement.dataset.quality = qualityTier;
-  }
 
   const camera = new THREE.PerspectiveCamera(
     60,
@@ -126,10 +152,39 @@ export function createEngine({ container = null, lighting = null, terrain = null
   );
   camera.position.set(0, 6, 12);
 
+  const hasTouch =
+    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+    (typeof window !== 'undefined' && 'ontouchstart' in window);
+  const useAntialias = qualityTier !== 'low' && !(hasTouch && getNativeDpr() >= 2);
+
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance',
+    antialias: useAntialias,
+    powerPreference: qualityTier === 'low' ? 'low-power' : 'high-performance',
+    alpha: false,
+    stencil: false,
+    depth: true,
   });
+
+  if (!savedTier && qualityTier !== 'low') {
+    try {
+      const gl = renderer.getContext();
+      const dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
+      const gpu = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      if (/SwiftShader|llvmpipe|Software|Mali-4|Mali-T|Adreno \(TM\) [345]|Intel\(R\) HD Graphics [23456]|Intel\(R\) UHD Graphics 60[05]|Apple A(7|8|9|10|11)\b/i.test(gpu)) {
+        qualityTier = 'low';
+        activePreset = QUALITY_PRESETS.low;
+        camera.far = activePreset.cameraFar;
+        camera.updateProjectionMatrix();
+      }
+    } catch {
+      // Ignore restricted WebGL debug info queries
+    }
+  }
+
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.quality = qualityTier;
+  }
+
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -185,7 +240,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
       camera.updateProjectionMatrix();
     }
     if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
-      activeLighting.setShadowEnabled(activePreset.shadows);
+      activeLighting.setShadowEnabled(activePreset.shadows, activePreset.shadowMapSize);
     }
     return activePreset;
   }
@@ -248,47 +303,103 @@ export function createEngine({ container = null, lighting = null, terrain = null
   let lastTargetZ = 0;
 
   let isDragging = false;
-  let activePointerId = null;
+  /** @type {number | null} */
+  let activeMousePointerId = null;
+  /** @type {Map<number, { x: number, y: number }>} */
+  const touchPointers = new Map();
+  let lastPinchDist = 0;
   let dragStartX = 0;
   let dragStartY = 0;
-  let lastPointerX = 0;
-  let lastPointerY = 0;
   let dragMoved = false;
   let timeSinceDrag = 99;
+  let contextLost = false;
 
   function onPointerDown(e) {
-    // Allow left (0) or right (2) button mouse drag, or single touch on canvas
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
-    if (activePointerId !== null) return;
-    activePointerId = e.pointerId;
+    if (e.pointerType === 'mouse') {
+      // Allow left (0) or right (2) button mouse drag
+      if (e.button !== 0 && e.button !== 2) return;
+      if (activeMousePointerId !== null) return;
+      activeMousePointerId = e.pointerId;
+      isDragging = true;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      return;
+    }
+    if (touchPointers.size >= 2) return;
+    touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     isDragging = true;
     dragMoved = false;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
-    lastPointerX = e.clientX;
-    lastPointerY = e.clientY;
+    if (touchPointers.size === 2) {
+      const pts = [...touchPointers.values()];
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    }
   }
 
   function onPointerMove(e) {
-    if (!isDragging || e.pointerId !== activePointerId) return;
-    const dx = e.clientX - lastPointerX;
-    const dy = e.clientY - lastPointerY;
-    lastPointerX = e.clientX;
-    lastPointerY = e.clientY;
+    if (e.pointerType === 'mouse') {
+      if (!isDragging || e.pointerId !== activeMousePointerId) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      if (!dragMoved && Math.hypot(dx, dy) > 4) {
+        dragMoved = true;
+      }
+      camYaw -= dx * 0.0055;
+      camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0045, MIN_CAM_PITCH, MAX_CAM_PITCH);
+      timeSinceDrag = 0;
+      return;
+    }
+
+    const pt = touchPointers.get(e.pointerId);
+    if (!pt) return;
+    const dx = e.clientX - pt.x;
+    const dy = e.clientY - pt.y;
+    pt.x = e.clientX;
+    pt.y = e.clientY;
 
     if (!dragMoved && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 4) {
       dragMoved = true;
     }
 
-    camYaw -= dx * 0.0055;
-    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0045, MIN_CAM_PITCH, MAX_CAM_PITCH);
+    if (touchPointers.size >= 2) {
+      const pts = [...touchPointers.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (lastPinchDist > 0) {
+        baseDistance = THREE.MathUtils.clamp(
+          baseDistance - (dist - lastPinchDist) * 0.032,
+          MIN_CAM_DIST,
+          MAX_CAM_DIST,
+        );
+      }
+      lastPinchDist = dist;
+      camYaw -= dx * 0.0025;
+      camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.002, MIN_CAM_PITCH, MAX_CAM_PITCH);
+      timeSinceDrag = 0;
+      return;
+    }
+
+    camYaw -= dx * 0.006;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.005, MIN_CAM_PITCH, MAX_CAM_PITCH);
     timeSinceDrag = 0;
   }
 
   function onPointerUp(e) {
-    if (e.pointerId !== activePointerId) return;
-    isDragging = false;
-    activePointerId = null;
+    if (e.pointerType === 'mouse') {
+      if (e.pointerId !== activeMousePointerId) return;
+      activeMousePointerId = null;
+      isDragging = touchPointers.size > 0;
+      return;
+    }
+    if (!touchPointers.has(e.pointerId)) return;
+    touchPointers.delete(e.pointerId);
+    if (touchPointers.size < 2) {
+      lastPinchDist = 0;
+    }
+    isDragging = activeMousePointerId !== null || touchPointers.size > 0;
   }
 
   function onWheel(e) {
@@ -296,6 +407,39 @@ export function createEngine({ container = null, lighting = null, terrain = null
     e.preventDefault();
     const step = Math.sign(e.deltaY) * Math.min(2.2, Math.abs(e.deltaY) * 0.012);
     baseDistance = THREE.MathUtils.clamp(baseDistance + step, MIN_CAM_DIST, MAX_CAM_DIST);
+  }
+
+  function rotateCamera(deltaYaw = 0, deltaPitch = 0) {
+    const dy = Number(deltaYaw);
+    const dp = Number(deltaPitch);
+    if (!Number.isFinite(dy) && !Number.isFinite(dp)) return;
+    if (Number.isFinite(dy)) camYaw -= dy;
+    if (Number.isFinite(dp)) camPitch = THREE.MathUtils.clamp(camPitch + dp, MIN_CAM_PITCH, MAX_CAM_PITCH);
+    timeSinceDrag = 0;
+  }
+
+  function zoomCamera(deltaDist = 0) {
+    const dd = Number(deltaDist);
+    if (!Number.isFinite(dd)) return;
+    baseDistance = THREE.MathUtils.clamp(baseDistance + dd, MIN_CAM_DIST, MAX_CAM_DIST);
+  }
+
+  function cycleCameraZoom() {
+    if (baseDistance < 8.5) baseDistance = 10.5;
+    else if (baseDistance < 13.5) baseDistance = 15.0;
+    else baseDistance = 7.0;
+    return baseDistance;
+  }
+
+  function onContextLost(e) {
+    e.preventDefault();
+    contextLost = true;
+  }
+
+  function onContextRestored() {
+    contextLost = false;
+    setQualityTier('low');
+    forceShadowUpdate = true;
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -306,6 +450,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
   }
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContextMenu);
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   function updateCamera(dt, targetPos, targetYaw, isBiking = false) {
     const safeDt = Math.max(0.0001, Math.min(0.05, dt || 0.016));
@@ -531,7 +677,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
         }
       }
 
-      renderer.render(scene, camera);
+      if (!contextLost) {
+        renderer.render(scene, camera);
+      }
     }
 
     rafId = requestAnimationFrame(frame);
@@ -556,7 +704,7 @@ export function createEngine({ container = null, lighting = null, terrain = null
   function setLighting(l) {
     activeLighting = l;
     if (activeLighting && typeof activeLighting.setShadowEnabled === 'function') {
-      activeLighting.setShadowEnabled(activePreset.shadows);
+      activeLighting.setShadowEnabled(activePreset.shadows, activePreset.shadowMapSize);
     }
   }
 
@@ -572,6 +720,8 @@ export function createEngine({ container = null, lighting = null, terrain = null
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContextMenu);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
     renderer.dispose();
     if (canvas.parentElement) canvas.parentElement.removeChild(canvas);
   }
@@ -582,6 +732,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
     renderer,
     canvas,
     updateCamera,
+    rotateCamera,
+    zoomCamera,
+    cycleCameraZoom,
     setSpeedRatio,
     addShake,
     getCameraYaw,

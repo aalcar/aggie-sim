@@ -5,11 +5,13 @@
  */
 import { DavisBus, GAME_TITLE } from '../../contracts/WORLD_CONTRACT.js';
 import { createWorld } from '../core/world.js';
+import { releaseBootCaches } from '../world/campus.js';
 import { createAudio } from './audio.js';
 import { createRadio } from './radio.js';
 import { createHud } from './hud.js';
 import { createMinimap } from './minimap.js';
 import { createTouchControls } from './touch.js';
+import { createGamepadControls } from './gamepad.js';
 import { createPhone } from './phone.js';
 import { createSlotsUI } from './slots_ui.js';
 import { createModals } from './modals.js';
@@ -96,12 +98,34 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   const touch = createTouchControls({
     bus: DavisBus,
     onMove: (dx, dz) => world.player.setVirtualInput(dx, dz),
+    onJump: (down) => world.player.setVirtualJump(down),
+    onDrift: (down) => world.player.setVirtualShift(down),
     onToggleBike: () => {
       world.player.toggleBike();
       audio.play('bikeBell');
     },
     onTogglePhone: () => phone.toggle(),
     onToggleMap: () => minimap.toggleFullMap(),
+  });
+
+  const gamepad = createGamepadControls({
+    bus: DavisBus,
+    world,
+    phone,
+    minimap,
+    touch,
+    audio,
+  });
+
+  let activeInputMode = 'keyboard';
+  const offDevice = DavisBus.on('input:device', (d) => {
+    if (d?.mode) activeInputMode = d.mode;
+  });
+
+  // Free merged GeoJSON & chunk polygon arrays once startup terrain & cartography have baked
+  minimap.ready?.finally?.(() => {
+    world.chunks?.releaseMergedData?.();
+    releaseBootCaches();
   });
 
   const net = startMultiplayer({
@@ -114,6 +138,16 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   });
 
   function onKeyDown(e) {
+    if (
+      activeInputMode !== 'keyboard'
+      && e.key !== 'Shift'
+      && e.key !== 'Control'
+      && e.key !== 'Alt'
+      && e.key !== 'Meta'
+    ) {
+      activeInputMode = 'keyboard';
+      DavisBus.emit('input:device', { mode: 'keyboard', profile: 'keyboard' });
+    }
     if (e.repeat || isTyping(e.target)) return;
     if (document.querySelector('[data-aggie-modal="open"]')) return;
     if (e.code === 'KeyT') {
@@ -143,6 +177,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
 
   const removeFrameListener = world.addFrameListener((dt, p) => {
     fallbackClockT += dt;
+    gamepad.update(dt);
     const st = p || world.player.getState();
     hudModePayload.isBiking = st.isBiking;
     hudModePayload.hasCargoEbike = st.hasCargoEbike || st.nitroActive;
@@ -159,9 +194,11 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
 
   function dispose() {
     offJump();
+    offDevice();
     if (typeof removeFrameListener === 'function') removeFrameListener();
     window.removeEventListener('keydown', onKeyDown);
     net.dispose();
+    gamepad.dispose();
     touch.dispose();
     modals.dispose();
     slotsUI.dispose();
@@ -184,6 +221,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     slotsUI,
     modals,
     touch,
+    gamepad,
     net,
     setCrimeClockGetter,
     dispose,
