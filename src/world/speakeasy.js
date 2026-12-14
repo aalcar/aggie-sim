@@ -270,7 +270,50 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
   cyl(rocketPivot, 0.32, 0.32, 0.14, 0, -0.22, 0, m.cyanGlow, 12);
   addSign("METHANE CRASH", "RIDE THE COW ROCKET · UP TO 100X", 3.2, 0.68, 0, 2.55, -0.8, 0, { fg: '#f9a8d4', border: '#ec4899' });
 
-  // 9. Hidden Exit Door Back to Behind The Silo (0, +11.0)
+  // 9. Tercero Turf & Picnic Day Derby Mechanical Mini-Track (0, +4.4)
+  box(root, 2.7, 0.85, 1.05, 0, 0.425, 4.4, m.woodDark);
+  box(root, 2.76, 0.1, 1.12, 0, 0.88, 4.4, m.wood);
+  box(root, 2.48, 0.05, 0.86, 0, 0.94, 4.4, m.felt);
+  box(root, 0.05, 0.14, 0.88, -1.14, 1.0, 4.4, m.brass);
+  box(root, 0.05, 0.16, 0.88, 1.14, 1.01, 4.4, m.brass);
+  box(root, 2.24, 0.02, 0.025, 0, 0.975, 4.28, m.brass);
+  box(root, 2.24, 0.02, 0.025, 0, 0.975, 4.52, m.brass);
+  cyl(root, 0.035, 0.035, 0.34, 1.14, 1.14, 3.98, m.brass, 8);
+  cyl(root, 0.035, 0.035, 0.34, 1.14, 1.14, 4.82, m.brass, 8);
+  box(root, 0.05, 0.05, 0.88, 1.14, 1.3, 4.4, m.amberGlow);
+
+  /** @type {Array<{ group: any, speed: number, offset: number }>} */
+  const derbyRacers = [];
+  // Lane 1: Glowing Cow Racer
+  const cowRacer = new THREE.Group();
+  cowRacer.position.set(0, 1.01, 4.16);
+  box(cowRacer, 0.18, 0.1, 0.1, 0, 0.05, 0, m.white);
+  box(cowRacer, 0.09, 0.09, 0.08, 0.11, 0.08, 0, m.cyanGlow);
+  box(cowRacer, 0.03, 0.04, 0.12, 0.11, 0.13, 0, m.amberGlow);
+  root.add(cowRacer);
+  derbyRacers.push({ group: cowRacer, speed: 1.85, offset: 0.2 });
+
+  // Lane 2: Glowing Dachshund Racer
+  const dachshundRacer = new THREE.Group();
+  dachshundRacer.position.set(0, 1.01, 4.4);
+  box(dachshundRacer, 0.24, 0.07, 0.07, 0, 0.04, 0, m.crimsonGlow);
+  box(dachshundRacer, 0.09, 0.07, 0.06, 0.14, 0.07, 0, m.neonPink);
+  box(dachshundRacer, 0.04, 0.06, 0.09, 0.11, 0.06, 0, m.woodDark);
+  root.add(dachshundRacer);
+  derbyRacers.push({ group: dachshundRacer, speed: 2.15, offset: 2.1 });
+
+  // Lane 3: Gold Trophy Racer
+  const goldRacer = new THREE.Group();
+  goldRacer.position.set(0, 1.01, 4.64);
+  box(goldRacer, 0.19, 0.1, 0.09, 0, 0.05, 0, m.amberGlow);
+  box(goldRacer, 0.08, 0.08, 0.07, 0.11, 0.085, 0, m.brass);
+  cyl(goldRacer, 0.035, 0.035, 0.05, 0, 0.12, 0, m.emeraldGlow, 8);
+  root.add(goldRacer);
+  derbyRacers.push({ group: goldRacer, speed: 1.65, offset: 4.0 });
+
+  addSign("TERCERO & PICNIC DERBY", "COWS & DACHSHUNDS · UP TO 28X", 3.4, 0.7, 0, 2.25, 4.4, 0, { fg: '#fde047', border: '#22c55e' });
+
+  // 10. Hidden Exit Door Back to Behind The Silo (0, +11.0)
   box(root, 2.8, 3.2, 0.4, 0, 1.6, halfD - 0.35, m.woodDark);
   box(root, 2.1, 2.75, 0.36, 0, 1.45, halfD - 0.3, m.iron);
   box(root, 0.36, 0.18, 0.4, 0, 2.05, halfD - 0.3, m.amberGlow);
@@ -332,6 +375,7 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     boxCol(7.2, -2.4, 3.35, 1.9, 'SPEAKEASY_POKER', 0, 1.25),
     boxCol(-7.2, 4.0, 3.35, 1.9, 'SPEAKEASY_ROULETTE', 0, 1.25),
     boxCol(7.2, 4.0, 3.35, 1.9, 'SPEAKEASY_DICE', 0, 1.25),
+    boxCol(0, 4.4, 2.75, 1.1, 'SPEAKEASY_DERBY', 0, 1.45),
     circleCol(0, -0.8, 1.05, 'SPEAKEASY_CRASH', 0, 2.0),
   ];
 
@@ -392,6 +436,15 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
       label: 'Press E · Launch Tercero Methane Multiplier Crash 🚀',
     },
     {
+      id: 'WORLD:CASINO:DERBY',
+      kind: 'CASINO',
+      cabinetId: 'DERBY',
+      x: ox + 0,
+      z: oz + 4.4,
+      radius: 2.9,
+      label: 'Press E · Bet Tercero Cow & Picnic Day Dachshund Derby (Up to 28x) 🏇',
+    },
+    {
       id: 'WORLD:SLOTS:CRAZY_HOT_777',
       kind: 'SLOTS',
       cabinetId: 'CRAZY_HOT_777',
@@ -440,6 +493,13 @@ export function createSpeakeasy(scene, { bus: _bus = DavisBus } = {}) {
     rouletteRotor.rotation.y += safeDt * 1.45;
     rocketPivot.position.y = 1.45 + Math.sin(animTime * 2.8) * 0.08;
     rocketPivot.rotation.y = animTime * 0.9;
+    for (let i = 0; i < derbyRacers.length; i++) {
+      const r = derbyRacers[i];
+      const phase = animTime * r.speed + r.offset;
+      r.group.position.x = Math.sin(phase) * 0.92;
+      r.group.position.y = 1.01 + Math.abs(Math.sin(phase * 4.5)) * 0.035;
+      r.group.rotation.y = Math.cos(phase) >= 0 ? 0 : Math.PI;
+    }
   }
 
   return {

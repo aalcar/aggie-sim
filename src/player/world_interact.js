@@ -95,6 +95,16 @@ function getZonePos(z) {
 }
 
 /**
+ * Apply the perk hold-duration multiplier while enforcing a 220ms floor for hold targets.
+ * @param {number} rawMs
+ * @param {number} mult
+ * @returns {number}
+ */
+function effectiveHoldDuration(rawMs, mult) {
+  return rawMs > 0 ? Math.max(220, Math.round(rawMs * mult)) : 0;
+}
+
+/**
  * @param {{
  *   bus?: any,
  *   player?: any,
@@ -155,6 +165,7 @@ export function createWorldInteract({
   let holdTargetId = null;
   let holdElapsedMs = 0;
   let holdEmittedProgress = 0;
+  let holdDurationMult = 1;
 
   // Track player position from player:move as fallback if player.getState() isn't passed
   let fallbackX = 0;
@@ -493,7 +504,7 @@ export function createWorldInteract({
 
     const nearest = findNearestWorldTarget(px, py, pz);
     if (nearest) {
-      const holdMs = nearest.holdDurationMs || 0;
+      const holdMs = effectiveHoldDuration(nearest.holdDurationMs || 0, holdDurationMult);
       if (holdTargetId && holdTargetId !== nearest.targetId) {
         resetHold(true);
       }
@@ -635,6 +646,11 @@ export function createWorldInteract({
       if (Number.isFinite(d?.seals)) eggheadSealsMask = d.seals;
       if (Number.isFinite(d?.count)) eggheadSealsCount = d.count;
       else eggheadSealsCount = eggheadSealsMask.toString(2).replace(/0/g, '').length;
+    }),
+    bus.on('perks:update', (d) => {
+      if (d?.holdDurationMult !== null && d?.holdDurationMult !== undefined && Number.isFinite(Number(d.holdDurationMult))) {
+        holdDurationMult = Math.max(0.6, Math.min(1, Number(d.holdDurationMult)));
+      }
     }),
   ];
 

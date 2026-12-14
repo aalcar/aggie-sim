@@ -12,8 +12,9 @@ import {
   latLonToWorld,
 } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
-import { BIKE_CATALOG, CUSTOM_COLORS } from '../crime/bikes.js';
+import { BIKE_CATALOG, CUSTOM_COLORS, TROPHY_COSMETICS } from '../crime/bikes.js';
 import { LORE_ENTRIES } from '../crime/lore.js';
+import { SPRINT_COURSES } from '../world/sprints.js';
 import {
   EGGHEAD_ORDER,
   EGGHEAD_BY_ID,
@@ -24,6 +25,8 @@ import {
 import {
   ACHIEVEMENT_CATEGORIES,
   ACHIEVEMENT_CATALOG,
+  TROPHY_MILESTONES,
+  computeTrophyPerks,
   loadUnlockedAchievements,
   saveUnlockedAchievements,
 } from './achievements.js';
@@ -101,6 +104,31 @@ function formatDistrictLabel(raw) {
 /** @param {number} dist */
 function formatDistShort(dist) {
   return dist >= 1000 ? `${(dist / 1000).toFixed(1)}km` : `${Math.round(dist)}m`;
+}
+
+/** @param {number} ms */
+function fmtSprintTime(ms) {
+  const totalMs = Math.max(0, Math.round(Number(ms) || 0));
+  const mins = Math.floor(totalMs / 60000);
+  const secs = ((totalMs % 60000) / 1000).toFixed(2).padStart(5, '0');
+  return mins > 0 ? `${mins}:${secs}` : `${(totalMs / 1000).toFixed(2)}s`;
+}
+
+/** @param {string | undefined} medal */
+function medalBadge(medal) {
+  const m = String(medal || '').toUpperCase();
+  if (m === 'GOLD') return '🥇 Gold';
+  if (m === 'SILVER') return '🥈 Silver';
+  if (m === 'BRONZE') return '🥉 Bronze';
+  return m ? `🏁 ${m}` : '';
+}
+
+/** @param {any} course */
+function getCourseStart(course) {
+  const pt = course?.start || course?.waypoints?.[0] || course?.checkpoints?.[0];
+  const x = Number(course?.startX ?? course?.x ?? pt?.x);
+  const z = Number(course?.startZ ?? course?.z ?? pt?.z);
+  return Number.isFinite(x) && Number.isFinite(z) ? { x, z } : null;
 }
 
 function injectStyles() {
@@ -827,6 +855,107 @@ function injectStyles() {
       border-color: rgba(90, 200, 250, 0.55);
       background: rgba(90, 200, 250, 0.12);
     }
+    .ap-dossier-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .ap-dossier-cell {
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .ap-dossier-label {
+      font-size: 10px;
+      color: ${t.textMuted};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ap-dossier-val {
+      font-size: 12.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: ${t.accentGoldCss};
+    }
+    .ap-perk-tiers {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .ap-perk-tier {
+      padding: 5px 4px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: ${t.textMuted};
+      font-size: 10.5px;
+      font-weight: 700;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .ap-perk-tier.is-unlocked {
+      background: rgba(255, 191, 0, 0.18);
+      border-color: rgba(255, 191, 0, 0.48);
+      color: ${t.accentGoldCss};
+    }
+    .ap-swatch.is-locked {
+      opacity: 0.68;
+      border-style: dashed;
+    }
+    .ap-casino-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .ap-casino-mini {
+      padding: 7px 6px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 191, 0, 0.25);
+      background: rgba(255, 191, 0, 0.08);
+      color: ${t.textPrimary};
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .ap-casino-mini:hover {
+      background: rgba(255, 191, 0, 0.2);
+      border-color: rgba(255, 191, 0, 0.55);
+    }
+    .ap-casino-mini--derby {
+      grid-column: span 3;
+      background: linear-gradient(135deg, rgba(255, 191, 0, 0.2), rgba(52, 199, 89, 0.14));
+      border-color: rgba(255, 191, 0, 0.48);
+      color: #ffe8a3;
+    }
+    .ap-sprint-row {
+      padding: 8px 10px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ap-sprint-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: ${t.textMuted};
+    }
   `;
   document.head.appendChild(style);
 }
@@ -834,6 +963,9 @@ function injectStyles() {
 /** @param {{ bus?: typeof DavisBus, audio?: ReturnType<typeof import('./audio.js').createAudio>, onJumpTo2AM?: () => void }} [opts] */
 export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   injectStyles();
+
+  const initialUnlocked = loadUnlockedAchievements();
+  const initialCourses = Array.isArray(SPRINT_COURSES) ? [...SPRINT_COURSES] : Object.values(SPRINT_COURSES || {});
 
   const state = {
     open: false,
@@ -872,10 +1004,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         bike: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.bike.filter((c) => c.cost === 0).map((c) => c.id))),
         hoodie: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.hoodie.filter((c) => c.cost === 0).map((c) => c.id))),
         accessories: /** @type {Set<string>} */ (new Set(CUSTOM_COLORS.accessories.filter((a) => a.cost === 0).map((a) => a.id))),
+        underglow: /** @type {Set<string>} */ (new Set(TROPHY_COSMETICS.underglow.filter((u) => (Number(u.requiredTrophies) || 0) === 0).map((u) => u.id))),
       },
       bikeColor: 'rust',
       hoodieColor: 'navy',
       accessory: 'none',
+      underglowColor: TROPHY_COSMETICS.underglow[0]?.id || 'cyan',
     },
     lore: {
       unlockedIds: /** @type {Set<string>} */ (new Set()),
@@ -883,12 +1017,34 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       total: LORE_ENTRIES.length,
     },
     achievements: {
-      unlockedIds: loadUnlockedAchievements(),
+      unlockedIds: initialUnlocked,
       filter: /** @type {'all' | 'unlocked' | 'todo'} */ ('all'),
       eggheadsVisitedMask: 0,
       eggheadSealsMask: 0,
       buildingsInteracted: 0,
       buildingsTotal: 65,
+    },
+    career: {
+      stats: {
+        totalCashCracked: 0,
+        bestStuntCombo: 0,
+        totalCowsTipped: 0,
+        bikesChopped: 0,
+        eggheadBossesDefeated: 0,
+        fiveStarEscapes: 0,
+        sprintsCompleted: 0,
+        derbiesWon: 0,
+      },
+      perks: computeTrophyPerks(initialUnlocked.size),
+      dailySpinsClaimable: false,
+      lastDailySpinDay: '',
+    },
+    sprints: {
+      courses: /** @type {any[]} */ (initialCourses),
+      personalBests: /** @type {Record<string, { timeMs: number, medal?: string }>} */ ({}),
+      lobbyRecords: /** @type {Record<string, { timeMs: number, by?: string, medal?: string }>} */ ({}),
+      activeSprint: /** @type {Record<string, any> | null} */ (null),
+      activeEvent: /** @type {Record<string, any> | null} */ (null),
     },
     landmarksExplorer: {
       catalog: /** @type {Array<{ id: string, num: number, code: string, name: string, district: string, x: number, z: number, warpX: number, warpZ: number, prompt: string }>} */ ([]),
@@ -1002,13 +1158,22 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           <div class="ap-card-sub">High-Low, Field &amp; Hardways</div>
         </button>
       </div>
-      <button type="button" class="ap-card ap-card--click" data-ap-slot="CRASH">
-        <div class="ap-card-head">
-          <span class="ap-card-title">🚀 Tercero Methane Crash</span>
-          <span class="ap-pill ap-pill--gold">Up to 100×</span>
-        </div>
-        <div class="ap-card-sub">Ride the climbing Cow Rocket multiplier &amp; cash out before it pops!</div>
-      </button>
+      <div class="ap-row-2">
+        <button type="button" class="ap-card ap-card--click" data-ap-slot="CRASH">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🚀 Methane Crash</span>
+            <span class="ap-pill ap-pill--gold">100×</span>
+          </div>
+          <div class="ap-card-sub">Cash out before the Cow Rocket pops!</div>
+        </button>
+        <button type="button" class="ap-card ap-card--click" data-ap-casino-open="DERBY">
+          <div class="ap-card-head">
+            <span class="ap-card-title">🏇 Cow &amp; Dachshund Derby</span>
+            <span class="ap-pill ap-pill--gold">Exacta</span>
+          </div>
+          <div class="ap-card-sub">Bet Win &amp; Exacta on Davis racers!</div>
+        </button>
+      </div>
 
       <div class="ap-section-label">Silo Sub-Basement Slot Cabinets</div>
       <button type="button" class="ap-card ap-card--click" data-ap-slot="${crazy.id}">
@@ -1175,6 +1340,44 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       `;
     }).join('');
 
+    const trophyCount = Math.max(state.achievements.unlockedIds.size, state.career.perks.trophyCount);
+
+    const trophyBikeSwatches = TROPHY_COSMETICS.bike.map((c) => {
+      const req = Number(c.requiredTrophies) || 0;
+      const unlocked = trophyCount >= req || g.ownedCosmetics.bike.has(c.id);
+      const active = g.bikeColor === c.id;
+      return `
+        <button
+          type="button"
+          class="ap-swatch${active ? ' is-active' : ''}${unlocked ? '' : ' is-locked'}"
+          data-ap-trophy-bike="${escHtml(c.id)}"
+          title="${escHtml(c.name)}${unlocked ? ' (Unlocked Trophy Paint)' : ` (Requires ${req} 🏆)`}"
+        >
+          <span class="ap-swatch-dot" style="background:${escHtml(c.css)}"></span>
+          <span>${escHtml(c.name)}</span>
+          ${!unlocked ? `<span class="ap-swatch-cost">🔒 ${req}🏆</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const underglowSwatches = TROPHY_COSMETICS.underglow.map((u) => {
+      const req = Number(u.requiredTrophies) || 0;
+      const unlocked = trophyCount >= req || g.ownedCosmetics.underglow.has(u.id);
+      const active = g.underglowColor === u.id;
+      return `
+        <button
+          type="button"
+          class="ap-swatch${active ? ' is-active' : ''}${unlocked ? '' : ' is-locked'}"
+          data-ap-underglow="${escHtml(u.id)}"
+          title="${escHtml(u.name)}${unlocked ? ' (Unlocked Underglow)' : ` (Requires ${req} 🏆)`}"
+        >
+          <span class="ap-swatch-dot" style="background:${escHtml(u.css)}"></span>
+          <span>${escHtml(u.name)}</span>
+          ${!unlocked ? `<span class="ap-swatch-cost">🔒 ${req}🏆</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
     bodyEl.innerHTML = `
       <div class="ap-section-label">Davis Bike Fleet (${g.ownedBikes.size}/${bikes.length} Owned)</div>
       ${bikeCards}
@@ -1192,6 +1395,18 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         <div>
           <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">✨ Bike Accessories</div>
           <div class="ap-acc-row">${accessoryPills}</div>
+        </div>
+      </div>
+
+      <div class="ap-section-label" style="margin-top:4px;">🏆 Trophy Vault Exclusives (${trophyCount} / 22 🏆)</div>
+      <div class="ap-card" style="gap:10px;border-color:rgba(255,191,0,0.34);background:rgba(255,191,0,0.06);">
+        <div>
+          <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">🏅 Trophy Bike Paints</div>
+          <div class="ap-swatch-row">${trophyBikeSwatches}</div>
+        </div>
+        <div>
+          <div class="ap-card-sub" style="margin-bottom:6px;font-weight:700;color:#fff;">🌈 Underglow Colors</div>
+          <div class="ap-swatch-row">${underglowSwatches}</div>
         </div>
       </div>
     `;
@@ -1270,6 +1485,20 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     const total = ACHIEVEMENT_CATALOG.length;
     const unlockedCount = ACHIEVEMENT_CATALOG.filter((a) => aState.unlockedIds.has(a.id)).length;
     const pct = total > 0 ? Math.round((unlockedCount / total) * 100) : 0;
+    const stats = state.career.stats;
+    const perks = state.career.perks.trophyCount === unlockedCount
+      ? state.career.perks
+      : computeTrophyPerks(unlockedCount);
+    const holdPct = Math.round((1 - perks.holdDurationMult) * 100);
+    const perkTierPills = TROPHY_MILESTONES.map((m) => {
+      const done = unlockedCount >= m.trophies;
+      return `<div class="ap-perk-tier${done ? ' is-unlocked' : ''}" title="${escHtml(`${m.title}: ${m.perkSummary}`)}">${m.badge} ${m.trophies}🏆</div>`;
+    }).join('');
+    const dailySpinsHtml = perks.dailyFreeSpins > 0
+      ? (state.career.dailySpinsClaimable
+        ? `<button type="button" class="ap-btn ap-btn--gold" data-ap-claim-daily-spins>🎁 Claim +${perks.dailyFreeSpins} Daily VIP Spins</button>`
+        : `<span class="ap-owned" style="align-self:flex-start;">✓ VIP Spins Claimed Today</span>`)
+      : '';
 
     const filterBtn = (key, label) => `
       <button
@@ -1331,6 +1560,66 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     }).join('');
 
     bodyEl.innerHTML = `
+      <div class="ap-card" style="gap:8px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title">📋 Lifetime Career Dossier</span>
+          <span class="ap-pill ap-pill--gold">${unlockedCount} / ${total} 🏆</span>
+        </div>
+        <div class="ap-dossier-grid">
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">💵 Cash Cracked</span>
+            <span class="ap-dossier-val">${fmtMoney(stats.totalCashCracked)}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🔥 Best Stunt</span>
+            <span class="ap-dossier-val">${Math.round(stats.bestStuntCombo).toLocaleString()} pts</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🐄 Cows Tipped</span>
+            <span class="ap-dossier-val">${stats.totalCowsTipped.toLocaleString()}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🔧 Bikes Chopped</span>
+            <span class="ap-dossier-val">${stats.bikesChopped.toLocaleString()}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">👁️ Egghead Bosses</span>
+            <span class="ap-dossier-val">${stats.eggheadBossesDefeated.toLocaleString()}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🚨 5★ Escapes</span>
+            <span class="ap-dossier-val">${stats.fiveStarEscapes.toLocaleString()}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🏁 Sprints Done</span>
+            <span class="ap-dossier-val">${stats.sprintsCompleted.toLocaleString()}</span>
+          </div>
+          <div class="ap-dossier-cell">
+            <span class="ap-dossier-label">🏇 Derbies Won</span>
+            <span class="ap-dossier-val">${stats.derbiesWon.toLocaleString()}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ap-card" style="gap:8px;border-color:rgba(255,191,0,0.36);background:rgba(255,191,0,0.07);">
+        <div class="ap-card-head">
+          <span class="ap-card-title">⚡ Trophy Milestone Perks</span>
+          <span class="ap-pill ap-pill--gold">${perks.tierBadge} ${escHtml(perks.tierTitle)}</span>
+        </div>
+        <div class="ap-card-sub">
+          Hold-E: <strong>${holdPct > 0 ? `-${holdPct}% time` : 'Standard'}</strong> ·
+          Combo: <strong>+${perks.comboBonusSeconds.toFixed(1)}s</strong> ·
+          VIP Spins: <strong>${perks.dailyFreeSpins}/day</strong>
+        </div>
+        <div class="ap-perk-tiers">${perkTierPills}</div>
+        <div class="ap-card-sub" style="font-size:11px;">
+          ${perks.nextMilestone
+            ? `Next (${perks.nextMilestone.trophies} 🏆): ${escHtml(perks.nextMilestone.perkSummary)}`
+            : '💎 Maximum Pantheon Legend perks active!'}
+        </div>
+        ${dailySpinsHtml}
+      </div>
+
       <div class="ap-card" style="gap:7px;">
         <div class="ap-card-head">
           <span class="ap-card-title">🏆 Aggie Achievements</span>
@@ -1608,6 +1897,40 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         `).join('')
       : `<div class="ap-card-sub" style="padding:2px;">Daily jobs will load shortly…</div>`;
 
+    const sprintRowsHtml = state.sprints.courses.map((course) => {
+      const cid = String(course.id || '');
+      const cname = String(course.name || course.title || cid);
+      const cdesc = String(course.desc || course.description || course.subtitle || 'Beat the clock & chain stunts for bonus seconds!');
+      const pb = state.sprints.personalBests[cid];
+      const lr = state.sprints.lobbyRecords[cid];
+      const startPt = getCourseStart(course);
+      const pinId = `SPRINT_${cid}`;
+      const isPinned = Boolean(startPt && state.gpsPin && state.gpsPin.id === pinId);
+      const isRunning = Boolean(state.sprints.activeSprint?.active && state.sprints.activeSprint?.courseId === cid);
+      return `
+        <div class="ap-sprint-row">
+          <div class="ap-card-head">
+            <span class="ap-card-title" style="font-size:12.5px;">${escHtml(cname)}</span>
+            ${pb?.medal ? `<span class="ap-pill ap-pill--gold">${medalBadge(pb.medal)}</span>` : ''}
+          </div>
+          <div class="ap-card-sub" style="font-size:11px;">${escHtml(cdesc)}</div>
+          <div class="ap-sprint-meta">
+            <span>PB: <strong style="color:#ffbf00;">${pb ? fmtSprintTime(pb.timeMs) : '—'}</strong></span>
+            ${lr ? `<span>· 🌐 ${escHtml(lr.by || 'Aggie')}: <strong style="color:#6ee7b7;">${fmtSprintTime(lr.timeMs)}</strong></span>` : ''}
+          </div>
+          <div class="ap-lm-right" style="justify-content:flex-end;">
+            ${startPt ? `<button type="button" class="ap-lm-btn ap-lm-btn--pin${isPinned ? ' is-pinned' : ''}" data-ap-sprint-pin="${escHtml(cid)}">📍 Pin</button>` : ''}
+            <button type="button" class="ap-lm-btn ap-lm-btn--warp${isHot ? ' is-hot' : ''}" data-ap-sprint-start="${escHtml(cid)}">${isRunning ? '🔄 Restart' : '🏁 Warp & Race'}</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const activeEvent = state.sprints.activeEvent;
+    const activeEventHtml = activeEvent?.active
+      ? `<span class="ap-pill ap-pill--nitro">${activeEvent.kind === 'GOLDEN_STAMPEDE' ? '🐄 Stampede Live' : '🐕 Dash Live'}</span>`
+      : '';
+
     bodyEl.innerHTML = `
       <button type="button" class="ap-btn ap-btn--gold" data-ap-jump2am>🌙 Fast-Forward to 1:55 AM</button>
       <div class="ap-row-2">
@@ -1648,6 +1971,32 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           </div>
         </div>
       ` : ''}
+
+      <div class="ap-section-label">🎰 Speakeasy Casino Quick-Launch</div>
+      <div class="ap-card" style="gap:8px;">
+        <div class="ap-casino-strip">
+          <button type="button" class="ap-casino-mini" data-ap-casino-open="BLACKJACK">🃏 Aggie 21</button>
+          <button type="button" class="ap-casino-mini" data-ap-casino-open="POKER">♠️ Poker</button>
+          <button type="button" class="ap-casino-mini" data-ap-casino-open="ROULETTE">🎡 Roulette</button>
+          <button type="button" class="ap-casino-mini" data-ap-casino-open="DICE">🎲 Dice</button>
+          <button type="button" class="ap-casino-mini" data-ap-casino-open="CRASH">🚀 Crash</button>
+          <button type="button" class="ap-casino-mini" data-ap-slot="COW_JACKPOT">🐄 Jackpot</button>
+          <button type="button" class="ap-casino-mini ap-casino-mini--derby" data-ap-casino-open="DERBY">🏇 Cow &amp; Dachshund Derby</button>
+        </div>
+      </div>
+
+      <div class="ap-section-label">🏁 Timed Bike Sprints &amp; Campus Events</div>
+      <div class="ap-card" style="gap:8px;">
+        <div class="ap-card-head">
+          <span class="ap-card-title">Campus Sprint Courses</span>
+          ${activeEventHtml || `<span class="ap-pill">${state.sprints.courses.length} Tracks</span>`}
+        </div>
+        ${sprintRowsHtml || '<div class="ap-card-sub">Sprint courses will load shortly…</div>'}
+        <div class="ap-row-2" style="margin-top:2px;">
+          <button type="button" class="ap-btn ap-btn--ghost" data-ap-campus-event="DACHSHUND_DASH">🐕 Dachshund Dash</button>
+          <button type="button" class="ap-btn ap-btn--ghost" data-ap-campus-event="GOLDEN_STAMPEDE">🐄 Cow Stampede</button>
+        </div>
+      </div>
 
       <div class="ap-section-label">Session Stunts, Cows &amp; Tokens</div>
       <div class="ap-stats-strip">
@@ -1771,6 +2120,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       root.classList.add('is-open');
       playClick();
     }
+    bus.emit('career:requestState', {});
+    bus.emit('sprint:requestState', {});
     render();
   }
 
@@ -1808,6 +2159,21 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       playClick();
       close();
       bus.emit('slots:open', { cabinetId });
+      return;
+    }
+
+    const casinoOpenBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-casino-open]'));
+    if (casinoOpenBtn) {
+      const gameId = casinoOpenBtn.dataset.apCasinoOpen;
+      playClick();
+      close();
+      bus.emit('casino:open', { gameId });
+      return;
+    }
+
+    if (/** @type {Element} */ (e.target).closest('[data-ap-claim-daily-spins]')) {
+      playClick();
+      bus.emit('perks:claimDailySpins', {});
       return;
     }
 
@@ -1871,6 +2237,58 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     if (accBtn) {
       playClick();
       bus.emit('garage:customize', { accessory: accBtn.dataset.apAccessory });
+      return;
+    }
+
+    const trophyBikeBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-trophy-bike]'));
+    if (trophyBikeBtn) {
+      playClick();
+      bus.emit('garage:customize', { bikeColor: trophyBikeBtn.dataset.apTrophyBike });
+      return;
+    }
+
+    const underglowBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-underglow]'));
+    if (underglowBtn) {
+      playClick();
+      bus.emit('garage:customize', { underglowColor: underglowBtn.dataset.apUnderglow });
+      return;
+    }
+
+    const sprintPinBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-sprint-pin]'));
+    if (sprintPinBtn) {
+      const course = state.sprints.courses.find((c) => c.id === sprintPinBtn.dataset.apSprintPin);
+      const startPt = getCourseStart(course);
+      if (course && startPt) {
+        playClick();
+        const pinId = `SPRINT_${course.id}`;
+        const pinName = `Sprint: ${course.name || course.title || course.id}`;
+        state.gpsPin = { id: pinId, name: pinName, x: startPt.x, z: startPt.z };
+        bus.emit('gps:pin', { id: pinId, name: pinName, x: startPt.x, z: startPt.z });
+        bus.emit('toast', { text: `📍 Pinned ${pinName}!`, tone: 'info' });
+        renderDavisTab();
+      }
+      return;
+    }
+
+    const sprintStartBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-sprint-start]'));
+    if (sprintStartBtn) {
+      playClick();
+      bus.emit('sprint:start', {
+        courseId: sprintStartBtn.dataset.apSprintStart,
+        warp: state.heatStars === 0,
+      });
+      close();
+      return;
+    }
+
+    const campusEvtBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-ap-campus-event]'));
+    if (campusEvtBtn) {
+      playClick();
+      bus.emit('campusEvent:trigger', {
+        kind: campusEvtBtn.dataset.apCampusEvent,
+        warp: state.heatStars === 0,
+      });
+      close();
       return;
     }
 
@@ -2283,8 +2701,86 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
       if (!state.achievements.unlockedIds.has(id)) {
         state.achievements.unlockedIds.add(id);
         saveUnlockedAchievements(state.achievements.unlockedIds);
+        state.career.perks = computeTrophyPerks(state.achievements.unlockedIds.size);
       }
-      if (state.open && state.tab === 'achievements') renderAchievementsTab();
+      if (state.open && (state.tab === 'achievements' || state.tab === 'garage')) render();
+    }),
+    bus.on('career:update', (d) => {
+      if (!d || typeof d !== 'object') return;
+      if (Array.isArray(d.unlockedIds)) {
+        state.achievements.unlockedIds = new Set(d.unlockedIds.filter((id) => typeof id === 'string'));
+        saveUnlockedAchievements(state.achievements.unlockedIds);
+      }
+      if (d.stats && typeof d.stats === 'object') {
+        state.career.stats = {
+          totalCashCracked: Number(d.stats.totalCashCracked) || 0,
+          bestStuntCombo: Number(d.stats.bestStuntCombo) || 0,
+          totalCowsTipped: Number(d.stats.totalCowsTipped) || 0,
+          bikesChopped: Number(d.stats.bikesChopped) || 0,
+          eggheadBossesDefeated: Number(d.stats.eggheadBossesDefeated) || 0,
+          fiveStarEscapes: Number(d.stats.fiveStarEscapes) || 0,
+          sprintsCompleted: Number(d.stats.sprintsCompleted) || 0,
+          derbiesWon: Number(d.stats.derbiesWon) || 0,
+        };
+      }
+      state.career.perks = d.perks && typeof d.perks === 'object'
+        ? d.perks
+        : computeTrophyPerks(state.achievements.unlockedIds.size);
+      state.career.dailySpinsClaimable = Boolean(d.dailySpinsClaimable);
+      if (typeof d.lastDailySpinDay === 'string') {
+        state.career.lastDailySpinDay = d.lastDailySpinDay;
+      }
+      if (state.open && (state.tab === 'achievements' || state.tab === 'garage')) render();
+    }),
+    bus.on('sprint:catalog', (d) => {
+      if (!d) return;
+      if (Array.isArray(d.courses)) {
+        state.sprints.courses = d.courses;
+      }
+      if (d.personalBests && typeof d.personalBests === 'object') {
+        Object.assign(state.sprints.personalBests, d.personalBests);
+      }
+      if (d.lobbyRecords && typeof d.lobbyRecords === 'object') {
+        Object.assign(state.sprints.lobbyRecords, d.lobbyRecords);
+      }
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('sprint:state', (d) => {
+      state.sprints.activeSprint = d?.active ? { ...d } : null;
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('sprint:complete', (d) => {
+      state.sprints.activeSprint = null;
+      if (d?.courseId) {
+        const cid = String(d.courseId);
+        const ms = Number(d.netTimeMs ?? d.timeMs);
+        if (Number.isFinite(ms) && ms > 0) {
+          const prev = state.sprints.personalBests[cid];
+          if (!prev || ms < prev.timeMs) {
+            state.sprints.personalBests[cid] = { timeMs: ms, medal: d.medal };
+          }
+        }
+      }
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('sprint:remoteRecord', (d) => {
+      if (!d?.courseId) return;
+      const cid = String(d.courseId);
+      const ms = Number(d.bestTimeMs ?? d.timeMs);
+      if (!Number.isFinite(ms) || ms <= 0) return;
+      const prev = state.sprints.lobbyRecords[cid];
+      if (!prev || d.isLobbyRecord || ms < prev.timeMs) {
+        state.sprints.lobbyRecords[cid] = {
+          timeMs: ms,
+          by: d.by || 'Aggie',
+          medal: d.medal,
+        };
+      }
+      if (state.open && state.tab === 'davis') renderDavisTab();
+    }),
+    bus.on('campusEvent:state', (d) => {
+      state.sprints.activeEvent = d?.active ? { ...d } : null;
+      if (state.open && state.tab === 'davis') renderDavisTab();
     }),
     bus.on('egghead:visitedProgress', (d) => {
       if (Number.isFinite(d?.visited)) {
@@ -2382,10 +2878,12 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         if (Array.isArray(d.ownedCosmetics.bike)) state.garage.ownedCosmetics.bike = new Set(d.ownedCosmetics.bike);
         if (Array.isArray(d.ownedCosmetics.hoodie)) state.garage.ownedCosmetics.hoodie = new Set(d.ownedCosmetics.hoodie);
         if (Array.isArray(d.ownedCosmetics.accessories)) state.garage.ownedCosmetics.accessories = new Set(d.ownedCosmetics.accessories);
+        if (Array.isArray(d.ownedCosmetics.underglow)) state.garage.ownedCosmetics.underglow = new Set(d.ownedCosmetics.underglow);
       }
       if (typeof d.bikeColor === 'string') state.garage.bikeColor = d.bikeColor;
       if (typeof d.hoodieColor === 'string') state.garage.hoodieColor = d.hoodieColor;
       if (typeof d.accessory === 'string') state.garage.accessory = d.accessory;
+      if (typeof d.underglowColor === 'string') state.garage.underglowColor = d.underglowColor;
       if (state.open && state.tab === 'garage') renderGarageTab();
     }),
     bus.on('lore:update', (d) => {
@@ -2434,6 +2932,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
   ];
 
   bus.emit('egghead:requestProgress', {});
+  bus.emit('career:requestState', {});
+  bus.emit('sprint:requestState', {});
   render();
 
   return {

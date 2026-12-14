@@ -984,7 +984,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   }
   const navPrefs = loadNavPrefs();
 
-  /** @type {{ id: string, name: string, x: number, z: number } | null} */
+  /** @type {{ id: string, name: string, x: number, z: number, tone: string, autoGetaway: boolean, autoSprint: boolean } | null} */
   let pinnedTarget = null;
   let busHeistPhase = 'IDLE';
   let busHeatStars = 0;
@@ -998,6 +998,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     x: siloPos.x,
     z: siloPos.z,
     tone: 'gold',
+    isPinned: false,
+    autoGetaway: false,
   };
 
   function syncWaypointBeamsVisibility() {
@@ -1006,7 +1008,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     beamFence.mesh.visible = show;
     beamSilo.mesh.visible = show;
     beamDeathStar.mesh.visible = show;
-    beamPinned.mesh.visible = show && Boolean(pinnedTarget);
+    beamPinned.mesh.visible = show && pinnedTarget !== null && Math.abs(pinnedTarget.x) >= 5000;
   }
 
   function setPinnedTarget(t) {
@@ -1020,10 +1022,13 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       name: t.name || 'Pinned Waypoint',
       x: t.x,
       z: t.z,
+      tone: t.tone || 'cyan',
+      autoGetaway: Boolean(t.autoGetaway),
+      autoSprint: Boolean(t.autoSprint),
     };
     const gy = safeGroundY(terrain, pinnedTarget.x, pinnedTarget.z);
     beamPinned.mesh.position.set(pinnedTarget.x, gy + BEAM_HEIGHT * 0.5 - 1.0, pinnedTarget.z);
-    beamPinned.mesh.visible = navPrefs.showWaypoints;
+    beamPinned.mesh.visible = navPrefs.showWaypoints && Math.abs(pinnedTarget.x) >= 5000;
   }
 
   syncWaypointBeamsVisibility();
@@ -1063,11 +1068,22 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   }
 
   function resolveObjective(px, pz, carryingRegister, heatStars, isRobberyWindow) {
-    if(Math.hypot(px-SAC.x,pz-SAC.z)<200) {
-      const sell=carryingRegister || unbankedLoot>0;
-      const {x,z}=sell ? FENCER : STOPS[1];
-      return {label:sell?'SELL LOOT':'RETURN TRAIN',targetName:sell?'Amtrak Fence':'Amtrak to Davis',
-        distance:Math.round(Math.hypot(x-px,z-pz)),x,z,tone:'gold'};
+    const isPinned = Boolean(pinnedTarget);
+    const autoGetaway = Boolean(pinnedTarget?.autoGetaway);
+
+    if (Math.hypot(px - SAC.x, pz - SAC.z) < 200) {
+      const sell = carryingRegister || unbankedLoot > 0;
+      const { x, z } = sell ? FENCER : STOPS[1];
+      return {
+        label: sell ? 'SELL LOOT' : 'RETURN TRAIN',
+        targetName: sell ? 'Amtrak Fence' : 'Amtrak to Davis',
+        distance: Math.round(Math.hypot(x - px, z - pz)),
+        x,
+        z,
+        tone: 'gold',
+        isPinned,
+        autoGetaway,
+      };
     }
     // 1. User-pinned GPS target
     if (pinnedTarget) {
@@ -1078,6 +1094,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         x: pinnedTarget.x,
         z: pinnedTarget.z,
         tone: 'gold',
+        isPinned: true,
+        autoGetaway,
       };
     }
 
@@ -1090,6 +1108,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         x: fencePos.x,
         z: fencePos.z,
         tone: 'gold',
+        isPinned: false,
+        autoGetaway: false,
       };
     }
 
@@ -1112,6 +1132,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         x: nearest.x,
         z: nearest.z,
         tone: 'good',
+        isPinned: false,
+        autoGetaway: false,
       };
     }
 
@@ -1124,6 +1146,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         x: crazyDeedsPos.x,
         z: crazyDeedsPos.z,
         tone: 'bad',
+        isPinned: false,
+        autoGetaway: false,
       };
     }
 
@@ -1140,6 +1164,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
         x: siloPos.x,
         z: siloPos.z,
         tone: 'gold',
+        isPinned: false,
+        autoGetaway: false,
       };
     }
     return {
@@ -1149,6 +1175,8 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       x: crazyDeedsPos.x,
       z: crazyDeedsPos.z,
       tone: 'gold',
+      isPinned: false,
+      autoGetaway: false,
     };
   }
 
@@ -1589,7 +1617,13 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     if (objectiveEmitAccum >= OBJECTIVE_EMIT_INTERVAL) {
       objectiveEmitAccum = 0;
       if (bus && typeof bus.emit === 'function') {
-        bus.emit('world:objective', { ...currentObjective });
+        bus.emit('world:objective', {
+          ...currentObjective,
+          x: currentObjective.x,
+          z: currentObjective.z,
+          isPinned: Boolean(pinnedTarget),
+          autoGetaway: Boolean(pinnedTarget?.autoGetaway),
+        });
       }
     }
   }

@@ -19,6 +19,7 @@ import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
 import { createToys } from '../world/toys.js';
+import { createCampusActivities } from '../world/sprints.js';
 import { createUnitrans } from '../world/unitrans.js';
 import { createPlayerController } from '../player/controller.js';
 import { createWorldInteract } from '../player/world_interact.js';
@@ -184,6 +185,7 @@ export async function createWorld({
   const ambient = createAmbient(engine.scene, terrain, { getColliders });
   const entities = createWorldEntities(engine.scene, terrain, { bus });
   const toys = createToys(engine.scene, terrain, { bus });
+  const sprints = createCampusActivities(engine.scene, terrain, { bus });
   const unitrans = transit;
 
   const player = createPlayerController({
@@ -411,6 +413,7 @@ export async function createWorld({
     ambient.update(dt, p, p.speed);
     entities.update(dt);
     toys?.update?.(dt, p, lightState);
+    sprints?.update?.(dt, p, lightState);
     transit?.update(dt,p);
     worldInteract.update(dt);
 
@@ -434,6 +437,7 @@ export async function createWorld({
     ambient,
     entities,
     toys,
+    sprints,
     unitrans,
     player,
     worldInteract, transit,
@@ -457,6 +461,7 @@ export async function createWorld({
       worldInteract.dispose();
       transit?.dispose();
       player.dispose();
+      sprints?.dispose?.();
       toys?.dispose?.();
       entities.dispose();
       ambient.dispose();

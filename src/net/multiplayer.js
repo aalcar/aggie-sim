@@ -7,7 +7,16 @@ import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 
 const APP_ID = 'aggie-simulator-v1';
 const DEFAULT_ROOM_ID = 'aggie-sim-davis-lobby-1';
-const NOSTR_RELAYS = Object.freeze(['wss://relay.damus.io', 'wss://nos.lol']);
+export const HEALTHY_NOSTR_RELAYS = Object.freeze([
+  'wss://relay.primal.net',
+  'wss://nos.lol',
+  'wss://purplepag.es',
+  'wss://relay.snort.social',
+]);
+const RELAY_HEALTH_KEY = 'davisSim.relayHealth.v1';
+const RELAY_ROTATION_KEY = 'davisSim.relayRotation.v1';
+const RELAY_BACKOFF_BASE_MS = 5 * 60 * 1000;
+const RELAY_BACKOFF_MAX_MS = 30 * 60 * 1000;
 const HANDLE_KEY = 'aggieSim.handle.v1';
 const MAX_PEERS = 30;
 const STALE_PEER_MS = 8000;
@@ -61,6 +70,152 @@ const VALID_TRICKS = new Set(['', 'bar', 'whip', 'super', 'table', '50-50', 'fee
 const VALID_BOSS_KINDS = new Set(['awaken', 'finalAwaken', 'state', 'hit', 'defeat']);
 const VALID_BOSS_REASONS = new Set(['', 'trick', 'orb', 'bell', 'spray']);
 const VALID_BOSS_IDS = new Set(['BOOKHEAD', 'STARGAZER', 'YIN_YANG', 'EYE_ON_MRAK', 'SEE_NO_EVIL', 'FINAL_OMEGA']);
+const VALID_SPRINT_MEDALS = new Set(['GOLD', 'SILVER', 'BRONZE', 'FINISHED']);
+const VALID_CAMPUS_EVENT_KINDS = new Set(['DACHSHUND_DASH', 'GOLDEN_STAMPEDE']);
+const VALID_CAMPUS_EVENT_ACTIONS = new Set(['start', 'win']);
+
+/** @returns {Record<string, { fails: number, cooldownUntil: number }>} */
+export function loadRelayHealth() {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(RELAY_HEALTH_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    /** @type {Record<string, { fails: number, cooldownUntil: number }>} */
+    const out = {};
+    for (const url of HEALTHY_NOSTR_RELAYS) {
+      const entry = parsed[url];
+      if (entry && typeof entry === 'object') {
+        const fails = Math.max(0, Math.round(Number(entry.fails) || 0));
+        const cooldownUntil = Math.max(0, Number(entry.cooldownUntil) || 0);
+        if (fails > 0 || cooldownUntil > 0) {
+          out[url] = { fails, cooldownUntil };
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** @param {Record<string, { fails: number, cooldownUntil: number }>} health */
+export function saveRelayHealth(health) {
+  try {
+    globalThis.sessionStorage?.setItem(RELAY_HEALTH_KEY, JSON.stringify(health || {}));
+  } catch { /* private mode / node */ }
+}
+
+/**
+ * Marks a Nostr relay as failed with exponential backoff (5m * 2^(fails-1), capped at 30m).
+ * @param {string} url
+ * @param {number} [now]
+ * @returns {Record<string, { fails: number, cooldownUntil: number }>}
+ */
+export function markRelayFailure(url, now = Date.now()) {
+  const health = loadRelayHealth();
+  if (!HEALTHY_NOSTR_RELAYS.includes(url)) return health;
+  const prevFails = health[url]?.fails || 0;
+  const fails = prevFails + 1;
+  const backoff = RELAY_BACKOFF_BASE_MS * (2 ** Math.min(10, fails - 1));
+  const delayMs = Math.min(RELAY_BACKOFF_MAX_MS, backoff);
+  health[url] = { fails, cooldownUntil: now + delayMs };
+  saveRelayHealth(health);
+  return health;
+}
+
+/**
+ * Selects up to `maxCount` healthy relays starting at `rotationOffset`,
+ * skipping relays in cooldown (or falling back to the first 2 if all are in cooldown).
+ * @param {number} [maxCount]
+ * @param {number} [rotationOffset]
+ * @returns {string[]}
+ */
+export function selectActiveRelays(maxCount = 3, rotationOffset = 0) {
+  const n = HEALTHY_NOSTR_RELAYS.length;
+  const count = Math.max(1, Math.min(n, Math.round(Number(maxCount) || 3)));
+  const offset = ((Math.round(Number(rotationOffset) || 0) % n) + n) % n;
+  /** @type {string[]} */
+  const rotated = [];
+  for (let i = 0; i < n; i++) {
+    rotated.push(HEALTHY_NOSTR_RELAYS[(offset + i) % n]);
+  }
+  const now = Date.now();
+  const health = loadRelayHealth();
+  const healthy = rotated.filter((url) => !((health[url]?.cooldownUntil || 0) > now));
+  if (healthy.length === 0) {
+    return HEALTHY_NOSTR_RELAYS.slice(0, Math.min(2, count));
+  }
+  return healthy.slice(0, count);
+}
+
+/** @returns {number} */
+function loadInitialRelayRotationOffset() {
+  const n = HEALTHY_NOSTR_RELAYS.length;
+  try {
+    const raw = globalThis.sessionStorage?.getItem(RELAY_ROTATION_KEY);
+    const parsed = raw !== null ? Number(raw) : Number.NaN;
+    const current = Number.isFinite(parsed) ? ((Math.round(parsed) % n) + n) % n : 0;
+    const next = (current + 1) % n;
+    globalThis.sessionStorage?.setItem(RELAY_ROTATION_KEY, String(next));
+    return current;
+  } catch {
+    return 0;
+  }
+}
+
+/** @param {number} offset */
+function saveRelayRotationOffset(offset) {
+  const n = HEALTHY_NOSTR_RELAYS.length;
+  const norm = ((Math.round(Number(offset) || 0) % n) + n) % n;
+  try {
+    globalThis.sessionStorage?.setItem(RELAY_ROTATION_KEY, String((norm + 1) % n));
+  } catch { /* private mode / node */ }
+}
+
+/** @param {any} v @returns {string | null} */
+function toHexCss(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const n = Math.round(v);
+    if (n < 0 || n > 0xffffff) return null;
+    return `#${n.toString(16).padStart(6, '0')}`;
+  }
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^[0-9a-f]{6}$/.test(s)) return `#${s}`;
+    if (/^#[0-9a-f]{3}$/.test(s)) {
+      return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+    }
+  }
+  return null;
+}
+
+/** @param {any} v @returns {string | null} */
+export function sanitizeUnderglow(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  if (s === 'pris') return 'pris';
+  return /^#[0-9a-f]{6}$/.test(s) ? s : null;
+}
+
+/** @param {any} v @returns {string} */
+function sanitizeSprintMedal(v) {
+  const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return VALID_SPRINT_MEDALS.has(s) ? s : 'FINISHED';
+}
+
+/** @param {any} v @returns {string} */
+function sanitizeCampusEventKind(v) {
+  const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return VALID_CAMPUS_EVENT_KINDS.has(s) ? s : '';
+}
+
+/** @param {any} v @returns {string} */
+function sanitizeCampusEventAction(v) {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return VALID_CAMPUS_EVENT_ACTIONS.has(s) ? s : '';
+}
 
 /** @param {any} v */
 function sanitizeBossId(v) {
@@ -139,6 +294,13 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let sendStuntHiAction = null;
   /** @type {SendAction} */
   let sendEggBossAction = null;
+  /** @type {SendAction} */
+  let sendSprintHiAction = null;
+  /** @type {SendAction} */
+  let sendCampEvtAction = null;
+  /** @type {string[]} */
+  let activeRelays = [];
+  let relayRotationOffset = loadInitialRelayRotationOffset();
   /** @type {number | null} */
   let latestTimeOffset = null;
   let lastRemoteCowToastMs = 0;
@@ -148,6 +310,11 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   let lastStuntSendMs = 0;
   let lastRemoteStuntToastMs = 0;
   const peerStuntCooldown = new Map();
+  const peerSprintCooldown = new Map();
+  /** @type {Map<string, { timeMs: number, by: string, medal: string, courseName: string }>} */
+  const lobbySprintRecords = new Map();
+  /** @type {string | null} */
+  let localUnderglow = null;
   /** @type {{ active: boolean, bossId: string, seals: number, x: number, z: number, hp: number, maxHp: number, dizzy: boolean } | null} */
   let latestBossSnapshot = null;
   let latestSealsMask = 0;
@@ -217,6 +384,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       bHex: sanitizeHex(src.bikeHex),
       cow: Boolean(src.bikeCowPrint),
       hHex: sanitizeHex(src.hoodieHex),
+      uHex: localUnderglow,
       acc: sanitizeAccessory(src.accessory),
       air: Boolean(src.isAirborne && trick !== '50-50' && trick !== 'feeble'),
       spin: round2(clampNum(src.airSpin, -64, 64, 0)),
@@ -258,9 +426,95 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       if (typeof d.bikeSpec?.frameStyle === 'string') {
         cachedLocal.bikeFrame = sanitizeFrame(d.bikeSpec.frameStyle);
       }
+      const nextAccessory = typeof d.accessory === 'string'
+        ? sanitizeAccessory(d.accessory)
+        : cachedLocal.accessory;
       if (typeof d.accessory === 'string') {
-        cachedLocal.accessory = sanitizeAccessory(d.accessory);
+        cachedLocal.accessory = nextAccessory;
       }
+      const rawBikeHex = sanitizeHex(d.bikeHex ?? d.bikeColorHex);
+      if (rawBikeHex !== null) cachedLocal.bikeHex = rawBikeHex;
+      const rawHoodieHex = sanitizeHex(d.hoodieHex ?? d.hoodieColorHex);
+      if (rawHoodieHex !== null) cachedLocal.hoodieHex = rawHoodieHex;
+      const ugColor = typeof d.underglowColor === 'string' ? d.underglowColor.trim().toLowerCase() : '';
+      if (nextAccessory === 'underglow') {
+        if (ugColor === 'prismatic') {
+          localUnderglow = 'pris';
+        } else if (d.underglowColor !== undefined || d.underglowHex !== undefined || localUnderglow === null) {
+          localUnderglow = toHexCss(d.underglowHex) || '#00e5ff';
+        }
+      } else {
+        localUnderglow = null;
+      }
+    }),
+    bus.on('sprint:record', (d) => {
+      if (!d || typeof d !== 'object') return;
+      const courseId = typeof d.courseId === 'string' ? d.courseId.trim().slice(0, 32) : '';
+      if (!courseId) return;
+      const rawMs = Number(d.timeMs);
+      if (!Number.isFinite(rawMs)) return;
+      const timeMs = Math.round(rawMs);
+      if (timeMs < 3000 || timeMs > 600000) return;
+      const medal = sanitizeSprintMedal(d.medal);
+      const courseName = (typeof d.courseName === 'string' && d.courseName.trim())
+        ? d.courseName.trim().slice(0, 48)
+        : courseId;
+      const prev = lobbySprintRecords.get(courseId);
+      if (!prev || timeMs < prev.timeMs) {
+        lobbySprintRecords.set(courseId, { timeMs, by: localName, medal, courseName });
+      }
+      if (sendSprintHiAction && connectedPeerIds.size > 0) {
+        try {
+          sendSprintHiAction({
+            id: courseId,
+            name: courseName,
+            ms: timeMs,
+            medal,
+            by: localName,
+          });
+        } catch { /* ignore */ }
+      }
+    }),
+    bus.on('campusEvent:sync', (d) => {
+      if (!d || typeof d !== 'object') return;
+      const kind = sanitizeCampusEventKind(d.kind);
+      const action = sanitizeCampusEventAction(d.action);
+      if (!kind || !action) return;
+      if (!sendCampEvtAction || connectedPeerIds.size === 0) return;
+      const eventId = typeof d.eventId === 'string' ? d.eventId.trim().slice(0, 40) : '';
+      const seed = Math.round(clampNum(d.seed, 0, 2147483647, 0));
+      const score = Math.round(clampNum(d.score, 0, 1000000, 0));
+      const cash = Math.round(clampNum(d.cash, 0, 1000000, 0));
+      try {
+        sendCampEvtAction({
+          kind,
+          action,
+          eventId,
+          seed,
+          score,
+          cash,
+          by: localName,
+        });
+      } catch { /* ignore */ }
+    }),
+    bus.on('net:rotateRelays', (d) => {
+      rotateRelays(d && typeof d === 'object' ? d : {});
+    }),
+    bus.on('admin:command', (d) => {
+      const cmd = typeof d?.cmd === 'string' ? d.cmd.trim().toLowerCase() : '';
+      if (cmd !== 'relays' && cmd !== 'relay') return;
+      const arg0 = typeof d?.args?.[0] === 'string' ? d.args[0].trim().toLowerCase() : '';
+      const arg1 = typeof d?.args?.[1] === 'string' ? d.args[1].trim() : '';
+      if (arg0 === 'reset') {
+        saveRelayHealth({});
+        rotateRelays({ silent: false });
+        return;
+      }
+      if (arg0 === 'fail' && arg1) {
+        rotateRelays({ failedUrl: arg1, silent: false });
+        return;
+      }
+      rotateRelays({ markCurrentFailed: arg0 === 'stalled', silent: false });
     }),
     bus.on('stunt:bank', (d) => {
       if (!d || d.bailed) return;
@@ -398,14 +652,66 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
   emitPeers(true);
 
   let connectStarted = false;
+
+  /**
+   * @param {{ failedUrl?: string, failedUrls?: string[], markCurrentFailed?: boolean, stalled?: boolean, silent?: boolean }} [opts]
+   */
+  function rotateRelays(opts = {}) {
+    if (disposed) return;
+    if (typeof opts.failedUrl === 'string' && opts.failedUrl) {
+      markRelayFailure(opts.failedUrl);
+    }
+    if (Array.isArray(opts.failedUrls)) {
+      for (const u of opts.failedUrls) {
+        if (typeof u === 'string' && u) markRelayFailure(u);
+      }
+    }
+    if (opts.markCurrentFailed || opts.stalled) {
+      for (const u of activeRelays) markRelayFailure(u);
+    }
+    relayRotationOffset = (relayRotationOffset + 1) % HEALTHY_NOSTR_RELAYS.length;
+    saveRelayRotationOffset(relayRotationOffset);
+    activeRelays = selectActiveRelays(3, relayRotationOffset);
+    if (!opts.silent) {
+      const summary = activeRelays.map((u) => u.replace(/^wss:\/\//, '')).join(', ');
+      bus.emit('toast', {
+        text: `📡 Rotated Nostr relays: ${summary}`,
+        tone: 'info',
+      });
+    }
+    if (connectStarted) {
+      try { room?.leave?.(); } catch { /* ignore */ }
+      room = null;
+      sendStateAction = null;
+      sendJackpotContrib = null;
+      sendJackpotWon = null;
+      sendEmoteAction = null;
+      sendTimeSyncAction = null;
+      sendCowTipAction = null;
+      sendStuntHiAction = null;
+      sendEggBossAction = null;
+      sendSprintHiAction = null;
+      sendCampEvtAction = null;
+      connectedPeerIds.clear();
+      peers.clear();
+      peerStuntCooldown.clear();
+      peerSprintCooldown.clear();
+      status = 'solo';
+      connectStarted = false;
+      emitPeers(true);
+      connect();
+    }
+  }
+
   async function connect() {
     if (connectStarted || disposed) return;
     connectStarted = true;
+    activeRelays = selectActiveRelays(3, relayRotationOffset);
     try {
       const trystero = await loadTrystero();
       if (disposed || !trystero) return;
 
-      room = trystero.joinRoom({ appId: APP_ID, relayUrls: [...NOSTR_RELAYS] }, roomId);
+      room = trystero.joinRoom({ appId: APP_ID, relayUrls: [...activeRelays] }, roomId);
       status = 'connected';
 
       const [sendState, getState] = room.makeAction('pState');
@@ -416,6 +722,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       const [sendCowTip, getCowTip] = room.makeAction('cowTip');
       const [sendStuntHi, getStuntHi] = room.makeAction('stuntHi');
       const [sendEggBoss, getEggBoss] = room.makeAction('eggBoss');
+      const [sendSprintHi, getSprintHi] = room.makeAction('sprintHi');
+      const [sendCampEvt, getCampEvt] = room.makeAction('campEvt');
 
       sendStateAction = sendState;
       sendJackpotContrib = sendJpC;
@@ -425,6 +733,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       sendCowTipAction = sendCowTip;
       sendStuntHiAction = sendStuntHi;
       sendEggBossAction = sendEggBoss;
+      sendSprintHiAction = sendSprintHi;
+      sendCampEvtAction = sendCampEvt;
 
       room.onPeerJoin((peerId) => {
         if (disposed) return;
@@ -445,6 +755,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
             bHex: null,
             cow: false,
             hHex: null,
+            uHex: null,
             acc: 'none',
             air: false,
             spin: 0,
@@ -491,6 +802,18 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
             }, peerId);
           } catch { /* ignore */ }
         }
+        for (const [courseId, rec] of lobbySprintRecords) {
+          try {
+            sendSprintHi({
+              id: courseId,
+              name: rec.courseName,
+              ms: rec.timeMs,
+              medal: rec.medal,
+              by: rec.by,
+              silent: true,
+            }, peerId);
+          } catch { /* ignore */ }
+        }
         emitPeers(true);
       });
 
@@ -498,6 +821,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         if (disposed) return;
         connectedPeerIds.delete(peerId);
         peerStuntCooldown.delete(peerId);
+        peerSprintCooldown.delete(peerId);
         if (peers.delete(peerId)) emitPeers(true);
       });
 
@@ -520,6 +844,7 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
           bHex: data.bHex !== undefined ? sanitizeHex(data.bHex) : (prev?.bHex ?? null),
           cow: data.cow !== undefined ? Boolean(data.cow) : Boolean(prev?.cow),
           hHex: data.hHex !== undefined ? sanitizeHex(data.hHex) : (prev?.hHex ?? null),
+          uHex: data.uHex !== undefined ? sanitizeUnderglow(data.uHex) : (prev?.uHex ?? null),
           acc: data.acc !== undefined ? sanitizeAccessory(data.acc) : (prev?.acc || 'none'),
           air: Boolean(data.air),
           spin: clampNum(data.spin, -64, 64, 0),
@@ -673,8 +998,87 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         });
       });
 
+      getSprintHi((data, peerId) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const id = typeof data.id === 'string' ? data.id.trim().slice(0, 32) : '';
+        if (!id) return;
+        const rawMs = Number(data.ms);
+        if (!Number.isFinite(rawMs)) return;
+        const ms = Math.round(rawMs);
+        if (ms < 3000 || ms > 600000) return;
+
+        const now = Date.now();
+        if (!data.silent) {
+          if (now - (peerSprintCooldown.get(peerId) || 0) < 1500) return;
+          peerSprintCooldown.set(peerId, now);
+        }
+
+        const existing = peers.get(peerId);
+        const by = typeof data.by === 'string'
+          ? data.by.slice(0, 28)
+          : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
+        const medal = sanitizeSprintMedal(data.medal);
+        const courseName = (typeof data.name === 'string' && data.name.trim())
+          ? data.name.trim().slice(0, 48)
+          : id;
+
+        const prevBest = lobbySprintRecords.get(id)?.timeMs ?? Infinity;
+        const isLobbyRecord = ms < prevBest;
+        if (isLobbyRecord) {
+          lobbySprintRecords.set(id, { timeMs: ms, by, medal, courseName });
+        }
+        const bestTimeMs = lobbySprintRecords.get(id)?.timeMs ?? ms;
+
+        bus.emit('sprint:remoteRecord', {
+          peerId,
+          by,
+          courseId: id,
+          courseName,
+          timeMs: ms,
+          medal,
+          isLobbyRecord,
+          bestTimeMs,
+        });
+
+        if (!data.silent) {
+          const secs = (ms / 1000).toFixed(2);
+          bus.emit('toast', {
+            text: isLobbyRecord
+              ? `🏁 NEW SPRINT RECORD! ${by} finished ${courseName} in ${secs}s!`
+              : `⏱️ ${by} finished ${courseName} in ${secs}s!`,
+            tone: isLobbyRecord ? 'good' : 'info',
+          });
+        }
+      });
+
+      getCampEvt((data, peerId) => {
+        if (disposed || !data || typeof data !== 'object') return;
+        const kind = sanitizeCampusEventKind(data.kind);
+        const action = sanitizeCampusEventAction(data.action);
+        if (!kind || !action) return;
+        const existing = peers.get(peerId);
+        const by = typeof data.by === 'string'
+          ? data.by.slice(0, 28)
+          : (existing?.name || `Aggie#${String(peerId).slice(0, 4)}`);
+        const eventId = typeof data.eventId === 'string' ? data.eventId.trim().slice(0, 40) : '';
+        const seed = Math.round(clampNum(data.seed, 0, 2147483647, 0));
+        const score = Math.round(clampNum(data.score, 0, 1000000, 0));
+        const cash = Math.round(clampNum(data.cash, 0, 1000000, 0));
+        bus.emit('campusEvent:remoteSync', {
+          peerId,
+          by,
+          kind,
+          action,
+          eventId,
+          seed,
+          score,
+          cash,
+        });
+      });
+
       emitPeers(true);
     } catch {
+      for (const u of activeRelays) markRelayFailure(u);
       status = 'solo';
       emitPeers(true);
     }
@@ -709,6 +1113,8 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
         peerCount: peers.size,
         lobbyBestScore,
         lobbyBestHolder,
+        activeRelays: [...activeRelays],
+        lobbySprintRecords: Object.fromEntries(lobbySprintRecords),
       };
     },
     sendEmote,
@@ -721,13 +1127,21 @@ export function startMultiplayer({ bus = DavisBus, getPlayerState } = {}) {
       offs.forEach((f) => f());
       try { room?.leave?.(); } catch { /* ignore */ }
       room = null;
+      sendStateAction = null;
+      sendJackpotContrib = null;
+      sendJackpotWon = null;
+      sendEmoteAction = null;
       sendTimeSyncAction = null;
       sendCowTipAction = null;
       sendStuntHiAction = null;
       sendEggBossAction = null;
+      sendSprintHiAction = null;
+      sendCampEvtAction = null;
       peers.clear();
       connectedPeerIds.clear();
       peerStuntCooldown.clear();
+      peerSprintCooldown.clear();
+      lobbySprintRecords.clear();
     },
   };
 }

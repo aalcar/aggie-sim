@@ -255,3 +255,103 @@ export function saveUnlockedAchievements(set, storage = globalThis.localStorage)
     /* ignore storage errors */
   }
 }
+
+/**
+ * @typedef {{
+ *   trophies: number,
+ *   id: string,
+ *   badge: string,
+ *   title: string,
+ *   holdDurationMult: number,
+ *   comboBonusSeconds: number,
+ *   dailyFreeSpins: number,
+ *   perkSummary: string,
+ * }} TrophyMilestone
+ */
+
+/** @type {readonly Readonly<TrophyMilestone>[]} */
+export const TROPHY_MILESTONES = Object.freeze([
+  Object.freeze({
+    trophies: 5,
+    id: 'BRONZE_VETERAN',
+    badge: '🥉',
+    title: 'Bronze Veteran (5 🏆)',
+    holdDurationMult: 0.85,
+    comboBonusSeconds: 0,
+    dailyFreeSpins: 0,
+    perkSummary: '15% faster Hold-E actions + Centennial Bronze paint & Aggie Gold underglow',
+  }),
+  Object.freeze({
+    trophies: 10,
+    id: 'SILVER_QUAD_PRO',
+    badge: '🥈',
+    title: 'Silver Quad Pro (10 🏆)',
+    holdDurationMult: 0.85,
+    comboBonusSeconds: 1.0,
+    dailyFreeSpins: 0,
+    perkSummary: '+1.0s combo timer + Free Neon Underglow accessory, Gunrock Sapphire paint & Emerald glow',
+  }),
+  Object.freeze({
+    trophies: 15,
+    id: 'GOLD_KINGPIN',
+    badge: '🥇',
+    title: 'Gold 2AM Kingpin (15 🏆)',
+    holdDurationMult: 0.78,
+    comboBonusSeconds: 1.5,
+    dailyFreeSpins: 3,
+    perkSummary: '22% faster Hold-E, +1.5s combo, +3 Daily VIP Spins + Phantom Amethyst paint & Crimson glow',
+  }),
+  Object.freeze({
+    trophies: 22,
+    id: 'DIAMOND_PANTHEON',
+    badge: '💎',
+    title: 'Pantheon Legend (22 🏆)',
+    holdDurationMult: 0.70,
+    comboBonusSeconds: 2.2,
+    dailyFreeSpins: 5,
+    perkSummary: '30% faster Hold-E, +2.2s combo, +5 Daily VIP Spins + Champion 22K Gold & Prismatic Underglow!',
+  }),
+]);
+
+/**
+ * @typedef {{
+ *   trophyCount: number,
+ *   tierBadge: string,
+ *   tierTitle: string,
+ *   holdDurationMult: number,
+ *   comboBonusSeconds: number,
+ *   dailyFreeSpins: number,
+ *   nextMilestone: Readonly<TrophyMilestone> | null,
+ * }} TrophyPerks
+ */
+
+/**
+ * Compute active trophy milestone perks for a given number of unlocked achievements.
+ * @param {number} trophyCount
+ * @returns {TrophyPerks}
+ */
+export function computeTrophyPerks(trophyCount) {
+  const count = Math.max(0, Math.floor(Number(trophyCount) || 0));
+  /** @type {Readonly<TrophyMilestone> | null} */
+  let active = null;
+  /** @type {Readonly<TrophyMilestone> | null} */
+  let nextMilestone = null;
+
+  for (const milestone of TROPHY_MILESTONES) {
+    if (count >= milestone.trophies) {
+      active = milestone;
+    } else if (!nextMilestone) {
+      nextMilestone = milestone;
+    }
+  }
+
+  return {
+    trophyCount: count,
+    tierBadge: active ? active.badge : '🎓',
+    tierTitle: active ? active.title : 'Aggie Prospect',
+    holdDurationMult: active ? active.holdDurationMult : 1,
+    comboBonusSeconds: active ? active.comboBonusSeconds : 0,
+    dailyFreeSpins: active ? active.dailyFreeSpins : 0,
+    nextMilestone,
+  };
+}

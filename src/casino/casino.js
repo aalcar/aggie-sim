@@ -101,6 +101,20 @@ export function createCasino({
     bus.on('casino:tableAction', (d) => {
       const snap = tableGames.dispatch(d);
       bus.emit('casino:tableState', snap);
+      if (d?.game === 'DERBY' && d?.action === 'START_RACE' && snap.derby.lastBet > 0) {
+        bus.emit('casino:derbyResult', {
+          raceId: snap.derby.raceId,
+          mode: snap.derby.mode,
+          bet: snap.derby.lastBet,
+          payout: snap.derby.lastPayout,
+          won: snap.derby.lastPayout > 0,
+        });
+      }
+    }),
+    bus.on('perks:grantSpins', (d) => {
+      const n = Math.max(1, Math.min(10, Math.round(Number(d?.spins) || 0)));
+      wallet.addSpins(n);
+      toast(`🏆 Trophy VIP Perk: +${n} Daily Free Spins claimed!`, 'good');
     }),
     bus.on('casino:requestState', () => {
       bus.emit('casino:tableState', tableGames.getSnapshot(''));

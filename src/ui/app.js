@@ -7,6 +7,7 @@ import { DavisBus, GAME_TITLE } from '../../contracts/WORLD_CONTRACT.js';
 import { createWorld } from '../core/world.js';
 import { releaseBootCaches } from '../world/campus.js';
 import { createAudio } from './audio.js';
+import { createCareerTracker } from './career.js';
 import { createRadio } from './radio.js';
 import { createHud } from './hud.js';
 import { createMinimap } from './minimap.js';
@@ -25,6 +26,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   document.title = GAME_TITLE;
 
   const audio = createAudio({ bus: DavisBus });
+  const career = createCareerTracker({ bus: DavisBus });
   const radio = createRadio({ bus: DavisBus, audio });
 
   const world = await createWorld({
@@ -91,6 +93,8 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     bus: DavisBus,
     audio,
   });
+
+  career.emitAll?.();
 
   const slotsUI = createSlotsUI({ bus: DavisBus, audio });
   const modals = createModals({ bus: DavisBus, audio });
@@ -207,6 +211,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
     phone?.dispose();
     minimap?.dispose();
     hud.dispose();
+    career.dispose();
     radio.dispose();
     audio.dispose();
     world.dispose();
@@ -216,6 +221,7 @@ export async function bootApp({ getCrimeClockT = null } = {}) {
   /** @type {Window & { __AGGIE_SIM__?: object }} */ (window).__AGGIE_SIM__ = {
     ...world,
     audio,
+    career,
     radio,
     hud,
     minimap,

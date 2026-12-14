@@ -11,8 +11,9 @@ const KEY = 'davisSim.garage.v1';
 /**
  * @typedef {{ id: string, name: string, cost: number, speed: number, accel: number, drift: number, stuntPop: number, negatesRegisterSlowdown: boolean, frameStyle: string, desc: string }} BikeSpec
  * @typedef {{ id: string, name: string, hex: number, css: string, cost: number }} ColorOption
+ * @typedef {{ id: string, name: string, hex: number, css: string, requiredTrophies: number }} TrophyCosmeticOption
  * @typedef {{ id: string, name: string, cost: number }} AccessoryOption
- * @typedef {{ ownedBikes: string[], equippedBike: string, bikeSpec: BikeSpec, ownedCosmetics: { bike: string[], hoodie: string[], accessories: string[] }, bikeColor: string, hoodieColor: string, accessory: string }} GarageState
+ * @typedef {{ ownedBikes: string[], equippedBike: string, bikeSpec: BikeSpec, ownedCosmetics: { bike: string[], hoodie: string[], accessories: string[] }, bikeColor: string, bikeColorHex: number, hoodieColor: string, hoodieColorHex: number, accessory: string, underglowColor: string, underglowHex: number, unlockedTrophies: number }} GarageState
  */
 
 /** @type {Readonly<Record<'RUSTY_SINGLE' | 'FIXIE_RACER' | 'BMX_TRICKSTER' | 'CARGO_EBIKE' | 'AGGIE_GOLDEN_CRUISER', Readonly<BikeSpec>>>} */
@@ -106,6 +107,38 @@ export const CUSTOM_COLORS = Object.freeze({
   ]),
 });
 
+export const TROPHY_COSMETICS = Object.freeze({
+  bike: Object.freeze([
+    Object.freeze({ id: 'trophy_bronze', name: 'Centennial Bronze', hex: 0xcd7f32, css: '#cd7f32', requiredTrophies: 5 }),
+    Object.freeze({ id: 'trophy_sapphire', name: 'Gunrock Sapphire', hex: 0x0ea5e9, css: '#0ea5e9', requiredTrophies: 10 }),
+    Object.freeze({ id: 'trophy_amethyst', name: '2AM Phantom Amethyst', hex: 0xc026d3, css: '#c026d3', requiredTrophies: 15 }),
+    Object.freeze({ id: 'trophy_champion', name: 'Champion 22K Gold', hex: 0xffe066, css: '#ffe066', requiredTrophies: 22 }),
+  ]),
+  underglow: Object.freeze([
+    Object.freeze({ id: 'cyan', name: 'Electric Cyan', hex: 0x00e5ff, css: '#00e5ff', requiredTrophies: 0 }),
+    Object.freeze({ id: 'gold', name: 'Aggie Gold Neon', hex: 0xffbf00, css: '#ffbf00', requiredTrophies: 5 }),
+    Object.freeze({ id: 'emerald', name: 'Arboretum Emerald', hex: 0x10b981, css: '#10b981', requiredTrophies: 10 }),
+    Object.freeze({ id: 'crimson', name: '2AM Heist Crimson', hex: 0xff2e63, css: '#ff2e63', requiredTrophies: 15 }),
+    Object.freeze({ id: 'prismatic', name: 'Pantheon Prismatic', hex: 0xd946ef, css: 'linear-gradient(90deg,#00e5ff,#d946ef,#ffbf00)', requiredTrophies: 22 }),
+  ]),
+});
+
+/** @param {unknown} id @returns {string | null} */
+function validUnderglowId(id) {
+  if (typeof id !== 'string') return null;
+  return TROPHY_COSMETICS.underglow.some((u) => u.id === id) ? id : null;
+}
+
+/** @param {string} id @returns {ColorOption | TrophyCosmeticOption | undefined} */
+const findBikeColorOpt = (id) =>
+  CUSTOM_COLORS.bike.find((c) => c.id === id) || TROPHY_COSMETICS.bike.find((c) => c.id === id);
+
+/** @param {string} id @returns {ColorOption | undefined} */
+const findHoodieColorOpt = (id) => CUSTOM_COLORS.hoodie.find((c) => c.id === id);
+
+/** @param {string} id @returns {TrophyCosmeticOption | undefined} */
+const findUnderglowOpt = (id) => TROPHY_COSMETICS.underglow.find((u) => u.id === id);
+
 /** @param {string} id @returns {BikeSpec | undefined} */
 const getBikeSpec = (id) => BIKE_CATALOG[/** @type {keyof typeof BIKE_CATALOG} */ (id)];
 
@@ -188,16 +221,31 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
     hoodie: initOwnedCosmeticSet(CUSTOM_COLORS.hoodie, savedCosmetics.hoodie),
     accessories: initOwnedCosmeticSet(CUSTOM_COLORS.accessories, savedCosmetics.accessories),
   };
+  if (Array.isArray(savedCosmetics.bike)) {
+    for (const id of savedCosmetics.bike) {
+      if (typeof id === 'string' && TROPHY_COSMETICS.bike.some((c) => c.id === id)) {
+        ownedCosmetics.bike.add(id);
+      }
+    }
+  }
+  if (typeof saved.bikeColor === 'string' && TROPHY_COSMETICS.bike.some((c) => c.id === saved.bikeColor)) {
+    ownedCosmetics.bike.add(saved.bikeColor);
+  }
 
+  let unlockedTrophies = 0;
   let bikeColor = (typeof saved.bikeColor === 'string' && ownedCosmetics.bike.has(saved.bikeColor)) ? saved.bikeColor : 'rust';
   let hoodieColor = (typeof saved.hoodieColor === 'string' && ownedCosmetics.hoodie.has(saved.hoodieColor)) ? saved.hoodieColor : 'navy';
   let accessory = (typeof saved.accessory === 'string' && ownedCosmetics.accessories.has(saved.accessory)) ? saved.accessory : 'none';
+  let underglowColor = validUnderglowId(saved?.underglowColor) || 'cyan';
 
   const toast = (text, tone = 'info') => bus.emit('toast', { text, tone });
 
   /** @returns {GarageState} */
   function getState() {
     const bikeSpec = getBikeSpec(equippedBike) || BIKE_CATALOG.RUSTY_SINGLE;
+    const bikeColorHex = findBikeColorOpt(bikeColor)?.hex ?? CUSTOM_COLORS.bike[0].hex;
+    const hoodieColorHex = findHoodieColorOpt(hoodieColor)?.hex ?? CUSTOM_COLORS.hoodie[0].hex;
+    const underglowHex = findUnderglowOpt(underglowColor)?.hex ?? TROPHY_COSMETICS.underglow[0].hex;
     return {
       ownedBikes: [...ownedBikes],
       equippedBike,
@@ -208,8 +256,13 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
         accessories: [...ownedCosmetics.accessories],
       },
       bikeColor,
+      bikeColorHex,
       hoodieColor,
+      hoodieColorHex,
       accessory,
+      underglowColor,
+      underglowHex,
+      unlockedTrophies,
     };
   }
 
@@ -226,6 +279,7 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
         bikeColor,
         hoodieColor,
         accessory,
+        underglowColor,
       }));
     } catch { /* quota/private mode */ }
   }
@@ -270,9 +324,9 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
   }
 
   /**
-   * @param {{ bikeColor?: string, hoodieColor?: string, accessory?: string }} [req]
+   * @param {{ bikeColor?: string, hoodieColor?: string, accessory?: string, underglowColor?: string }} [req]
    */
-  function customize({ bikeColor: nextBikeColor, hoodieColor: nextHoodieColor, accessory: nextAccessory } = {}) {
+  function customize({ bikeColor: nextBikeColor, hoodieColor: nextHoodieColor, accessory: nextAccessory, underglowColor: nextUnderglowColor } = {}) {
     let changed = false;
 
     if (typeof nextBikeColor === 'string') {
@@ -296,6 +350,18 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
         } else if (bikeColor !== opt.id) {
           bikeColor = opt.id;
           changed = true;
+        }
+      } else {
+        const tOpt = TROPHY_COSMETICS.bike.find((c) => c.id === nextBikeColor);
+        if (tOpt) {
+          if (unlockedTrophies < tOpt.requiredTrophies) {
+            toast(`Requires ${tOpt.requiredTrophies} Achievements unlocked!`, 'bad');
+          } else {
+            ownedCosmetics.bike.add(tOpt.id);
+            bikeColor = tOpt.id;
+            changed = true;
+            toast(`Equipped Trophy Paint: ${tOpt.name}!`, 'good');
+          }
         }
       }
     }
@@ -350,6 +416,23 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
       }
     }
 
+    if (typeof nextUnderglowColor === 'string') {
+      const uOpt = TROPHY_COSMETICS.underglow.find((u) => u.id === nextUnderglowColor);
+      if (uOpt) {
+        if (unlockedTrophies < uOpt.requiredTrophies) {
+          toast(`Requires ${uOpt.requiredTrophies} Achievements unlocked!`, 'bad');
+        } else {
+          underglowColor = uOpt.id;
+          if (ownedCosmetics.accessories.has('underglow') || unlockedTrophies >= 10) {
+            ownedCosmetics.accessories.add('underglow');
+            accessory = 'underglow';
+          }
+          changed = true;
+          toast(`Equipped Underglow: ${uOpt.name}!`, 'good');
+        }
+      }
+    }
+
     if (changed) emitUpdate();
     return changed;
   }
@@ -378,8 +461,10 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
     for (const id of Object.keys(BIKE_CATALOG)) ownedBikes.add(id);
     if (!wallet.has('CARGO_EBIKE')) wallet.own('CARGO_EBIKE');
     for (const c of CUSTOM_COLORS.bike) ownedCosmetics.bike.add(c.id);
+    for (const c of TROPHY_COSMETICS.bike) ownedCosmetics.bike.add(c.id);
     for (const c of CUSTOM_COLORS.hoodie) ownedCosmetics.hoodie.add(c.id);
     for (const a of CUSTOM_COLORS.accessories) ownedCosmetics.accessories.add(a.id);
+    unlockedTrophies = 22;
     equippedBike = 'AGGIE_GOLDEN_CRUISER';
     if (bikeColor === 'rust') bikeColor = 'gold';
     if (accessory === 'none') accessory = 'crown';
@@ -390,6 +475,15 @@ export function createGarage({ bus = DavisBus, wallet = sharedWallet(), storage 
     bus.on('garage:buyBike', (d) => { if (d?.bikeId) buyBike(d.bikeId); }),
     bus.on('garage:equipBike', (d) => { if (d?.bikeId) equipBike(d.bikeId); }),
     bus.on('garage:customize', (d) => { if (d && typeof d === 'object') customize(d); }),
+    bus.on('perks:update', (d) => {
+      const count = Math.max(0, Math.round(Number(d?.trophyCount) || 0));
+      const needsUnderglow = count >= 10 && !ownedCosmetics.accessories.has('underglow');
+      if (count !== unlockedTrophies || needsUnderglow) {
+        unlockedTrophies = count;
+        if (needsUnderglow) ownedCosmetics.accessories.add('underglow');
+        emitUpdate();
+      }
+    }),
     bus.on('inventory:update', (d) => {
       if (Array.isArray(d?.tools) && d.tools.includes('CARGO_EBIKE') && !ownedBikes.has('CARGO_EBIKE')) {
         ownedBikes.add('CARGO_EBIKE');

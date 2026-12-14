@@ -80,6 +80,10 @@ export const BIKE_COLOR_HEX = Object.freeze({
   cow: 0xf7f5ef,
   cow_print: 0xf7f5ef,
   dairy: 0xf7f5ef,
+  trophy_bronze: 0xcd7f32,
+  trophy_sapphire: 0x0ea5e9,
+  trophy_amethyst: 0xc026d3,
+  trophy_champion: 0xffe066,
 });
 
 /** @type {Record<string, number>} */
@@ -759,6 +763,8 @@ export function buildPlayerVisuals() {
     matHeadlightLens,
     matTaillight,
     matUnderglow,
+    matUnderglowHalo,
+    underglowMode: /** @type {'solid' | 'prismatic'} */ ('solid'),
     dispose() {
       for (const d of disposables) d.dispose?.();
     },
@@ -768,7 +774,7 @@ export function buildPlayerVisuals() {
 /**
  * Sync equipped bike frame style, paint color, hoodie color, and 3D accessories onto the player visuals.
  * @param {ReturnType<typeof buildPlayerVisuals>} visuals
- * @param {{ hasGarageOverride: boolean, frameStyle: string, hasCargoEbike: boolean, nitroActive: boolean, accessoryId: string, bikeColorVal: any, hoodieColorVal: any }} cfg
+ * @param {{ hasGarageOverride: boolean, frameStyle: string, hasCargoEbike: boolean, nitroActive: boolean, accessoryId: string, bikeColorVal: any, hoodieColorVal: any, underglowColor?: string, underglowHex?: number }} cfg
  */
 export function syncGarageVisuals(visuals, cfg) {
   const style = cfg.hasGarageOverride ? cfg.frameStyle : (cfg.hasCargoEbike ? 'cargo' : 'rusty');
@@ -796,6 +802,13 @@ export function syncGarageVisuals(visuals, cfg) {
 
   visuals.accCrateGroup.visible = hasCrate;
   visuals.accUnderglowGroup.visible = hasUnderglow;
+  visuals.underglowMode = cfg.underglowColor === 'prismatic' ? 'prismatic' : 'solid';
+  if (cfg.underglowColor !== 'prismatic') {
+    const ugHex = Number.isFinite(cfg.underglowHex) ? /** @type {number} */ (cfg.underglowHex) : 0x00e5ff;
+    visuals.matUnderglow.color.setHex(ugHex);
+    visuals.matUnderglow.emissive?.setHex(ugHex);
+    visuals.matUnderglowHalo.color.setHex(ugHex);
+  }
   visuals.accCowbellGroup.visible = hasCowbell;
   visuals.accCrownGroup.visible = hasCrown;
   visuals.basket.visible = !showCargo && !hasCrate && style === 'rusty';
@@ -915,6 +928,12 @@ export function updatePlayerVisuals(visuals, emitter, params, pose) {
 
   visuals.matBattery.emissiveIntensity = nitroActive ? (1.4 + Math.sin(animPhase * 3.0) * 0.6) : 0.9;
   if (visuals.accUnderglowGroup.visible) {
+    if (visuals.underglowMode === 'prismatic') {
+      const hue = (animPhase * 0.18) % 1;
+      visuals.matUnderglow.color.setHSL(hue, 0.95, 0.58);
+      visuals.matUnderglow.emissive?.setHSL(hue, 0.95, 0.58);
+      visuals.matUnderglowHalo.color.setHSL(hue, 0.95, 0.58);
+    }
     visuals.matUnderglow.emissiveIntensity = 1.45 + Math.sin(animPhase * 2.4) * 0.45;
   }
 
