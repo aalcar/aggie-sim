@@ -84,6 +84,7 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `stunt:remoteHighScore` | net | `{ peerId, by, totalPoints, multiplier, bestTrick, isLobbyRecord, lobbyBestScore }` — lobby trick combo callout |
 | `egghead:coopSync` | world (entities) | `{ kind, bossId?, seals?, x, z, hp, maxHp, dmg?, reason?, dizzy? }` — net relays 2:00 AM Egghead & server Final Boss raid to peers |
 | `egghead:remoteSync` | net | `{ peerId, by, kind, bossId?, seals?, x, z, hp, maxHp, dmg, reason, dizzy }` — remote Egghead summon/damage/defeat & seal state |
+| `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

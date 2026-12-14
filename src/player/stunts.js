@@ -449,6 +449,10 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
   function handleInputTrick(d, ctx) {
     if (ctx.hasRide || ctx.isBusted || ctx.modalOpen || ctx.adShowing || ctx.ragdollTimer > 0) return;
     let trick = typeof d?.trick === 'string' ? d.trick.toLowerCase() : '';
+    if (grindState.active && (!trick || trick === 'grind')) {
+      switchGrindStyle(ctx);
+      return;
+    }
     if (!trick) {
       if (ctx.phys.isGrounded && ctx.phys.isBiking) {
         trick = Math.hypot(ctx.phys.vx, ctx.phys.vz) > 2.5 && trickCycleIdx % 2 === 0 ? 'barspin' : 'manual';
@@ -907,7 +911,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
     }
   }
 
-  function stepAirborneStunts(dt, { phys, floorY, roofFloorY, baseFloorY, wasGrounded, blocked, isBusted, ragdollTimer, hasRide, keys, virtualDx, stuntPop }) {
+  function stepAirborneStunts(dt, { phys, floorY, roofFloorY, baseFloorY, wasGrounded, blocked, isBusted, ragdollTimer, hasRide, keys, virtualDx, virtualDz = 0, stuntPop }) {
     if (phys.y <= floorY) return;
     if (!airStunt.active && !isBusted && ragdollTimer <= 0 && (phys.y - floorY) > 0.36) {
       airStunt.active = true;
@@ -941,6 +945,7 @@ export function createStuntSystem({ bus, engine, spawnBurst, initialX, initialZ 
         let flipInput = 0;
         if (keys.has('KeyS') || keys.has('ArrowDown')) flipInput = 1;
         else if (keys.has('KeyW') || keys.has('ArrowUp')) flipInput = -1;
+        else if (Math.abs(virtualDz) > 0.32) flipInput = virtualDz;
         airStunt.flipRad += flipInput * 6.4 * trickMult * dt;
       }
     }

@@ -117,6 +117,7 @@ export async function createWorld({
   engine.setTerrain(terrain);
 
   const chunks = createChunkManager(engine.scene, terrain, lighting);
+  (/** @type {any} */ (chunks)).setQualityTier?.(engine.getQualityTier());
   const [,transit]=await Promise.all([
     chunks.load('./data/davis_chunks.json'),
     createUnitrans(engine.scene,terrain,bus,lighting).catch(error=>{

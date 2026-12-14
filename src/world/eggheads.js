@@ -368,7 +368,7 @@ function createArnesonEggGeometry({
  * @param {<T>(obj: T) => T} trackTex
  */
 function createPaintedBronzeMaps(variant, trackTex) {
-  const size = 256;
+  const size = 128;
   const colCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const bumpCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   if (!colCanvas || !bumpCanvas) return { map: null, bumpMap: null };
@@ -414,10 +414,10 @@ function createPaintedBronzeMaps(variant, trackTex) {
     return (seed - 1) / 2147483646;
   };
 
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 320; i++) {
     const px = nextRand() * size;
     const py = nextRand() * size;
-    const rad = 2 + nextRand() * 14;
+    const rad = 1 + nextRand() * 7;
     const dark = nextRand() > 0.45;
     if (variant === 'blue') {
       ctx.fillStyle = dark ? 'rgba(65, 92, 118, 0.08)' : 'rgba(232, 240, 246, 0.09)';
@@ -439,14 +439,14 @@ function createPaintedBronzeMaps(variant, trackTex) {
 
   if (variant === 'omega') {
     ctx.strokeStyle = 'rgba(232, 174, 42, 0.85)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 1.6;
     for (let k = 0; k < 6; k++) {
       ctx.beginPath();
-      let cx = 20 + k * 38;
+      let cx = 10 + k * 19;
       let cy = 0;
       ctx.moveTo(cx, cy);
       for (let step = 0; step < 8; step++) {
-        cx += (nextRand() - 0.5) * 28;
+        cx += (nextRand() - 0.5) * 14;
         cy += size / 8;
         ctx.lineTo(cx, cy);
       }
@@ -473,26 +473,26 @@ function createPaintedBronzeMaps(variant, trackTex) {
 function createBookPagesTexture(trackTex) {
   const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   if (!canvas) return null;
-  canvas.width = 256;
-  canvas.height = 192;
+  canvas.width = 128;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
   ctx.fillStyle = '#ece6d8';
-  ctx.fillRect(0, 0, 256, 192);
+  ctx.fillRect(0, 0, 128, 96);
 
   // Subtle parchment shading along spine & ruled text blocks
-  const spineGrad = ctx.createLinearGradient(108, 0, 148, 0);
+  const spineGrad = ctx.createLinearGradient(54, 0, 74, 0);
   spineGrad.addColorStop(0, 'rgba(0,0,0,0)');
   spineGrad.addColorStop(0.5, 'rgba(55,48,38,0.28)');
   spineGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = spineGrad;
-  ctx.fillRect(108, 0, 40, 192);
+  ctx.fillRect(54, 0, 20, 96);
 
   ctx.fillStyle = 'rgba(82, 74, 62, 0.35)';
-  for (let row = 20; row < 172; row += 10) {
-    ctx.fillRect(18, row, 92, 2);
-    ctx.fillRect(146, row, 92, 2);
+  for (let row = 10; row < 86; row += 5) {
+    ctx.fillRect(9, row, 46, 1.5);
+    ctx.fillRect(73, row, 46, 1.5);
   }
   const tex = trackTex(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -507,7 +507,8 @@ function createBookPagesTexture(trackTex) {
 function createEggheadAssetKit(trackGeo, trackMat, trackTex) {
   const whiteMaps = createPaintedBronzeMaps('white', trackTex);
   const blueMaps = createPaintedBronzeMaps('blue', trackTex);
-  const omegaMaps = createPaintedBronzeMaps('omega', trackTex);
+  /** @type {any} */
+  let cachedOmegaBronze = null;
   const pageMap = createBookPagesTexture(trackTex);
 
   const mats = {
@@ -531,16 +532,22 @@ function createEggheadAssetKit(trackGeo, trackMat, trackTex) {
         metalness: 0.08,
       }),
     ),
-    omegaBronze: trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xf7efd8,
-        map: omegaMaps.map,
-        bumpMap: omegaMaps.bumpMap,
-        bumpScale: 0.022,
-        roughness: 0.42,
-        metalness: 0.25,
-      }),
-    ),
+    getOmegaBronze() {
+      if (!cachedOmegaBronze) {
+        const omegaMaps = createPaintedBronzeMaps('omega', trackTex);
+        cachedOmegaBronze = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xf7efd8,
+            map: omegaMaps.map,
+            bumpMap: omegaMaps.bumpMap,
+            bumpScale: 0.022,
+            roughness: 0.42,
+            metalness: 0.25,
+          }),
+        );
+      }
+      return cachedOmegaBronze;
+    },
     creviceDark: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x2a2723,
@@ -1342,9 +1349,8 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
  * @param {<T>(t: T) => T} trackTex
  */
 export function createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex) {
-  const kit = createEggheadAssetKit(trackGeo, trackMat, trackTex);
-  const { geos, mats } = kit;
-
+  /** @type {ReturnType<typeof createEggheadAssetKit> | null} */
+  let kit = null;
   const group = new THREE.Group();
   group.name = 'ArnesonUniqueEggheadBoss';
   group.visible = false;
@@ -1360,111 +1366,123 @@ export function createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex) {
   const omegaMinis = [];
   /** @type {any} */
   let yinYangPivot = null;
+  /** @type {any} */
+  let skyBeamMat = null;
   /** @type {Array<{ mesh: any, offset: number }>} */
   const orbitingProps = [];
-
-  // Build the 5 giant Guardian Boss variants (scale ~4.6x the real ground sculptures)
   const BOSS_SCALE = 4.6;
-  for (let i = 0; i < EGGHEAD_ORDER.length; i++) {
-    const id = EGGHEAD_ORDER[i];
+
+  function ensureKitAndShared() {
+    if (kit) return kit;
+    kit = createEggheadAssetKit(trackGeo, trackMat, trackTex);
+    const { mats } = kit;
+    const starShardGeo = trackGeo(new THREE.OctahedronGeometry(0.75, 0));
+    for (let i = 0; i < 3; i++) {
+      const prop = new THREE.Group();
+      const book = buildFlatOpenBook(kit, 0.82);
+      prop.add(book);
+      const shard = new THREE.Mesh(starShardGeo, mats.goldGlow);
+      shard.visible = false;
+      prop.add(shard);
+      group.add(prop);
+      orbitingProps.push({ mesh: prop, offset: (i * Math.PI * 2) / 3 });
+    }
+    return kit;
+  }
+
+  /** @param {EggheadBossId} bossId */
+  function ensureVariantGroup(bossId) {
+    if (variantGroups[bossId]) return variantGroups[bossId];
+    const activeKit = ensureKitAndShared();
+    const { geos, mats } = activeKit;
+
+    if (bossId === 'FINAL_OMEGA') {
+      const omegaGroup = new THREE.Group();
+      omegaGroup.visible = false;
+
+      const omegaPlinth = new THREE.Mesh(geos.cylUnit, mats.bronzeDark);
+      omegaPlinth.scale.set(4.1, 1.3, 4.1);
+      omegaPlinth.position.y = 0.65;
+      omegaGroup.add(omegaPlinth);
+
+      const omegaCrownRing = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(4.2, 0.24, 10, 32)),
+        mats.bronzeGold,
+      );
+      omegaCrownRing.rotation.x = Math.PI / 2;
+      omegaCrownRing.position.y = 1.32;
+      omegaGroup.add(omegaCrownRing);
+
+      const omegaBronzeMat = mats.getOmegaBronze();
+      const omegaHead = new THREE.Group();
+      const omegaBody = new THREE.Mesh(geos.eggStandard, omegaBronzeMat);
+      omegaBody.castShadow = true;
+      omegaHead.add(omegaBody);
+      const { animatedEyeParts: omegaEyes } = populateFacialAnatomy(omegaHead, activeKit, {
+        bodyMat: omegaBronzeMat,
+        eyeMode: 'spiral',
+        mouthMode: 'roar',
+        hasEars: true,
+      });
+      animatedSpiralEyes.push(...omegaEyes);
+
+      const thirdEye = new THREE.Mesh(geos.sphereUnit, mats.crimsonGlow);
+      thirdEye.scale.set(0.20, 0.16, 0.12);
+      thirdEye.position.set(0, 0.44, 0.85);
+      const thirdPupil = new THREE.Mesh(geos.sphereUnit, mats.goldGlow);
+      thirdPupil.scale.set(0.085, 0.085, 0.085);
+      thirdPupil.position.set(0, 0.44, 0.92);
+      omegaHead.add(thirdEye, thirdPupil);
+
+      omegaHead.scale.setScalar(5.85);
+      omegaHead.position.set(0, 8.9, 0);
+      omegaGroup.add(omegaHead);
+
+      for (let i = 0; i < EGGHEAD_ORDER.length; i++) {
+        const subId = EGGHEAD_ORDER[i];
+        const miniHolder = new THREE.Group();
+        const { assembly } = buildEggheadSculptureAssembly(subId, activeKit, {
+          scale: subId === 'SEE_NO_EVIL' ? 0.52 : 0.72,
+          glowingMrakEye: true,
+        });
+        miniHolder.add(assembly);
+        omegaGroup.add(miniHolder);
+        omegaMinis.push(miniHolder);
+      }
+
+      const skyBeamGeo = trackGeo(new THREE.CylinderGeometry(1.1, 2.8, 140, 16, 1, true));
+      skyBeamMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffd24a,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      const skyBeam = new THREE.Mesh(skyBeamGeo, skyBeamMat);
+      skyBeam.position.y = 74;
+      omegaGroup.add(skyBeam);
+
+      modelPivot.add(omegaGroup);
+      variantGroups.FINAL_OMEGA = omegaGroup;
+      return omegaGroup;
+    }
+
     const vGroup = new THREE.Group();
     vGroup.visible = false;
-    const { assembly, spiralEyes } = buildEggheadSculptureAssembly(id, kit, {
+    const { assembly, spiralEyes } = buildEggheadSculptureAssembly(bossId, activeKit, {
       scale: BOSS_SCALE,
       glowingMrakEye: true,
     });
     animatedSpiralEyes.push(...spiralEyes);
     vGroup.add(assembly);
-    if (id === 'YIN_YANG') {
+    if (bossId === 'YIN_YANG') {
       yinYangPivot = assembly;
     }
     modelPivot.add(vGroup);
-    variantGroups[id] = vGroup;
-  }
-
-  // Build the 6th Boss Variant: FINAL_OMEGA (~16m Colossal Pantheon King + 5 Orbiting Trophy Eggheads + 140m Sky Beam)
-  const omegaGroup = new THREE.Group();
-  omegaGroup.visible = false;
-
-  const omegaPlinth = new THREE.Mesh(geos.cylUnit, mats.bronzeDark);
-  omegaPlinth.scale.set(4.1, 1.3, 4.1);
-  omegaPlinth.position.y = 0.65;
-  omegaGroup.add(omegaPlinth);
-
-  const omegaCrownRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(4.2, 0.24, 10, 32)),
-    mats.bronzeGold,
-  );
-  omegaCrownRing.rotation.x = Math.PI / 2;
-  omegaCrownRing.position.y = 1.32;
-  omegaGroup.add(omegaCrownRing);
-
-  const omegaHead = new THREE.Group();
-  const omegaBody = new THREE.Mesh(geos.eggStandard, mats.omegaBronze);
-  omegaBody.castShadow = true;
-  omegaHead.add(omegaBody);
-  const { animatedEyeParts: omegaEyes } = populateFacialAnatomy(omegaHead, kit, {
-    bodyMat: mats.omegaBronze,
-    eyeMode: 'spiral',
-    mouthMode: 'roar',
-    hasEars: true,
-  });
-  animatedSpiralEyes.push(...omegaEyes);
-  // Third Cyclops forehead eye on the Pantheon Final Boss
-  const thirdEye = new THREE.Mesh(geos.sphereUnit, mats.crimsonGlow);
-  thirdEye.scale.set(0.20, 0.16, 0.12);
-  thirdEye.position.set(0, 0.44, 0.85);
-  const thirdPupil = new THREE.Mesh(geos.sphereUnit, mats.goldGlow);
-  thirdPupil.scale.set(0.085, 0.085, 0.085);
-  thirdPupil.position.set(0, 0.44, 0.92);
-  omegaHead.add(thirdEye, thirdPupil);
-
-  omegaHead.scale.setScalar(5.85);
-  omegaHead.position.set(0, 8.9, 0);
-  omegaGroup.add(omegaHead);
-
-  // Orbiting 5 iconic miniature sculptures crowning the Final Boss
-  for (let i = 0; i < EGGHEAD_ORDER.length; i++) {
-    const subId = EGGHEAD_ORDER[i];
-    const miniHolder = new THREE.Group();
-    const { assembly } = buildEggheadSculptureAssembly(subId, kit, {
-      scale: subId === 'SEE_NO_EVIL' ? 0.52 : 0.72,
-      glowingMrakEye: true,
-    });
-    miniHolder.add(assembly);
-    omegaGroup.add(miniHolder);
-    omegaMinis.push(miniHolder);
-  }
-
-  // Towering 140m golden sky-beacon beam visible across all of Davis during Final Server Boss
-  const skyBeamGeo = trackGeo(new THREE.CylinderGeometry(1.1, 2.8, 140, 16, 1, true));
-  const skyBeamMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xffd24a,
-      transparent: true,
-      opacity: 0.16,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  const skyBeam = new THREE.Mesh(skyBeamGeo, skyBeamMat);
-  skyBeam.position.y = 74;
-  omegaGroup.add(skyBeam);
-
-  modelPivot.add(omegaGroup);
-  variantGroups.FINAL_OMEGA = omegaGroup;
-
-  // Shared 3 Orbiting Relic Props (books / star-shards) circling around the boss
-  const starShardGeo = trackGeo(new THREE.OctahedronGeometry(0.75, 0));
-  for (let i = 0; i < 3; i++) {
-    const prop = new THREE.Group();
-    const book = buildFlatOpenBook(kit, 0.82);
-    prop.add(book);
-    const shard = new THREE.Mesh(starShardGeo, mats.goldGlow);
-    shard.visible = false;
-    prop.add(shard);
-    group.add(prop);
-    orbitingProps.push({ mesh: prop, offset: (i * Math.PI * 2) / 3 });
+    variantGroups[bossId] = vGroup;
+    return vGroup;
   }
 
   const glow = new THREE.PointLight(0xffaa22, 0, 65, 1.5);
@@ -1576,7 +1594,8 @@ export function createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex) {
 
   /** @param {EggheadBossId} bossId */
   function setVariant(bossId) {
-    activeVariant = bossId in variantGroups ? bossId : 'BOOKHEAD';
+    activeVariant = bossId in EGGHEAD_BY_ID ? bossId : 'BOOKHEAD';
+    ensureVariantGroup(activeVariant);
     const keys = /** @type {EggheadBossId[]} */ (Object.keys(variantGroups));
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
@@ -1594,6 +1613,7 @@ export function createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex) {
 
   /** @param {number} animT @param {number} dt @param {boolean} dizzy @param {number} hitFlash */
   function animateVariant(animT, dt, dizzy, hitFlash) {
+    if (!kit) return;
     const speedMult = dizzy ? 0.35 : 1.0;
 
     for (let i = 0; i < animatedSpiralEyes.length; i++) {
@@ -1630,16 +1650,14 @@ export function createUniqueEggheadBossRig(root, trackGeo, trackMat, trackTex) {
         );
         m.rotation.y = -ang + Math.PI * 0.5;
       }
-      skyBeamMat.opacity = 0.13 + Math.sin(animT * 4.5) * 0.05;
+      if (skyBeamMat) skyBeamMat.opacity = 0.13 + Math.sin(animT * 4.5) * 0.05;
     }
 
     const flashBoost = hitFlash > 0 ? 2.8 : 0;
-    mats.crimsonGlow.emissiveIntensity = (dizzy ? 0.9 : 2.4 + Math.sin(animT * 7) * 0.5) + flashBoost;
-    mats.goldGlow.emissiveIntensity = (dizzy ? 1.1 : 2.6) + flashBoost;
+    kit.mats.crimsonGlow.emissiveIntensity = (dizzy ? 0.9 : 2.4 + Math.sin(animT * 7) * 0.5) + flashBoost;
+    kit.mats.goldGlow.emissiveIntensity = (dizzy ? 1.1 : 2.6) + flashBoost;
     glow.intensity = dizzy ? 20 : (activeVariant === 'FINAL_OMEGA' ? 68 : 42) + Math.sin(animT * 6) * 10;
   }
-
-  setVariant('BOOKHEAD');
 
   return {
     group,

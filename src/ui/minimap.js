@@ -255,6 +255,7 @@ export function createMinimap({
   let lastDrawnX = NaN;
   let lastDrawnZ = NaN;
   let lastDrawnYaw = NaN;
+  let gamepadCursorActive = false;
   let layer;
   const miniBase=baseCache(), fullBase=baseCache();
   let miniWidth = 120;
@@ -267,7 +268,17 @@ export function createMinimap({
   const pointers = new Map();
   const events = new AbortController();
   const options = {signal:events.signal};
-  buildingLayer(landmarks, mergedChunks).then(result => {layer=result; miniDirty = true; update(); return result;}).catch(error => console.warn('Map buildings unavailable',error));
+  const ready = buildingLayer(landmarks, mergedChunks)
+    .then((result) => {
+      layer = result;
+      miniDirty = true;
+      update();
+      return result;
+    })
+    .catch((error) => {
+      console.warn('Map buildings unavailable', error);
+      return null;
+    });
 
   // ---------- Minimap DOM ----------
 
@@ -884,6 +895,33 @@ export function createMinimap({
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.restore();
+
+    // 10. Gamepad center reticle when navigating Full Map by controller
+    if (isFull && gamepadCursorActive) {
+      const mx = w * 0.5;
+      const my = h * 0.5;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my, 14, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 191, 0, 0.88)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - 20, my);
+      ctx.lineTo(mx - 6, my);
+      ctx.moveTo(mx + 6, my);
+      ctx.lineTo(mx + 20, my);
+      ctx.moveTo(mx, my - 20);
+      ctx.lineTo(mx, my - 6);
+      ctx.moveTo(mx, my + 6);
+      ctx.lineTo(mx, my + 20);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFBF00';
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawMini() {
@@ -923,7 +961,7 @@ export function createMinimap({
     if (!fullMapOpen) {
       const now = performance.now();
       const isLow = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
-      const movingCadence = isLow ? 66 : 50;
+      const movingCadence = isLow ? 80 : 48;
       const idle = !miniDirty
         && cops.length === 0
         && cowTipRipples.length === 0
@@ -946,7 +984,8 @@ export function createMinimap({
       }
       const fw = fullCssW;
       const fh = fullCssH;
-      const { dpr: fDpr } = fitCanvas(fullCanvas, fw, fh);
+      const isLowFull = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'low';
+      const { dpr: fDpr } = fitCanvas(fullCanvas, fw, fh, isLowFull ? 1.0 : 1.35);
       fullCtx.save();
       fullCtx.scale(fDpr, fDpr);
 
@@ -1042,6 +1081,7 @@ export function createMinimap({
     } else {
       fullOverlay.removeAttribute('data-aggie-modal');
       hoveredPoi = null;
+      gamepadCursorActive = false;
       fullTooltipEl.classList.add('hidden');
     }
     const anyOpen = typeof document !== 'undefined' && document.querySelectorAll('[data-aggie-modal="open"]').length > 0;
@@ -1054,6 +1094,9 @@ export function createMinimap({
       fullCssH = fRect.height || 520;
       locate();
     } else {
+      fullBase.clear();
+      fullCanvas.width = 1;
+      fullCanvas.height = 1;
       miniDirty = true;
       lastMiniDrawMs = -Infinity;
       update();
@@ -1103,11 +1146,11 @@ export function createMinimap({
     }
     if(map==='follow') locate();
     if(map==='all') {center=null;update();}
-    if(map==='clear') {
+    if (map === 'clear') {
       waypoint = null;
       gpsPin = null;
       syncClearButton();
-      bus.emit('gps:pin', /** @type {any} */ (null));
+      bus.emit('gps:pin', undefined);
       miniDirty = true;
       update();
     }
@@ -1202,6 +1245,7 @@ export function createMinimap({
 
   const onFullCanvasMove = (e) => {
     if (!fullMapOpen) return;
+    gamepadCursorActive = false;
     const { mx, my } = canvasPointFromEvent(e);
     const nextHover = findNearestPoi(mx, my, 28);
     if (nextHover) {
@@ -1316,9 +1360,102 @@ export function createMinimap({
   // Initial draw
   update();
 
+  function showCenterTooltip() {
+    if (!fullMapOpen || !lastFullTransform) return;
+    const { fw, fh } = lastFullTransform;
+    const nextHover = findNearestPoi(fw * 0.5, fh * 0.5, 34);
+    hoveredPoi = nextHover;
+    if (nextHover) {
+      const dist = Math.round(Math.hypot(nextHover.x - player.x, nextHover.z - player.z));
+      fullTooltipEl.textContent = `📍 ${nextHover.name} (${dist}m) — A to Warp · X to Pin`;
+      fullTooltipEl.style.left = `${Math.max(12, Math.round(fw * 0.5 - 120))}px`;
+      fullTooltipEl.style.top = `${Math.max(12, Math.round(fh * 0.5 - 52))}px`;
+      fullTooltipEl.classList.remove('hidden');
+    } else {
+      fullTooltipEl.classList.add('hidden');
+    }
+  }
+
+  function panBy(dxPx, dyPx) {
+    if (!fullMapOpen) return;
+    gamepadCursorActive = true;
+    const base = center ?? { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 };
+    const safeScale = Math.max(0.02, viewScale || 1);
+    center = {
+      x: base.x + dxPx / safeScale,
+      z: base.z + dyPx / safeScale,
+    };
+    zoom = viewScale;
+    showCenterTooltip();
+    update();
+  }
+
+  function zoomBy(factor) {
+    if (!fullMapOpen) return;
+    gamepadCursorActive = true;
+    const rect = fullCanvas.getBoundingClientRect();
+    magnify(factor, rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
+    showCenterTooltip();
+  }
+
+  function centerOnPlayer() {
+    if (!fullMapOpen) return;
+    gamepadCursorActive = true;
+    locate();
+    showCenterTooltip();
+  }
+
+  function clearPin() {
+    waypoint = null;
+    gpsPin = null;
+    syncClearButton();
+    bus.emit('gps:pin', undefined);
+    miniDirty = true;
+    update();
+  }
+
+  function activateAtCenter({ pinOnly = false } = {}) {
+    if (!fullMapOpen || !lastFullTransform) return false;
+    gamepadCursorActive = true;
+    const { fw, fh } = lastFullTransform;
+    const poi = findNearestPoi(fw * 0.5, fh * 0.5, 34);
+    if (poi) {
+      if (pinOnly) {
+        gpsPin = { id: poi.id, name: poi.name, x: poi.x, z: poi.z };
+        waypoint = { x: poi.x, z: poi.z };
+        syncClearButton();
+        bus.emit('gps:pin', { id: poi.id, name: poi.name, x: poi.x, z: poi.z });
+        bus.emit('toast', { text: `📍 GPS pinned: ${poi.name}`, tone: 'info' });
+        update();
+      } else {
+        bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
+        setFullMapOpen(false);
+      }
+      return true;
+    }
+    const worldPt = canvasToWorld(fw * 0.5, fh * 0.5);
+    if (worldPt) {
+      gpsPin = { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z };
+      waypoint = { x: worldPt.x, z: worldPt.z };
+      syncClearButton();
+      bus.emit('gps:pin', { id: 'custom_pin', name: 'Custom Waypoint', x: worldPt.x, z: worldPt.z });
+      bus.emit('toast', { text: `📍 GPS pinned (${worldPt.x}, ${worldPt.z})`, tone: 'info' });
+      update();
+      return true;
+    }
+    return false;
+  }
+
   return {
+    ready,
     update,
+    setFullMapOpen,
     toggleFullMap,
+    panBy,
+    zoomBy,
+    centerOnPlayer,
+    clearPin,
+    activateAtCenter,
     isFullMapOpen() {
       return fullMapOpen;
     },
@@ -1335,6 +1472,12 @@ export function createMinimap({
       fullCanvas.removeEventListener('mousemove', onFullCanvasMove);
       fullCanvas.removeEventListener('mouseleave', onFullCanvasLeave);
       window.removeEventListener('keydown', onKeyDown);
+      miniBase.clear();
+      fullBase.clear();
+      miniCanvas.width = 1;
+      miniCanvas.height = 1;
+      fullCanvas.width = 1;
+      fullCanvas.height = 1;
       miniWrap.remove();
       fullOverlay.remove();
     },

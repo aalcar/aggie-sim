@@ -352,7 +352,11 @@ function buildGroundMesh() {
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  geo.setIndex(indices);
+  geo.setIndex(
+    positions.length / 3 < 65535
+      ? new THREE.Uint16BufferAttribute(indices, 1)
+      : new THREE.Uint32BufferAttribute(indices, 1),
+  );
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
@@ -372,26 +376,47 @@ function buildGroundMesh() {
 // Restrict the reflective layer to tiles along the channel. The sloping
 // terrain clips the shoreline naturally, including both open lake basins.
 function buildWaterMesh(tiles) {
-  const positions=[], colors=[];
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const vertMap = new Map();
   const cTmp = new THREE.Color();
   const cDeep = new THREE.Color(0x146381);
   const cShallow = new THREE.Color(0x53bfc0);
-  for (const [x,z] of tiles) {
-    for (let i=x;i<x+64;i+=8) {
-      for (let j=z;j<z+64;j+=8) {
-        if (shoreDistance(i+4,j+4)>7) continue;
-        for (const [u,v] of [[0,0],[0,8],[8,0],[0,8],[8,8],[8,0]]) {
-          positions.push(i+u,WATER_SURFACE_Y,j+v);
-          const depth=smoothstep(-8,2,shoreDistance(i+u,j+v));
-          cTmp.copy(cDeep).lerp(cShallow,depth);
-          colors.push(cTmp.r,cTmp.g,cTmp.b);
-        }
+
+  function addWaterVert(vx, vz) {
+    const k = vx * 65536 + vz;
+    const existing = vertMap.get(k);
+    if (existing !== undefined) return existing;
+    const idx = positions.length / 3;
+    vertMap.set(k, idx);
+    positions.push(vx, WATER_SURFACE_Y, vz);
+    const depth = smoothstep(-8, 2, shoreDistance(vx, vz));
+    cTmp.copy(cDeep).lerp(cShallow, depth);
+    colors.push(cTmp.r, cTmp.g, cTmp.b);
+    return idx;
+  }
+
+  for (const [x, z] of tiles) {
+    for (let i = x; i < x + 64; i += 8) {
+      for (let j = z; j < z + 64; j += 8) {
+        if (shoreDistance(i + 4, j + 4) > 7) continue;
+        const a = addWaterVert(i, j);
+        const b = addWaterVert(i, j + 8);
+        const c = addWaterVert(i + 8, j);
+        const d = addWaterVert(i + 8, j + 8);
+        indices.push(a, b, c, b, d, c);
       }
     }
   }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(
+    positions.length / 3 < 65535
+      ? new THREE.Uint16BufferAttribute(indices, 1)
+      : new THREE.Uint32BufferAttribute(indices, 1),
+  );
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
@@ -407,6 +432,8 @@ function buildWaterMesh(tiles) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'ArboretumWaterway';
   mesh.receiveShadow = true;
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
   return mesh;
 }
 
@@ -644,7 +671,11 @@ function buildStructuresMesh() {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(out.norm, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(out.col, 3));
-  geo.setIndex(out.idx);
+  geo.setIndex(
+    out.pos.length / 3 < 65535
+      ? new THREE.Uint16BufferAttribute(out.idx, 1)
+      : new THREE.Uint32BufferAttribute(out.idx, 1),
+  );
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -763,9 +794,20 @@ export function createTerrain(scene) {
     }
   }
 
+  function dispose() {
+    scene.remove(group);
+    group.traverse((obj) => {
+      if (obj.isMesh || obj.isInstancedMesh) {
+        obj.geometry?.dispose?.();
+        obj.material?.dispose?.();
+      }
+    });
+  }
+
   return {
     getGroundHeight,
     isWater,
     update,
+    dispose,
   };
 }

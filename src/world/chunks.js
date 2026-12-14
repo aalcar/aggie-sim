@@ -195,7 +195,12 @@ function buildBufferGeometry(b, withColor = true) {
   if (b.uv && b.uv.length > 0) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
   }
-  geo.setIndex(b.idx);
+  const vertCount = b.pos.length / 3;
+  geo.setIndex(
+    vertCount < 65535
+      ? new THREE.Uint16BufferAttribute(b.idx, 1)
+      : new THREE.Uint32BufferAttribute(b.idx, 1),
+  );
   return geo;
 }
 
@@ -426,8 +431,11 @@ function crown(buf,x,y,z,r,h,color) {
     for(let i=0;i<7;i++){
       const angle=i*2*Math.PI/7,c=Math.cos(angle),s=Math.sin(angle);
       buf.pos.push(x+c*r*extent,y+level*h,z+s*r*extent);
-      const normal=new THREE.Vector3(c*extent,level*3,s*extent).normalize();
-      buf.norm.push(...normal.toArray());
+      const nx = c * extent;
+      const ny = level * 3;
+      const nz = s * extent;
+      const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
+      buf.norm.push(nx * invLen, ny * invLen, nz * invLen);
       const shade=.88+.44*level;
       buf.col.push(color.r*shade,color.g*shade,color.b*shade);
     }
@@ -1191,6 +1199,51 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   }
 }
 
+/** Lightweight outer-shell silhouette extrusion for distant chunks */
+function appendBuildingSilhouette(bldg, baseY, silBuilder) {
+  const pts = bldg.footprint;
+  const n = pts.length;
+  if (n < 3) return;
+  const y0 = baseY - 0.4;
+  const yTop = baseY + bldg.height;
+  const pal = getStylePalette(bldg.style);
+  const silCol = new THREE.Color(pal.wall).lerp(new THREE.Color(P.deathStarConcrete), 0.45);
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = pts[i];
+    const [x1, z1] = pts[(i + 1) % n];
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) continue;
+    appendWallQuad(silBuilder, x0, z0, x1, z1, y0, yTop, dz / len, -dx / len, silCol);
+  }
+  const outer = asContour(pts);
+  const inner = bldg.holes.map(asContour);
+  const tris = THREE.ShapeUtils.triangulateShape(outer, inner);
+  const roof = outer.concat(...inner).map((v) => [v.x, v.y]);
+  const baseIdx = silBuilder.pos.length / 3;
+  for (let i = 0; i < roof.length; i++) {
+    silBuilder.pos.push(roof[i][0], yTop, roof[i][1]);
+    silBuilder.norm.push(0, 1, 0);
+    silBuilder.col.push(silCol.r, silCol.g, silCol.b);
+  }
+  for (let t = 0; t < tris.length; t++) {
+    const [ia, second, third] = tris[t];
+    let ib = second;
+    let ic = third;
+    const ax = roof[ia][0], az = roof[ia][1];
+    const bx = roof[ib][0], bz = roof[ib][1];
+    const cx = roof[ic][0], cz = roof[ic][1];
+    const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    if (ny < 0) {
+      const tmp = ib;
+      ib = ic;
+      ic = tmp;
+    }
+    silBuilder.idx.push(baseIdx + ia, baseIdx + ib, baseIdx + ic);
+  }
+}
+
 /** Append a ribbon polyline onto a geometry builder, conforming smoothly to terrain height */
 function appendRibbonPolyline(b, rawPts, width, yOffset, color, getGroundHeight, lateral = 0) {
   if (!Array.isArray(rawPts) || rawPts.length < 2) return;
@@ -1306,6 +1359,23 @@ function overlapsAnyRamp(box) {
   return false;
 }
 
+/** @param {any} rec */
+function evictChunkFull(rec) {
+  if (!rec || !rec.fullBuilt) return;
+  rec.fullBuilt = false;
+  rec.fullGroup.visible = false;
+  for (let i = rec.fullGroup.children.length - 1; i >= 0; i--) {
+    const obj = rec.fullGroup.children[i];
+    if (obj.isMesh && obj.geometry) obj.geometry.dispose();
+  }
+  while (rec.fullGroup.children.length > 0) {
+    rec.fullGroup.children.pop();
+  }
+  rec.mainMesh = null;
+  rec.treeMesh = null;
+  rec.drawCalls = 0;
+}
+
 export function createChunkManager(scene, terrain, lighting) {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'DavisWorldChunks';
@@ -1387,7 +1457,7 @@ export function createChunkManager(scene, terrain, lighting) {
     polygonOffsetUnits: -1,
   });
 
-  /** @type {Map<string, { key: string, cx: number, cz: number, fullGroup: any, silMesh: any, mainMesh: any, treeMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
+  /** @type {Map<string, { key: string, cx: number, cz: number, buildings: any[], trees: any[], lamps: any[], fullGroup: any, fullBuilt: boolean, silMesh: any, silBuilt: boolean, mainMesh: any, treeMesh: any, colliders: Array<{minX:number,maxX:number,minZ:number,maxZ:number}>, drawCalls: number }>} */
   const chunkMap = new Map();
   let qualityTier = 'medium';
   /** @type {Map<number, any[]>} */
@@ -1756,32 +1826,45 @@ export function createChunkManager(scene, terrain, lighting) {
     return autoLampsByChunk;
   }
 
+  const cTrunk = new THREE.Color(0x5c4330);
+  const cPalmTrunk = new THREE.Color(0x6e5642);
+  const cPalmCollar = new THREE.Color(0x584231);
+  const cPalmDark = new THREE.Color(0x3e6b34);
+  const cPalmLight = new THREE.Color(0x53823b);
+  const cGinkgoA = new THREE.Color(0xd99b26);
+  const cGinkgoB = new THREE.Color(0xe5b53a);
+  const cRedbud = new THREE.Color(0xb8527a);
+  const cCanopyBase = new THREE.Color(P.arboretumCanopy);
+  const cCanopyTmp = new THREE.Color();
+  const cPole = new THREE.Color(0x2a2f36);
+  const cBulb = new THREE.Color(0xffe0a8);
+  const cHaloWhite = new THREE.Color(0xffffff);
+
   /**
-   * Build one 250m chunk's full-detail group + silhouette mesh
+   * Index one 250m chunk's colliders, normalized buildings, trees, and lamp descriptors
+   * without allocating WebGL VBOs until the player enters range.
    * @param {number} cx
    * @param {number} cz
    * @param {any} chunkData
    * @param {any[] | undefined} autoLamps
    * @param {Map<number, Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>> | null} [globalBuildingGrid]
    */
-  function buildChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingGrid = null) {
+  function registerChunkRecord(cx, cz, chunkData, autoLamps, globalBuildingGrid = null) {
     const key = `${cx},${cz}`;
     const fullGroup = new THREE.Group();
     fullGroup.name = `Chunk_${key}`;
     fullGroup.visible = false;
-
-    const mainBldgBuilder = createBuilder();
-    const winBuilder = createBuilder();
-    const silBuilder = createBuilder();
-    const treeBuilder = createBuilder();
-    const lampBuilder = createBuilder(true);
-    const lampHaloBuilder = createBuilder(true);
-    /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
-    const pools=createBuilder();
+    rootGroup.add(fullGroup);
 
     const colliders = [];
+    /** @type {Array<{ b: any, baseY: number }>} */
+    const buildings = [];
+    /** @type {Array<{ tx: number, tz: number, baseY: number, h: number, r: number, kind: string, hv: number }>} */
+    const trees = [];
+    /** @type {Array<{ lx: number, lz: number, baseY: number, lh: number, dirX: number, dirZ: number, bulbX: number, bulbY: number, bulbZ: number }>} */
+    const lamps = [];
 
-    // 1. Buildings
+    // 1. Buildings (normalize & index colliders immediately)
     const rawBuildings = Array.isArray(chunkData?.buildings) ? chunkData.buildings : [];
     for (let i = 0; i < rawBuildings.length; i++) {
       const b = normalizeBuilding(rawBuildings[i]);
@@ -1796,10 +1879,8 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.name === 'Old City Hall') { b.height = 8.8; b.levels = 2; }
       else if (b.campusId === 1369) { b.height = 11.2; b.levels = 2; }
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
-      // The district supplies full models. Keep the survey collision polygons
-      // here, and keep the plain extrusions for the standalone GIS catalog.
-      if(isCampusOnlyMode || ![578,1071,1072].includes(b.campusId))
-        appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, silBuilder, facesStreet);
+
+      buildings.push({ b, baseY });
       if (
         isValidCollider(b.aabb) &&
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
@@ -1833,19 +1914,8 @@ export function createChunkManager(scene, terrain, lighting) {
       totalBuildings++;
     }
 
-    // 2. Trees (merged multi-species urban forest: Oaks, Redwoods, Date Palms, Golden Ginkgos, Redbuds)
+    // 2. Trees
     const rawTrees = Array.isArray(chunkData?.trees) ? chunkData.trees : [];
-    const cTrunk = new THREE.Color(0x5c4330);
-    const cPalmTrunk = new THREE.Color(0x6e5642);
-    const cPalmCollar = new THREE.Color(0x584231);
-    const cPalmDark = new THREE.Color(0x3e6b34);
-    const cPalmLight = new THREE.Color(0x53823b);
-    const cGinkgoA = new THREE.Color(0xd99b26);
-    const cGinkgoB = new THREE.Color(0xe5b53a);
-    const cRedbud = new THREE.Color(0xb8527a);
-    const cCanopyBase = new THREE.Color(P.arboretumCanopy);
-    const cCanopyTmp = new THREE.Color();
-
     for (let i = 0; i < rawTrees.length; i++) {
       const t = rawTrees[i];
       const tx = Array.isArray(t) ? Number(t[0]) : Number(t.x ?? 0);
@@ -1854,73 +1924,21 @@ export function createChunkManager(scene, terrain, lighting) {
       const h = Math.max(3.5, Number(t.height ?? t.h ?? (5.5 + hashVal(tx, tz) * 4.5)) * scale);
       const r = Math.max(1.4, Number(t.radius ?? t.r ?? h * 0.34));
       const baseY = getGround(tx, tz);
-
-      // Skip trees that land in deep water
       if (terrain?.isWater?.(tx, tz)) continue;
-
       const kind = String(t.kind || 'oak').toLowerCase();
       const hv = hashVal(tx * 0.7, tz * 0.7);
-      const isPalm = ((tx > 420 && tz < 0) || tz > 780) && kind !== 'redwood' && hv > 0.86;
-      const isGinkgo = !isPalm && tx > -450 && tx < 350 && tz > -120 && tz < 560 && kind !== 'redwood' && hv > 0.84;
-      const isRedbud = !isPalm && !isGinkgo && tz > 220 && kind !== 'redwood' && hv < 0.16;
-
-      if (isPalm) {
-        const trunkH = h * 0.62;
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.16, trunkH, r * 0.16, cPalmTrunk);
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.58, tz, r * 0.2, h * 0.08, r * 0.2, cPalmCollar);
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.92, tz, r * 0.28, h * 0.1, r * 0.28, cPalmCollar);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.93, tz, r * 1.25, h * 0.18, 7, cPalmDark);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.99, tz, r, h * 0.16, 7, cPalmLight);
-      } else if (isGinkgo) {
-        const trunkH = h * 0.42;
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
-        cCanopyTmp.copy(cGinkgoA).lerp(cGinkgoB, (hv - 0.84) / 0.16);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82, tz, r * 0.96, h * 0.42, 6, cCanopyTmp);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82 + h * 0.24, tz, r * 0.68, h * 0.36, 6, cCanopyTmp);
-      } else if (isRedbud) {
-        const trunkH = h * 0.38;
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.2, trunkH, r * 0.2, cTrunk);
-        cCanopyTmp.copy(cCanopyBase).lerp(cRedbud, 0.72).offsetHSL(
-          (hv - 0.08) * 0.04,
-          0.04,
-          (hv - 0.08) * 0.06,
-        );
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76, tz, r, h * 0.42, 6, cCanopyTmp);
-        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76 + h * 0.2, tz, r * 0.74, h * 0.36, 6, cCanopyTmp);
-      } else {
-        const trunkH = kind === 'redwood' ? h * 0.28 : h * 0.42;
-        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
-
-        cCanopyTmp.copy(cCanopyBase).offsetHSL(
-          (hv - 0.5) * 0.06 + (kind === 'redwood' ? -0.02 : 0),
-          (hv - 0.5) * 0.1,
-          (hv - 0.5) * 0.08 + (kind === 'redwood' ? -0.05 : 0.02),
-        );
-
-        if (kind === 'redwood') {
-          // Tall 3-tier coastal redwood spire
-          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85, tz, r * 0.92, h * 0.44, 6, cCanopyTmp);
-          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.24, tz, r * 0.72, h * 0.38, 6, cCanopyTmp);
-          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.46, tz, r * 0.48, h * 0.32, 6, cCanopyTmp);
-        } else {
-          crown(treeBuilder,tx,baseY+h*.58,tz,Math.min(5.2,r),h,cCanopyTmp);
-        }
-      }
+      trees.push({ tx, tz, baseY, h, r, kind, hv });
       totalTrees++;
     }
 
-    // 3. Streetlamps (merged dark metal pole + glowing amber bulb via 2x1 emissiveMap = 1 draw call!)
+    // 3. Streetlamp descriptors
     const rawLamps = Array.isArray(chunkData?.streetlamps) && chunkData.streetlamps.length > 0
       ? chunkData.streetlamps
       : Array.isArray(chunkData?.lamps) && chunkData.lamps.length > 0
         ? chunkData.lamps
         : (autoLamps || []);
 
-    const cPole = new THREE.Color(0x2a2f36);
-    const cBulb = new THREE.Color(0xffe0a8);
-    const cHaloWhite = new THREE.Color(0xffffff);
     let chunkFixtures = fixturesByChunk.get(key);
-    // Cap streetlamps per chunk to keep vertex count super crisp
     const lampLimit = Math.min(rawLamps.length, 36);
     for (let i = 0; i < lampLimit; i++) {
       const l = rawLamps[i];
@@ -1968,26 +1986,114 @@ export function createChunkManager(scene, terrain, lighting) {
         fixturesByChunk.set(key, chunkFixtures);
       }
       chunkFixtures.push({ x: bulbX, y: baseY + lh - 0.45, z: bulbZ });
-      const start=pools.pos.length/3;
-      for(let j=0;j<=16;j++) {
-        const angle=j*Math.PI/8;
-        const x=bulbX+(j?11*Math.cos(angle):0),z=bulbZ+(j?11*Math.sin(angle):0);
-        pools.pos.push(x,getGround(x,z)+.095,z);
-        pools.norm.push(0,1,0);
-        pools.col.push(j?0:1,j?0:.68,j?0:.32);
-        if(j) pools.idx.push(start,start+1+j%16,start+j);
+      lamps.push({ lx, lz, baseY, lh, dirX, dirZ, bulbX, bulbY, bulbZ });
+    }
+
+    chunkMap.set(key, {
+      key,
+      cx,
+      cz,
+      buildings,
+      trees,
+      lamps,
+      fullGroup,
+      fullBuilt: false,
+      silMesh: /** @type {any} */ (null),
+      silBuilt: false,
+      mainMesh: /** @type {any} */ (null),
+      treeMesh: /** @type {any} */ (null),
+      colliders,
+      drawCalls: 0,
+    });
+  }
+
+  /** @param {any} rec */
+  function materializeChunkFull(rec) {
+    if (!rec || rec.fullBuilt) return;
+    rec.fullBuilt = true;
+    const { fullGroup, buildings, trees, lamps } = rec;
+
+    const mainBldgBuilder = createBuilder();
+    const winBuilder = createBuilder();
+    const treeBuilder = createBuilder();
+    const lampBuilder = createBuilder(true);
+    const lampHaloBuilder = createBuilder(true);
+    /** @type {{pos:number[],norm:number[],col:number[],idx:number[]}} */
+    const pools = createBuilder();
+
+    for (let i = 0; i < buildings.length; i++) {
+      const { b, baseY } = buildings[i];
+      if (isCampusOnlyMode || ![578, 1071, 1072].includes(b.campusId)) {
+        appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, null, facesStreet);
       }
-      // Pole shaft & street-facing arm (uvU = 0.25 -> non-emissive)
+    }
+
+    for (let i = 0; i < trees.length; i++) {
+      const { tx, tz, baseY, h, r, kind, hv } = trees[i];
+      const isPalm = ((tx > 420 && tz < 0) || tz > 780) && kind !== 'redwood' && hv > 0.86;
+      const isGinkgo = !isPalm && tx > -450 && tx < 350 && tz > -120 && tz < 560 && kind !== 'redwood' && hv > 0.84;
+      const isRedbud = !isPalm && !isGinkgo && tz > 220 && kind !== 'redwood' && hv < 0.16;
+
+      if (isPalm) {
+        const trunkH = h * 0.62;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.16, trunkH, r * 0.16, cPalmTrunk);
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.58, tz, r * 0.2, h * 0.08, r * 0.2, cPalmCollar);
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.92, tz, r * 0.28, h * 0.1, r * 0.28, cPalmCollar);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.93, tz, r * 1.25, h * 0.18, 7, cPalmDark);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.99, tz, r, h * 0.16, 7, cPalmLight);
+      } else if (isGinkgo) {
+        const trunkH = h * 0.42;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
+        cCanopyTmp.copy(cGinkgoA).lerp(cGinkgoB, (hv - 0.84) / 0.16);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82, tz, r * 0.96, h * 0.42, 6, cCanopyTmp);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.82 + h * 0.24, tz, r * 0.68, h * 0.36, 6, cCanopyTmp);
+      } else if (isRedbud) {
+        const trunkH = h * 0.38;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.2, trunkH, r * 0.2, cTrunk);
+        cCanopyTmp.copy(cCanopyBase).lerp(cRedbud, 0.72).offsetHSL(
+          (hv - 0.08) * 0.04,
+          0.04,
+          (hv - 0.08) * 0.06,
+        );
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76, tz, r, h * 0.42, 6, cCanopyTmp);
+        appendConeTier(treeBuilder, tx, baseY + trunkH * 0.76 + h * 0.2, tz, r * 0.74, h * 0.36, 6, cCanopyTmp);
+      } else {
+        const trunkH = kind === 'redwood' ? h * 0.28 : h * 0.42;
+        appendBox(treeBuilder, tx, baseY + trunkH * 0.5, tz, r * 0.22, trunkH, r * 0.22, cTrunk);
+        cCanopyTmp.copy(cCanopyBase).offsetHSL(
+          (hv - 0.5) * 0.06 + (kind === 'redwood' ? -0.02 : 0),
+          (hv - 0.5) * 0.1,
+          (hv - 0.5) * 0.08 + (kind === 'redwood' ? -0.05 : 0.02),
+        );
+        if (kind === 'redwood') {
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85, tz, r * 0.92, h * 0.44, 6, cCanopyTmp);
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.24, tz, r * 0.72, h * 0.38, 6, cCanopyTmp);
+          appendConeTier(treeBuilder, tx, baseY + trunkH * 0.85 + h * 0.46, tz, r * 0.48, h * 0.32, 6, cCanopyTmp);
+        } else {
+          crown(treeBuilder, tx, baseY + h * 0.58, tz, Math.min(5.2, r), h, cCanopyTmp);
+        }
+      }
+    }
+
+    for (let i = 0; i < lamps.length; i++) {
+      const { lx, lz, baseY, lh, dirX, dirZ, bulbX, bulbY, bulbZ } = lamps[i];
+      const start = pools.pos.length / 3;
+      for (let j = 0; j <= 16; j++) {
+        const angle = j * Math.PI / 8;
+        const x = bulbX + (j ? 11 * Math.cos(angle) : 0);
+        const z = bulbZ + (j ? 11 * Math.sin(angle) : 0);
+        pools.pos.push(x, getGround(x, z) + 0.095, z);
+        pools.norm.push(0, 1, 0);
+        pools.col.push(j ? 0 : 1, j ? 0 : 0.68, j ? 0 : 0.32);
+        if (j) pools.idx.push(start, start + 1 + j % 16, start + j);
+      }
       appendBox(lampBuilder, lx, baseY + lh * 0.5, lz, 0.18, lh, 0.18, cPole, 0.25);
       appendOrientedBox(lampBuilder, lx + dirX * 0.45, baseY + lh - 0.08, lz + dirZ * 0.45, dirX, dirZ, 0.95, 0.14, 0.16, cPole, 0.25);
-      // Glowing bulb housing oriented toward street (uvU = 0.75 -> emissive!)
       appendOrientedBox(lampBuilder, bulbX, bulbY, bulbZ, dirX, dirZ, 0.38, 0.24, 0.32, cBulb, 0.75);
-      // Night-only crossed bulb halo sprites (hidden automatically in daytime via lampHaloMat.visible)
       appendHaloQuads(lampHaloBuilder, bulbX, bulbY, bulbZ, 1.5, cHaloWhite);
     }
 
     let drawCalls = 0;
-
     const addStaticMesh = (geo, mat, shadow = false) => {
       const m = new THREE.Mesh(geo, mat);
       if (shadow) {
@@ -2002,13 +2108,13 @@ export function createChunkManager(scene, terrain, lighting) {
     };
 
     const mainGeo = buildBufferGeometry(mainBldgBuilder);
-    const mainMesh = mainGeo ? addStaticMesh(mainGeo, buildingMat, true) : null;
+    rec.mainMesh = mainGeo ? addStaticMesh(mainGeo, buildingMat, true) : null;
 
     const winGeo = buildBufferGeometry(winBuilder, false);
     if (winGeo) addStaticMesh(winGeo, windowMat);
 
     const treeGeo = buildBufferGeometry(treeBuilder);
-    const treeMesh = treeGeo ? addStaticMesh(treeGeo, treeMat, true) : null;
+    rec.treeMesh = treeGeo ? addStaticMesh(treeGeo, treeMat, true) : null;
 
     const poolGeo = buildBufferGeometry(pools);
     if (poolGeo) addStaticMesh(poolGeo, spill);
@@ -2019,43 +2125,48 @@ export function createChunkManager(scene, terrain, lighting) {
     const lampHaloGeo = buildBufferGeometry(lampHaloBuilder);
     if (lampHaloGeo) addStaticMesh(lampHaloGeo, lampHaloMat);
 
-    /** @type {any} */ // THREE.Mesh (three is shimmed as any)
-    let silMesh = null;
+    rec.drawCalls = drawCalls;
+  }
+
+  /** @param {any} rec */
+  function materializeChunkSil(rec) {
+    if (!rec || rec.silBuilt) return;
+    rec.silBuilt = true;
+    const silBuilder = createBuilder();
+    for (let i = 0; i < rec.buildings.length; i++) {
+      const { b, baseY } = rec.buildings[i];
+      if (isCampusOnlyMode || ![578, 1071, 1072].includes(b.campusId)) {
+        appendBuildingSilhouette(b, baseY, silBuilder);
+      }
+    }
     const silGeo = buildBufferGeometry(silBuilder);
     if (silGeo) {
-      silMesh = new THREE.Mesh(silGeo, silhouetteMat);
-      silMesh.name = `Silhouette_${key}`;
+      const silMesh = new THREE.Mesh(silGeo, silhouetteMat);
+      silMesh.name = `Silhouette_${rec.key}`;
       silMesh.visible = false;
       silMesh.matrixAutoUpdate = false;
       silMesh.updateMatrix();
       rootGroup.add(silMesh);
+      rec.silMesh = silMesh;
     }
+  }
 
-    rootGroup.add(fullGroup);
-
-    chunkMap.set(key, {
-      key,
-      cx,
-      cz,
-      fullGroup,
-      silMesh,
-      mainMesh,
-      treeMesh,
-      colliders,
-      drawCalls,
-    });
+  /** @param {any} rec */
+  function evictChunkSil(rec) {
+    if (!rec || !rec.silBuilt) return;
+    rec.silBuilt = false;
+    if (rec.silMesh) {
+      rec.silMesh.geometry?.dispose?.();
+      rootGroup.remove(rec.silMesh);
+      rec.silMesh = null;
+    }
   }
 
   function clearChunks() {
     for (const rec of chunkMap.values()) {
-      rec.fullGroup.traverse((obj) => {
-        if (obj.isMesh && obj.geometry) obj.geometry.dispose();
-      });
+      evictChunkFull(rec);
       rootGroup.remove(rec.fullGroup);
-      if (rec.silMesh) {
-        rec.silMesh.geometry.dispose();
-        rootGroup.remove(rec.silMesh);
-      }
+      evictChunkSil(rec);
     }
     fixturesByChunk.clear();
     chunkMap.clear();
@@ -2175,20 +2286,22 @@ export function createChunkManager(scene, terrain, lighting) {
       }
     }
 
-    // Build every chunk from JSON
+    // Index every chunk from JSON (V8/WebGL buffers materialize lazily inside applyChunkVisibility)
     const builtKeys = new Set();
     for (const [cx, cz, ch] of entries) {
       const key = `${cx},${cz}`;
       builtKeys.add(key);
-      buildChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingGrid);
+      registerChunkRecord(cx, cz, ch, autoLampsByChunk.get(key), globalBuildingGrid);
     }
 
     // Ensure roadside lamp-only chunks along corridor roads also materialize
     for (const [key, lamps] of autoLampsByChunk) {
       if (builtKeys.has(key)) continue;
       const [cx, cz] = key.split(',').map(Number);
-      buildChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingGrid);
+      registerChunkRecord(cx, cz, { buildings: [], trees: [], streetlamps: lamps }, lamps, globalBuildingGrid);
     }
+
+    globalBuildingGrid.clear();
 
     // Activate initial chunks around spawn (0, 0)
     update(0, 0);
@@ -2198,6 +2311,7 @@ export function createChunkManager(scene, terrain, lighting) {
   function applyChunkVisibility(pcx, pcz) {
     const fullR = BUDGET.activeChunkRadius;       // 1 -> 3x3
     const silR = qualityTier === 'low' ? fullR : BUDGET.silhouetteChunkRadius;    // 2 -> 5x5
+    const fullEvictR = qualityTier === 'low' ? fullR : fullR + 1;
     const allowShadows = qualityTier !== 'low';
 
     activeCount = 0;
@@ -2206,19 +2320,25 @@ export function createChunkManager(scene, terrain, lighting) {
     for (const rec of chunkMap.values()) {
       const dist = Math.max(Math.abs(rec.cx - pcx), Math.abs(rec.cz - pcz));
       if (dist <= fullR) {
+        if (!rec.fullBuilt) materializeChunkFull(rec);
         rec.fullGroup.visible = true;
-        if (rec.silMesh) rec.silMesh.visible = false;
+        if (qualityTier === 'low') evictChunkSil(rec);
+        else if (rec.silMesh) rec.silMesh.visible = false;
         if (rec.mainMesh) rec.mainMesh.castShadow = allowShadows;
         // Only the player's current chunk casts canopy shadows; adjacent chunks keep geometry & receiveShadow
         if (rec.treeMesh) rec.treeMesh.castShadow = allowShadows && dist === 0;
         activeCount++;
       } else if (dist <= silR) {
         rec.fullGroup.visible = false;
+        if (dist > fullEvictR) evictChunkFull(rec);
+        if (!rec.silBuilt) materializeChunkSil(rec);
         if (rec.silMesh) rec.silMesh.visible = true;
         silhouetteCount++;
       } else {
         rec.fullGroup.visible = false;
-        if (rec.silMesh) rec.silMesh.visible = false;
+        if (dist > fullEvictR) evictChunkFull(rec);
+        if (qualityTier === 'low' || dist > silR + 1) evictChunkSil(rec);
+        else if (rec.silMesh) rec.silMesh.visible = false;
       }
     }
   }
@@ -2353,6 +2473,9 @@ export function createChunkManager(scene, terrain, lighting) {
     getCollidersNear,
     getRoadSegments,
     getMergedData: () => mergedWorldData,
+    releaseMergedData() {
+      mergedWorldData = null;
+    },
     getStats,
     dispose,
   };

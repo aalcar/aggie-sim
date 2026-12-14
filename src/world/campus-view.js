@@ -146,6 +146,9 @@ try {
       const frame=rideFrame(0,(now-start)/1000);
       const {eye,target}=railCamera(frame.x,frame.z);
       DavisBus.emit('rail:motion',{active:true,...frame});
+      if(detailedBuildings) {
+        detailedBuildings.update(0.016,{x:target[0],y:target[1],z:target[2]},{streetlampIntensity:0.35});
+      }
       camera.position.set(...eye);
       orbit.target.set(...target);
       camera.lookAt(orbit.target);

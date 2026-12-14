@@ -202,6 +202,8 @@ export function createHud({
 
   const savedQuality = (() => {
     try {
+      const domQ = typeof document !== 'undefined' ? document.documentElement?.dataset?.quality : null;
+      if (domQ === 'low' || domQ === 'medium' || domQ === 'high') return domQ;
       const q = typeof localStorage !== 'undefined' ? localStorage.getItem('aggie_quality_tier') : null;
       return q === 'low' || q === 'high' ? q : 'medium';
     } catch {
@@ -227,6 +229,7 @@ export function createHud({
     stars: 0,
     chaserType: 'NONE',
     activeTargetId: null,
+    interactKeyGlyph: 'E',
     speed: 0,
     driftCharge: 0,
     driftTier: /** @type {number | string} */ (0),
@@ -279,6 +282,7 @@ export function createHud({
         <span class="splash-badge"><kbd>M</kbd> Map</span>
         <span class="splash-badge"><kbd>T</kbd> 2 AM</span>
         <span class="splash-badge"><kbd>/</kbd> Admin</span>
+        <span class="splash-badge"><kbd>🎮</kbd> Xbox / PS / Switch &amp; 📱 Touch</span>
       </div>
       <button type="button" id="hud-play-btn" class="glass-btn glass-btn--gold splash-cta">
         Play ${escapeHtml(GAME_TITLE)}
@@ -1547,10 +1551,23 @@ export function createHud({
         setHoldProgress(0);
         return;
       }
-      interactKeyEl.textContent = d?.key || 'E';
+      interactKeyEl.textContent = d?.key || state.interactKeyGlyph;
       interactLabelEl.textContent = d?.label || '';
       setHoldProgress(0);
       interactWrapEl.classList.remove('is-hidden');
+    }),
+
+    bus.on('input:device', (d) => {
+      const mode = d?.mode;
+      const nextGlyph = mode === 'gamepad'
+        ? (d?.glyphs?.interact || 'X')
+        : mode === 'touch'
+          ? 'TAP'
+          : 'E';
+      state.interactKeyGlyph = nextGlyph;
+      if (state.activeTargetId) {
+        interactKeyEl.textContent = nextGlyph;
+      }
     }),
 
     bus.on('interact:progress', (d) => {

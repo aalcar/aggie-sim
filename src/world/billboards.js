@@ -223,16 +223,20 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
     group.rotation.y = layout.rotY;
     root.add(group);
 
-    // High-DPI dynamic CanvasTexture (1024 x 512)
+    // Dynamic CanvasTexture (1024x512 on High quality, 512x256 on Balanced/Low for 4x lower VRAM)
+    const isHighQuality = typeof document !== 'undefined' && document.documentElement?.dataset?.quality === 'high';
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    drawBillboardCreative(ctx, canvas.width, canvas.height, defaultData);
+    canvas.width = isHighQuality ? 1024 : 512;
+    canvas.height = isHighQuality ? 512 : 256;
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    ctx.save();
+    ctx.scale(canvas.width / 1024, canvas.height / 512);
+    drawBillboardCreative(ctx, 1024, 512, defaultData);
+    ctx.restore();
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
+    texture.anisotropy = isHighQuality ? 4 : 2;
     texture.needsUpdate = true;
     disposables.textures.push(texture);
 
@@ -347,7 +351,10 @@ export function createBillboards(scene, { bus = DavisBus } = {}) {
       ...(data.accentColor !== undefined ? { accentColor: data.accentColor } : {}),
       ...(data.badge !== undefined ? { badge: data.badge } : {}),
     };
-    drawBillboardCreative(entry.ctx, entry.canvas.width, entry.canvas.height, entry.data);
+    entry.ctx.save();
+    entry.ctx.scale(entry.canvas.width / 1024, entry.canvas.height / 512);
+    drawBillboardCreative(entry.ctx, 1024, 512, entry.data);
+    entry.ctx.restore();
     entry.texture.needsUpdate = true;
     return true;
   }
