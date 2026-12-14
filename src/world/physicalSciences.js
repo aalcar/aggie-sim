@@ -1,4 +1,7 @@
 // North midpoint of Roessler and east midpoint of Bainer from the UC survey.
+export const rock={x:-177.27,z:335,yaw:.221};
+export const rockTier=row=>(16-row)*.185;
+export const rockPitch=1.1;
 export const roessler={x:-204.965,z:521.935,yaw:.2225};
 import {bainerEast,galleryFloor} from './lobbyShells.js';
 export {bainerEast};
@@ -21,6 +24,15 @@ export function rampPoint(t){
 export const tierHeight=1.65;
 export const tierFloor=j=>(10-j)*.165;
 export function scienceFloor(x,z,previousY=Infinity){
+  if(x> -191 && x< -155 && z>328 && z<377){
+    const [u,w]=local(rock,x,z);
+    if(Math.abs(u)<8.5 && w>=-1.34 && w<3.36) return .156*(1+Math.floor((w+1.34)/.47));
+    if(Math.abs(u)<10.45 && w>=3.36 && w<13){
+      if(w<6) return 1.56;
+      return 1.56+.175*Math.min(8,1+Math.floor((w-6)/.5));
+    }
+    if(Math.abs(u)<10.45 && w>=13 && w<13+16*rockPitch) return rockTier(Math.floor((w-13)/rockPitch));
+  }
   if(x< -449 && x> -483 && z>539 && z<559){
     const floor=galleryFloor(x,z);
     // Walking underneath the elevated gallery must not snap you upstairs.

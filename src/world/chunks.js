@@ -13,7 +13,6 @@ import { hallFinishes, dressHall } from './scienceHalls.js';
 import {engineering} from './engineering.js';
 import {latitude} from './latitude.js';
 import {parking} from './parking.js';
-import {booth} from './gates.js';
 import {circleApproaches,junctions,markStreet,pavement,ribbonEdges,roadCap,subdivide} from './bikeways.js';
 /**
  * 250m Davis corridor chunk streamer + merged low-draw-call building, window, tree,
@@ -968,7 +967,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       vertices.reverse();
     }
   }
-  const custom=bagginsEnd(bldg,baseY,modelBeam,modelFace)||cottage(bldg,baseY,modelBeam,modelFace)||waterside(bldg,baseY,modelBeam,modelFace)||walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
+  const custom=bagginsEnd(bldg,baseY,modelBeam,modelFace)||cottage(bldg,baseY,modelBeam,modelFace)||waterside(bldg,baseY,modelBeam,modelFace)||walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace);
   engineering(bldg,baseY,modelBeam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
@@ -2152,7 +2151,7 @@ export function createChunkManager(scene, terrain, lighting) {
 
     for (let i = 0; i < buildings.length; i++) {
       const { b, baseY } = buildings[i];
-      if (isCampusOnlyMode || ![578, 1071, 1072].includes(b.campusId)) {
+      if (isCampusOnlyMode || ![1071, 1072].includes(b.campusId)) {
         appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, null, facesStreet, glassBuilder);
       }
     }
@@ -2266,7 +2265,7 @@ export function createChunkManager(scene, terrain, lighting) {
     const silBuilder = createBuilder();
     for (let i = 0; i < rec.buildings.length; i++) {
       const { b, baseY } = rec.buildings[i];
-      if (isCampusOnlyMode || ![578, 1071, 1072].includes(b.campusId)) {
+      if (isCampusOnlyMode || ![1071, 1072].includes(b.campusId)) {
         appendBuildingSilhouette(b, baseY, silBuilder);
       }
     }

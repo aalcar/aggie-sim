@@ -1,7 +1,7 @@
 // Full models own both the visible envelope and collision. Attached entrances
 // and courtyard furniture still need their survey walls.
 export const standaloneCampusModels=new Set([
-  446,1256,1192,1324,937,1175,1208,1209,816,817,1006,1053,1054,309,1407,776
+  446,1256,1192,1324,937,1175,1208,1209,816,817,1006,1053,1054,309,1407,776,578,2878
 ]);
 
 // UC Davis map photo IDs. Palette, bay spacing and opening proportions are

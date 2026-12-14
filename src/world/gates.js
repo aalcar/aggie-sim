@@ -1,30 +1,6 @@
 import * as THREE from 'three';
 import {batchArchitecture} from './architecture.js';
 
-// Survey 2878, south of the west Hutchison entrance.
-export function booth(b,y,beam,face) {
-  if(b.campusId!==2878) return false;
-  b.height=3.8;
-  const x=b.cx,z=b.cz,cream=0xe2d2ad,metal=0x404950;
-  const box=(dx,dz,w,h,d,v,color)=>beam(x+dx,z+dz,0,1,w,h,d,y+v,0,color);
-  box(0,0,3.5,1.3,6,.42,cream);
-  box(0,0,3.45,1.65,5.98,1.89,0x354e5b);
-  for(const dir of [-1,1]) {
-    for(let j=-3;j<=3;j++) box(1.72*dir,j,.11,2.85,.11,1.35,cream);
-    for(let j=-1;j<=1;j++) box(j,3*dir,.09,1.76,.12,1.89,cream);
-    box(1.75*dir,0,.34,.1,6,1.07,metal);
-    for(let j=-15;j<=15;j++) box(1.76*dir,j*.19,.035,1,.04,.5,0xbca989);
-  }
-  box(0,0,4.8,.22,7.3,2.79,metal);
-  const corner=(i,j)=>[x+i*2.4,y+2.9,z+j*3.65],ridge=j=>[x,y+3.8,z+j*1.25];
-  for(const i of [-1,1]){
-    face(corner(i,-1),corner(i,1),ridge(1),metal);
-    face(corner(i,-1),ridge(-1),ridge(1),metal);
-    face(corner(-1,i),corner(1,i),ridge(i),metal);
-  }
-  return true;
-}
-
 // OSM lift_gate coordinates, road heading, shoulder offset in metres.
 const entries=[
   [270.6,110.7,.22,3.6],[-373.9,60.7,.85,3],
