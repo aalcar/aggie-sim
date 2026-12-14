@@ -599,6 +599,8 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       sampleBikeRoute(rt, s, bikeInitSample);
       const ux = dir * bikeInitSample.tx;
       const uz = dir * bikeInitSample.tz;
+      const bx = bikeInitSample.x + bikeInitSample.nx * latOffset;
+      const bz = bikeInitSample.z + bikeInitSample.nz * latOffset;
       bikers.push({
         route: rt,
         routeLabel: rt.name,
@@ -607,9 +609,9 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
         laneRight,
         latOffset,
         speed,
-        x: bikeInitSample.x + bikeInitSample.nx * latOffset,
-        y: 0,
-        z: bikeInitSample.z + bikeInitSample.nz * latOffset,
+        x: bx,
+        y: safeGroundY(terrain, bx, bz),
+        z: bz,
         yaw: Math.atan2(ux, uz),
         roll: 0,
         turnSlow: 0,
@@ -1160,15 +1162,22 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
    * @param {number} [pvx]
    * @param {number} [pvz]
    * @param {boolean} [isBiking]
+   * @param {number} [playerY]
    */
-  function checkTurkeyRunOver(x, z, speed = 0, pvx = 0, pvz = 0, isBiking = false) {
+  function checkTurkeyRunOver(x, z, speed = 0, pvx = 0, pvz = 0, isBiking = false, playerY = undefined) {
     const spd = Number(speed) || 0;
     if (!isBiking && spd < 10) return null;
 
+    const hasPlayerY = Number.isFinite(playerY);
     const hitDist = isBiking ? 1.55 : 1.35;
     for (let i = 0; i < turkeys.length; i++) {
       const tk = turkeys[i];
       if (tk.respawnTimer > 0) continue;
+      if (hasPlayerY) {
+        const tkY = Number.isFinite(tk.y) ? tk.y : 0;
+        const dy = Number(playerY) - tkY;
+        if (dy >= 0.65 || dy <= -1.2) continue;
+      }
       const d = Math.hypot(tk.x - x, tk.z - z);
       if (d < hitDist) {
         return splatTurkey(tk, x, z, spd, Number(pvx) || 0, Number(pvz) || 0);
@@ -1177,23 +1186,37 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     return null;
   }
 
-  function checkCollisions(x, z, arg3 = 0, arg4 = undefined, arg5 = false) {
+  function checkCollisions(x, z, arg3 = 0, arg4 = undefined, arg5 = false, arg6 = undefined) {
     const playerRadius = arg4 !== undefined && Number.isFinite(arg3) ? arg3 : 0.7;
     const speed = arg4 !== undefined ? (Number(arg4) || 0) : (Number(arg3) || 0);
     const isBiking = Boolean(arg5);
-    const bikerHitDist = 1.15 + playerRadius;
+    const playerY = Number.isFinite(arg6) ? Number(arg6) : undefined;
     const turkeyHitDist = 0.6 + playerRadius;
 
-    // 1. Check bikers for fun roundabout pileup scatter
+    // 1. Check bikers with a 3D vertical window + tight oriented bicycle capsule
+    const spineHalfLen = 0.58;
+    const capRadius = 0.26 + playerRadius * 0.85;
     for (let i = 0; i < bikers.length; i++) {
       const b = bikers[i];
       if (b.scatterTimer > 0) continue;
-      const dx = b.x - x;
-      const dz = b.z - z;
-      const d = Math.hypot(dx, dz);
-      if (d < bikerHitDist) {
-        const bx = d > 0.01 ? dx / d : Math.sin(b.yaw);
-        const bz = d > 0.01 ? dz / d : Math.cos(b.yaw);
+      const bikerY = Number.isFinite(b.y) ? b.y : safeGroundY(terrain, b.x, b.z);
+      if (playerY !== undefined) {
+        const dy = playerY - bikerY;
+        if (dy >= 0.55 || dy <= -1.35) continue;
+      }
+      const fx = Math.sin(b.yaw);
+      const fz = Math.cos(b.yaw);
+      const pxVec = x - b.x;
+      const pzVec = z - b.z;
+      const t = Math.max(-spineHalfLen, Math.min(spineHalfLen, pxVec * fx + pzVec * fz));
+      const cx = b.x + fx * t;
+      const cz = b.z + fz * t;
+      const rx = cx - x;
+      const rz = cz - z;
+      const dist = Math.hypot(rx, rz);
+      if (dist < capRadius) {
+        const bx = dist > 0.01 ? rx / dist : fx;
+        const bz = dist > 0.01 ? rz / dist : fz;
         const impulse = Math.max(6.5, Math.min(16, (speed || 6) * 1.15));
         b.scatterTimer = 3.5;
         b.swerveTimer = 0;
@@ -1225,6 +1248,11 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       for (let i = 0; i < turkeys.length; i++) {
         const tk = turkeys[i];
         if (tk.respawnTimer > 0) continue;
+        if (playerY !== undefined) {
+          const tkY = Number.isFinite(tk.y) ? tk.y : 0;
+          const dy = playerY - tkY;
+          if (dy >= 0.65 || dy <= -1.2) continue;
+        }
         const d = Math.hypot(tk.x - x, tk.z - z);
         if (d < bowlHitDist) {
           return splatTurkey(tk, x, z, speed, 0, 0);
@@ -1234,6 +1262,11 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
       for (let i = 0; i < turkeys.length; i++) {
         const tk = turkeys[i];
         if (tk.respawnTimer > 0 || tk.peckCooldown > 0 || tk.chaseTimer <= 0) continue;
+        if (playerY !== undefined) {
+          const tkY = Number.isFinite(tk.y) ? tk.y : 0;
+          const dy = playerY - tkY;
+          if (dy >= 0.65 || dy <= -1.2) continue;
+        }
         const dx = x - tk.x;
         const dz = z - tk.z;
         const d = Math.hypot(dx, dz);
@@ -2064,6 +2097,7 @@ export function createAmbient(scene, terrain, { getColliders = null, bus = Davis
     update,
     setQualityTier,
     getNearestCow,
+    getBikers: () => bikers,
     tipCow,
     checkCollisions,
     checkTurkeyRunOver,
