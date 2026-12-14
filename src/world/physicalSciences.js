@@ -1,6 +1,7 @@
 // North midpoint of Roessler and east midpoint of Bainer from the UC survey.
 export const roessler={x:-204.965,z:521.935,yaw:.2225};
-export const bainerEast={x:-242.55,z:502.41,yaw:Math.PI/2+.22};
+import {bainerEast,galleryFloor} from './lobbyShells.js';
+export {bainerEast};
 function local(origin,x,z){
   const c=Math.cos(origin.yaw),s=Math.sin(origin.yaw);
   return [(x-origin.x)*c-(z-origin.z)*s,(x-origin.x)*s+(z-origin.z)*c];
@@ -19,10 +20,19 @@ export function rampPoint(t){
 }
 export const tierHeight=1.65;
 export const tierFloor=j=>(10-j)*.165;
-export function scienceFloor(x,z){
+export function scienceFloor(x,z,previousY=Infinity){
+  if(x< -449 && x> -483 && z>539 && z<559){
+    const floor=galleryFloor(x,z);
+    // Walking underneath the elevated gallery must not snap you upstairs.
+    return floor<=previousY+.38 ? floor : 0;
+  }
   if(x< -269 || x> -172 || z<478 || z>555) return 0;
   const [a,v]=local(bainerEast,x,z);
-  if(Math.abs(a)<17.9 && v>.001 && v<=5.5) return 1.44;
+  if(Math.abs(a)<2.58 && v< -5.635 && v> -12){
+    const h=1.44+.165*Math.min(12,Math.ceil((-5.635-v)/.33));
+    if(h<=previousY+.38) return h;
+  }
+  if(Math.abs(a)<17.9 && v> -12 && v<=5.5) return 1.44;
   if(Math.abs(a)<5.4 && v>5.5 && v<9.1) return Math.ceil((9.1-v)/.4)*.16;
   const [u,w]=local(roessler,x,z);
   if(w< -12 || w>20) return 0;

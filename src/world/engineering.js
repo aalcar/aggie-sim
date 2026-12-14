@@ -22,12 +22,12 @@ export function engineering(b,baseY,beam) {
     const nx=(v-z)/(length||1),nz=(x-u)/(length||1);
     const mx=(x+u)/2,mz=(z+v)/2;
     const distance=Math.hypot(mx-hall.entry[0],mz-hall.entry[1]);
-    return {mx,mz,nx,nz,length,distance};
+    return {i,mx,mz,nx,nz,length,distance};
   });
   const front=edges.reduce((a,c)=>a.distance<c.distance?a:c);
   for(const edge of edges) {
     const {mx,mz,nx,nz,length,distance}=edge;
-    if(length<.5) continue;
+    if(length<.5 || b.lobby?.edges.has(edge.i)) continue;
     if(bainer && nx>.95 && mx> -246 && length>30) continue; // East portico in B73
     const panel=(offset,y,out,w,height,d,color)=>
       beam(mx-nz*offset,mz+nx*offset,nx,nz,w,height,d,baseY+y,out,color);

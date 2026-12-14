@@ -1,3 +1,4 @@
+import {kemperSouth,kemperStep,esauWest} from '../src/world/lobbyShells.js';
 import {roessler,bainerEast,rampLength,rampPoint,scienceFloor} from '../src/world/physicalSciences.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,9 +20,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 73, `Expected 73 building modules b01..b73, found ${files.length}`);
+assert.equal(files.length, 75, `Expected 75 building modules b01..b75, found ${files.length}`);
 
-// Verify index.js statically imports all 73 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 75 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -31,7 +32,7 @@ const VALID_MATS = new Set([
   'stucco', 'stuccoTrim', 'brick', 'warmBrick', 'sandstone', 'terracotta',
   'concrete', 'concreteDark', 'navy', 'gold', 'goldMetal', 'bronze', 'copper',
   'steel', 'darkMetal', 'wood', 'woodLight', 'espresso', 'white', 'hotRed',
-  'pubGreen', 'canopyGreen', 'teal', 'ochre', 'glass', 'windowWarm',
+  'pubGreen', 'canopyGreen', 'teal', 'ochre', 'glass', 'clearGlass', 'windowWarm',
   'neonGold', 'neonCyan', 'neonRed', 'neonMagenta', 'water', 'ember',
 ]);
 const matsProxy = new Proxy(
@@ -330,7 +331,7 @@ function checkSciencePath(origin,path){
     for(let k=0;k<=steps;k++){
       const x=a+(u-a)*k/steps,z=b+(v-b)*k/steps;
       const p=localToWorld(origin.x,origin.z,origin.yaw,x,z);
-      const y=scienceFloor(p.x,p.z);
+      const y=scienceFloor(p.x,p.z,last);
       assert(Math.abs(last-y)<.21,'Step discontinuity at '+[x,z,last,y]);
       for(const c of queryCols(p.x,p.z)){
         if(c.baseOffset>y+1.8 || c.baseOffset+c.height<y+.22) continue;
@@ -342,7 +343,13 @@ function checkSciencePath(origin,path){
 }
 const arcWalk=Array.from({length:81},(_,i)=>rampPoint(i*rampLength/80));
 checkSciencePath(roessler,[[-4,-10.5],...arcWalk,[-21.5,7.5],[-4.12,7.5],[-4.12,20],[4.12,20],[4.12,8],[0,8],[0,-14]]);
-checkSciencePath(bainerEast,[[0,12],[0,1],[0,12]]);
+checkSciencePath(bainerEast,[[0,12],[0,-3],[8,-3],[0,-3],[0,-10.8],[0,12]]);
+const under=localToWorld(kemperSouth.x,kemperSouth.z,kemperSouth.yaw,-9,-2);
+assert.equal(scienceFloor(under.x,under.z,0),0);
+assert.equal(scienceFloor(under.x,under.z,4.08),4.08);
+const stair=Array.from({length:97},(_,i)=>kemperStep(i/96).slice(0,2));
+checkSciencePath(kemperSouth,[[12.25,6],[12.25,-9],[0,-9],...stair,[-10,-2],...stair.toReversed(),[0,-9],[-12.25,-9],[-12.25,6]]);
+checkSciencePath(esauWest,[[0,6],[0,-21],[0,6]]);
 checkRecPath([35,240,.2189],[[-65,-11.5],[-47,-11.5],[-47,7],[-24,7],[-24,0],[-2,0]]);
 const arcOrigin=[-882,-110,0];
 checkRecPath(arcOrigin,[[66,0],[41,0],[41,25],[34,25],[34,16],[6.5,16],[6.5,26],[4,26]]);
@@ -605,5 +612,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 73 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 75 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

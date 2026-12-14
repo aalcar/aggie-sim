@@ -6,21 +6,45 @@ export const META={
   references:['https://localwiki.org/davis/Bainer_Hall','https://arms.engr.ucdavis.edu/visit/',
     'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=38.537396,-121.752121&heading=255']
 };
-export function build({box,sign,cyl,sphere,interact}){
+import {studyTable,windowBar} from './studyFurniture.js';
+export function build(kit){
+  const {box,sign,cyl,sphere,interact}=kit;
   const solid={solid:true};
   // Back glazing is set behind the column line, with bronze window framing.
-  box(35.96,1.44,5.74,0,.72,2.63,'concrete');
-  box(35.95,4.36,.47,0,3.61,.24,'darkMetal',solid);
+  box(36.28,1.44,17.5,0,.72,-3.25,'concrete');
+  box(36.3,4.2,.2,0,3.52,-11.93,'stuccoTrim',solid);
+  box(36.3,.2,12,0,5.61,-6,'white');
+  for(const d of [-1,1]){
+    box(.32,4.2,12.7,d*17.99,3.5,-5.67,'stucco',solid);
+    windowBar(kit,d*9.98,1.44,.03,15.26);
+    studyTable(kit,d*6.2,1.44,-5.5);
+    for(let j=0;j<4;j++){
+      const x=d*(2.6+j*4.12);
+      box(3.17,.06,.42,x,5.46,-4,'windowWarm');
+      box(3.17,.06,.42,x,5.46,-9,'windowWarm');
+      box(2.6,1.52,.14,x,3.58,-11.74,'wood');
+      box(2.42,1.35,.14,x,3.58,-11.65,j%2?'navy':'teal');
+      for(let k=0;k<3;k++) box(1.83-k*.24,.055,.04,x,3.86-k*.22,-11.55,'white');
+    }
+    // Stair flights flanking a central landing at the rear of the lobby.
+    for(let j=0;j<12;j++){
+      const h=.165*(j+1);
+      box(2.5,h,.34,d*1.33,1.44+h/2,-5.8-j*.33,'concrete');
+      box(2.5,.04,.05,d*1.33,1.44+h,-5.65-j*.33,'steel');
+    }
+    box(.08,.08,4.42,d*2.54,3.48,-7.6,'bronze',{rx:.464});
+    for(let k=0;k<6;k++) box(.05,.98,.05,d*2.54,2.1+.33*k,-5.8-.66*k,'steel');
+  }
+  box(5.24,1.98,2.3,0,2.43,-10.73,'concrete');
+  for(const d of [-1,1]) kit.collide(d*2.55,-8.68,.1,6,2.8,{baseOffset:1.44});
+  sign('ENGINEERING','BAINER HALL',3.5,.65,0,4.72,-11.7,{bg:'#173650'});
   for(let i=-11;i<=11;i++){
     const x=i*1.53;
-    box(1.44,3.81,.1,x,3.48,.54,'teal');
-    box(1.42,3.81,.08,x,3.48,.64,'glass');
-    box(.064,4.05,.16,x+.76,3.52,.64,'bronze');
+    if(i!==0) box(1.52,3.96,.044,x,3.47,.64,'clearGlass',solid);
+    else box(1.52,1.21,.044,x,4.86,.64,'clearGlass');
+    for(const side of [-1,1]) box(.052,4.05,.16,x+side*.76,3.52,.64,'bronze');
     box(1.55,.083,.16,x,4.21,.68,'bronze');
-    if(Math.abs(i)<=1){
-      box(1.51,.1,.19,x,2.55,.78,'steel');
-      box(.057,.62,.1,x+.54,2.6,.79,'white');
-    }
+    if(Math.abs(i)===1) box(1.51,.1,.19,x,2.55,.78,'steel');
   }
   box(36.1,8.42,4.47,0,9.79,1.86,'stuccoTrim',solid);
   box(36.98,.38,5.86,0,14.12,2.27,'white');
