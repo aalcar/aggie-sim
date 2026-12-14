@@ -995,7 +995,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
     })(),
     heatStars: 0,
     gpsPin: /** @type {{ id: string, name: string, x: number, z: number } | null} */ (null),
-    radio: { playing: false, mode: 'AUTO', trackName: 'KDVS 90.3 FM' },
+    radio: { playing: false, mode: 'AUTO', trackName: 'KDVS 90.3 FM', isLiveStream: false, streamStatus: '' },
     stuntStats: { tokens: 0, cows: 0, points: 0 },
     garage: {
       ownedBikes: /** @type {Set<string>} */ (new Set(['RUSTY_SINGLE'])),
@@ -1174,6 +1174,13 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           <div class="ap-card-sub">Bet Win &amp; Exacta on Davis racers!</div>
         </button>
       </div>
+      <button type="button" class="ap-card ap-card--click" data-ap-casino-open="PLINKO" style="border-color:rgba(255,191,0,0.42);background:linear-gradient(135deg,rgba(255,191,0,0.12),rgba(236,72,153,0.1));">
+        <div class="ap-card-head">
+          <span class="ap-card-title">🐴 Horse Plinko</span>
+          <span class="ap-pill ap-pill--gold">1,000×</span>
+        </div>
+        <div class="ap-card-sub">Drop Gunrock Mustangs down 8/12/16 pyramid pegs!</div>
+      </button>
 
       <div class="ap-section-label">Silo Sub-Basement Slot Cabinets</div>
       <button type="button" class="ap-card ap-card--click" data-ap-slot="${crazy.id}">
@@ -1938,7 +1945,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           ${state.muted ? '🔇 Audio: Muted' : '🔊 Audio: On'}
         </button>
         <button type="button" class="ap-btn ${state.radio.playing ? 'ap-btn--radio-on' : 'ap-btn--ghost'}" data-ap-radio title="${escHtml(state.radio.trackName || 'KDVS 90.3 FM')}">
-          ${state.radio.playing ? '📻 KDVS: On' : '📻 KDVS 90.3 FM'}
+          ${state.radio.playing ? (state.radio.isLiveStream ? '🔴 LIVE 90.3 FM' : '📻 KDVS: On') : '📻 KDVS 90.3 FM'}
         </button>
       </div>
       <div class="ap-row-2">
@@ -1950,9 +1957,16 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         </button>
       </div>
       ${state.radio.playing ? `
-        <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="width:100%;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
-          🔀 Station: ${escHtml(state.radio.mode || 'AUTO')} · ${escHtml(state.radio.trackName)}
-        </button>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="ap-btn ap-btn--ghost ap-btn--sm" style="flex:1;min-width:0;" data-ap-radio-cycle title="Cycle KDVS 90.3 FM station vibe">
+            ${state.radio.isLiveStream
+              ? `🔴 LIVE 90.3 FM · ${escHtml(state.radio.streamStatus || state.radio.trackName || 'kdvs.org')}`
+              : `🔀 Station: ${escHtml(state.radio.mode || 'AUTO')} · ${escHtml(state.radio.trackName)}`}
+          </button>
+          ${state.radio.isLiveStream
+            ? `<a href="https://kdvs.org/" target="_blank" rel="noopener noreferrer" style="color:#ffbf00;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,191,0,0.4);background:rgba(255,191,0,0.12);">kdvs.org ↗</a>`
+            : ''}
+        </div>
       ` : ''}
 
       ${cowLm ? `
@@ -1982,6 +1996,7 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
           <button type="button" class="ap-casino-mini" data-ap-casino-open="CRASH">🚀 Crash</button>
           <button type="button" class="ap-casino-mini" data-ap-slot="COW_JACKPOT">🐄 Jackpot</button>
           <button type="button" class="ap-casino-mini ap-casino-mini--derby" data-ap-casino-open="DERBY">🏇 Cow &amp; Dachshund Derby</button>
+          <button type="button" class="ap-casino-mini ap-casino-mini--derby" data-ap-casino-open="PLINKO">🐴 Horse Plinko (1,000×)</button>
         </div>
       </div>
 
@@ -2910,6 +2925,8 @@ export function createPhone({ bus = DavisBus, audio, onJumpTo2AM } = {}) {
         playing: Boolean(d.enabled ?? d.playing ?? d.active ?? d.isPlaying),
         mode: d.mode || 'AUTO',
         trackName: d.trackName || d.track || d.title || 'KDVS 90.3 FM',
+        isLiveStream: Boolean(d.isLiveStream),
+        streamStatus: typeof d.streamStatus === 'string' ? d.streamStatus : '',
       };
       if (state.open && state.tab === 'davis') renderDavisTab();
     }),

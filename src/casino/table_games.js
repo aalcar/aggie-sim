@@ -18,6 +18,24 @@ export const ROULETTE_RED_NUMS = new Set([
   1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
 ]);
 
+export const PLINKO_MULTIPLIERS = Object.freeze({
+  8: Object.freeze({
+    LOW: Object.freeze([5.6, 2.1, 1.1, 1.0, 0.5, 1.0, 1.1, 2.1, 5.6]),
+    MEDIUM: Object.freeze([13, 3.0, 1.3, 0.7, 0.4, 0.7, 1.3, 3.0, 13]),
+    HIGH: Object.freeze([29, 4.0, 1.5, 0.3, 0.2, 0.3, 1.5, 4.0, 29]),
+  }),
+  12: Object.freeze({
+    LOW: Object.freeze([10, 3.0, 1.6, 1.4, 1.1, 1.0, 0.5, 1.0, 1.1, 1.4, 1.6, 3.0, 10]),
+    MEDIUM: Object.freeze([33, 11, 4.0, 2.0, 1.1, 0.6, 0.3, 0.6, 1.1, 2.0, 4.0, 11, 33]),
+    HIGH: Object.freeze([170, 24, 8.1, 2.0, 0.7, 0.2, 0.2, 0.2, 0.7, 2.0, 8.1, 24, 170]),
+  }),
+  16: Object.freeze({
+    LOW: Object.freeze([16, 9.0, 2.0, 1.4, 1.4, 1.2, 1.1, 1.0, 0.5, 1.0, 1.1, 1.2, 1.4, 1.4, 2.0, 9.0, 16]),
+    MEDIUM: Object.freeze([110, 41, 10, 5.0, 3.0, 1.5, 1.0, 0.5, 0.3, 0.5, 1.0, 1.5, 3.0, 5.0, 10, 41, 110]),
+    HIGH: Object.freeze([1000, 130, 26, 9.0, 4.0, 2.0, 0.2, 0.2, 0.2, 0.2, 0.2, 2.0, 4.0, 9.0, 26, 130, 1000]),
+  }),
+});
+
 const SUITS = Object.freeze(['♠', '♥', '♦', '♣']);
 const RANK_LABELS = Object.freeze({
   2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9',
@@ -740,6 +758,50 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
     message: 'Pick a champion Cow or Dachshund & back WIN / PLACE / EXACTA!',
   };
 
+  // ---------------- 7. GUNROCK HORSE PLINKO ----------------
+  /**
+   * @type {{
+   *   rows: 8 | 12 | 16,
+   *   risk: 'LOW' | 'MEDIUM' | 'HIGH',
+   *   count: 1 | 3 | 5,
+   *   bet: number,
+   *   buckets: readonly number[],
+   *   dropBatchId: number,
+   *   lastDrops: Array<{ path: number[], bucketIndex: number, multiplier: number, payout: number, bet: number }>,
+   *   lastTotalBet: number,
+   *   lastTotalPayout: number,
+   *   bestMultiplier: number,
+   *   history: Array<{ bucketIndex: number, multiplier: number, payout: number, bet: number }>,
+   *   message: string,
+   * }}
+   */
+  const plinko = {
+    rows: 12,
+    risk: 'MEDIUM',
+    count: 1,
+    bet: 25,
+    buckets: PLINKO_MULTIPLIERS[12].MEDIUM,
+    dropBatchId: 0,
+    lastDrops: [],
+    lastTotalBet: 0,
+    lastTotalPayout: 0,
+    bestMultiplier: 0,
+    history: [],
+    message: 'Drop Gunrock the Mustang down the pyramid pegs — up to 1,000x!',
+  };
+
+  /** @param {any} cfg */
+  function applyPlinkoConfig(cfg = {}) {
+    const r = Number(cfg?.rows);
+    if (r === 8 || r === 12 || r === 16) plinko.rows = r;
+    const riskRaw = String(cfg?.risk || '').toUpperCase();
+    if (riskRaw === 'LOW' || riskRaw === 'MEDIUM' || riskRaw === 'HIGH') plinko.risk = riskRaw;
+    const cnt = Number(cfg?.count);
+    if (cnt === 1 || cnt === 3 || cnt === 5) plinko.count = cnt;
+    if (cfg?.bet != null) plinko.bet = clampBet(cfg.bet, 5, 500);
+    plinko.buckets = PLINKO_MULTIPLIERS[plinko.rows][plinko.risk];
+  }
+
   function getSnapshot(lastEventGame = '') {
     return {
       lastEventGame,
@@ -764,6 +826,12 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
         runners: [...derby.runners],
         order: [...derby.order],
         keyframes: derby.keyframes ? derby.keyframes.map((curve) => [...curve]) : null,
+      },
+      plinko: {
+        ...plinko,
+        buckets: [...plinko.buckets],
+        lastDrops: plinko.lastDrops.map((d) => ({ ...d, path: [...d.path] })),
+        history: plinko.history.map((h) => ({ ...h })),
       },
     };
   }
@@ -1204,6 +1272,60 @@ export function createTableGames({ rng = Math.random, wallet, onWager, onBroke, 
         return getSnapshot('DERBY');
       }
       return getSnapshot('DERBY');
+    }
+
+    // ---- GUNROCK HORSE PLINKO ----
+    if (game === 'PLINKO') {
+      if (action === 'SET_CONFIG') {
+        applyPlinkoConfig(req);
+        plinko.lastDrops = [];
+        return getSnapshot('PLINKO');
+      }
+
+      if (action === 'DROP') {
+        applyPlinkoConfig(req);
+        const totalBet = plinko.bet * plinko.count;
+        if (!spendOrBroke(totalBet, 'PLINKO')) {
+          plinko.lastDrops = [];
+          plinko.lastTotalBet = 0;
+          plinko.lastTotalPayout = 0;
+          plinko.bestMultiplier = 0;
+          return getSnapshot('PLINKO');
+        }
+
+        const drops = [];
+        let totalPayout = 0;
+        let bestMultiplier = 0;
+        const newHist = [];
+        for (let i = 0; i < plinko.count; i++) {
+          const path = [];
+          let bucketIndex = 0;
+          for (let r = 0; r < plinko.rows; r++) {
+            const step = rng() < 0.5 ? 0 : 1;
+            path.push(step);
+            bucketIndex += step;
+          }
+          const multiplier = plinko.buckets[bucketIndex] ?? 0;
+          const payout = Math.round(plinko.bet * multiplier);
+          totalPayout += payout;
+          if (multiplier > bestMultiplier) bestMultiplier = multiplier;
+          drops.push({ path, bucketIndex, multiplier, payout, bet: plinko.bet });
+          newHist.push({ bucketIndex, multiplier, payout, bet: plinko.bet });
+        }
+
+        if (totalPayout > 0) wallet.add(totalPayout);
+        plinko.history = [...newHist.toReversed(), ...plinko.history].slice(0, 15);
+        plinko.dropBatchId += 1;
+        plinko.lastDrops = drops;
+        plinko.lastTotalBet = totalBet;
+        plinko.lastTotalPayout = totalPayout;
+        plinko.bestMultiplier = bestMultiplier;
+        plinko.message = totalPayout >= totalBet
+          ? `🐴 GUNROCK HIT ${bestMultiplier}×! +$${totalPayout.toLocaleString()} AggieBucks!`
+          : `🐴 Dropped ${plinko.count}× Mustang${plinko.count > 1 ? 's' : ''} (${bestMultiplier}× best) — Returned $${totalPayout.toLocaleString()}`;
+        return getSnapshot('PLINKO');
+      }
+      return getSnapshot('PLINKO');
     }
 
     return getSnapshot(game);

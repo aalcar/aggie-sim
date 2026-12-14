@@ -1,12 +1,14 @@
 /**
  * KDVS 90.3 FM — Davis Campus Radio
- * Zero-asset 100% procedural WebAudio adaptive soundtrack station for Aggie Simulator.
+ * Real-life KDVS 90.3 FM live Icecast stream with automatic zero-asset
+ * procedural WebAudio adaptive soundtrack backup for Aggie Simulator.
  *
  * Dynamically adapts to DavisBus (`time:tick` and `heat:change`) or manual station cycling:
+ *  - LIVE_FM:   KDVS 90.3 FM Live Stream (kdvs.org) with automatic synth fallback if offline
+ *  - AUTO:      Automatic procedural selection from heatStars & robbery window
  *  - CHILL:     Yolo Golden Hour Groove (104 BPM lo-fi Rhodes Fmaj7-Em7-Dm7-Cmaj7 + funk bass + dusty drums)
  *  - SYNTHWAVE: 2:00 AM G Street Heist Synthwave (118 BPM pulsing minor arp + sub-bass + crisp hats)
  *  - CHASE:     Davis PD Pursuit Breakbeat (136 BPM driving bass + punchy breakbeat + tension stabs)
- *  - AUTO:      Automatic selection from heatStars & robbery window
  *
  * Starts OFF by default so headless smoke tests stay silent.
  * Strictly obeys Google H5 Games policy (`ads:showing`) and `audio:mute`.
@@ -14,13 +16,26 @@
 import { DavisBus, CLOCK_CONFIG } from '../../contracts/WORLD_CONTRACT.js';
 
 export const STATION_NAME = 'KDVS 90.3 FM — Davis Campus Radio';
+export const KDVS_WEBSITE_URL = 'https://kdvs.org/';
+export const KDVS_LIVE_STREAMS = Object.freeze([
+  'https://listen.kdvs.org/listen',
+  'https://listen.kdvs.org/kdvs128',
+  'https://archives.kdvs.org/stream',
+]);
 
 const MASTER_GAIN = 0.14;
+const LIVE_STREAM_VOLUME = 0.72;
+const LIVE_WATCHDOG_MS = 6000;
 const LOOKAHEAD_MS = 25;
 const SCHEDULE_AHEAD_SEC = 0.12;
-const STATION_MODES = ['AUTO', 'CHILL', 'SYNTHWAVE', 'CHASE'];
+const STATION_MODES = ['LIVE_FM', 'AUTO', 'CHILL', 'SYNTHWAVE', 'CHASE'];
 
 const TRACKS = Object.freeze({
+  LIVE_FM: {
+    id: 'LIVE_FM',
+    name: 'KDVS 90.3 FM Live (kdvs.org)',
+    bpm: 0,
+  },
   CHILL: {
     id: 'CHILL',
     name: 'Yolo Golden Hour Groove',
@@ -109,8 +124,17 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   let noiseBuffer = null;
 
   let enabled = false;
-  let stationMode = 'AUTO'; // 'AUTO' | 'CHILL' | 'SYNTHWAVE' | 'CHASE'
-  let activeTrackId = 'CHILL';
+  let stationMode = 'LIVE_FM'; // 'LIVE_FM' | 'AUTO' | 'CHILL' | 'SYNTHWAVE' | 'CHASE'
+  let activeTrackId = 'LIVE_FM';
+
+  let streamIndex = 0;
+  /** @type {'off' | 'connecting' | 'live' | 'fallback'} */
+  let streamStatus = 'off';
+  let liveFallbackActive = false;
+  /** @type {HTMLAudioElement | null} */
+  let liveAudioEl = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let liveWatchdogTimer = null;
 
   let heatStars = 0;
   let isRobberyWindow = false;
@@ -127,7 +151,15 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     ? (window.AudioContext || /** @type {Window & { webkitAudioContext?: typeof AudioContext }} */ (window).webkitAudioContext)
     : null;
 
+  const isLiveModeActive = () => stationMode === 'LIVE_FM' && !liveFallbackActive;
+
   function resolveActiveTrackId() {
+    if (stationMode === 'LIVE_FM') {
+      if (!liveFallbackActive) return 'LIVE_FM';
+      if (heatStars >= 2) return 'CHASE';
+      if (isRobberyWindow) return 'SYNTHWAVE';
+      return 'CHILL';
+    }
     if (stationMode !== 'AUTO') return stationMode;
     if (heatStars >= 2) return 'CHASE';
     if (isRobberyWindow) return 'SYNTHWAVE';
@@ -139,19 +171,30 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   }
 
   function getTrackName() {
+    if (isLiveModeActive()) {
+      if (streamStatus === 'connecting') {
+        return 'Tuning 90.3 FM Live (kdvs.org)…';
+      }
+      return '90.3 FM LIVE — Freeform UC Davis (kdvs.org)';
+    }
     return getTrackMeta().name;
   }
 
   function emitState() {
     if (disposed) return;
     const track = getTrackMeta();
+    const trackName = getTrackName();
     bus.emit('radio:state', {
       enabled,
       mode: stationMode,
       activeMode: track.id,
-      trackName: track.name,
+      trackName,
       station: STATION_NAME,
       bpm: track.bpm,
+      isLiveStream: isLiveModeActive(),
+      streamStatus,
+      streamUrl: KDVS_LIVE_STREAMS[streamIndex] || KDVS_LIVE_STREAMS[0],
+      websiteUrl: KDVS_WEBSITE_URL,
     });
   }
 
@@ -218,11 +261,162 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     timerId = setInterval(schedulerTick, LOOKAHEAD_MS);
   }
 
+  function clearWatchdog() {
+    if (liveWatchdogTimer !== null) {
+      clearTimeout(liveWatchdogTimer);
+      liveWatchdogTimer = null;
+    }
+  }
+
+  function stopLiveStream() {
+    clearWatchdog();
+    if (!liveAudioEl) return;
+    try {
+      liveAudioEl.pause();
+      liveAudioEl.removeAttribute('src');
+      liveAudioEl.load();
+    } catch {
+      /* ignore HTMLAudioElement teardown errors */
+    }
+  }
+
+  function armWatchdog(delayMs = LIVE_WATCHDOG_MS) {
+    clearWatchdog();
+    liveWatchdogTimer = setTimeout(() => {
+      liveWatchdogTimer = null;
+      if (shouldPlayAudio() && isLiveModeActive()) {
+        tryNextStreamOrFallback();
+      }
+    }, delayMs);
+  }
+
+  function ensureLiveAudio() {
+    if (disposed || typeof Audio === 'undefined') return null;
+    if (liveAudioEl) return liveAudioEl;
+
+    const el = new Audio();
+    el.preload = 'none';
+
+    el.addEventListener('playing', () => {
+      if (!shouldPlayAudio() || !isLiveModeActive()) return;
+      clearWatchdog();
+      if (streamStatus !== 'live') {
+        streamStatus = 'live';
+        emitState();
+      }
+    });
+
+    el.addEventListener('error', () => {
+      if (!shouldPlayAudio() || !isLiveModeActive() || !el.getAttribute('src')) return;
+      clearWatchdog();
+      tryNextStreamOrFallback();
+    });
+
+    const onStreamInterrupt = () => {
+      if (!shouldPlayAudio() || !isLiveModeActive() || !el.getAttribute('src')) return;
+      if (liveWatchdogTimer === null) {
+        armWatchdog(LIVE_WATCHDOG_MS);
+      }
+    };
+    el.addEventListener('stalled', onStreamInterrupt);
+    el.addEventListener('ended', onStreamInterrupt);
+
+    liveAudioEl = el;
+    return liveAudioEl;
+  }
+
+  /** @param {string} [reasonToast] */
+  function fallbackToSynth(reasonToast) {
+    if (disposed) return;
+    clearWatchdog();
+    stopLiveStream();
+    liveFallbackActive = true;
+    streamStatus = 'fallback';
+    activeTrackId = resolveActiveTrackId();
+    currentStep = 0;
+
+    if (shouldPlayAudio()) {
+      const ac = ensureContext();
+      if (ac) {
+        if (ac.state === 'suspended') {
+          ac.resume().catch(() => {});
+        }
+        rampMasterGain(MASTER_GAIN, 0.35);
+        startScheduler();
+      }
+    }
+
+    bus.emit('toast', {
+      text: reasonToast || '📻 KDVS 90.3 FM live stream offline — playing KDVS Synth Backup',
+      tone: 'info',
+    });
+    emitState();
+  }
+
+  function tryNextStreamOrFallback() {
+    if (disposed || !shouldPlayAudio() || !isLiveModeActive()) return;
+    streamIndex += 1;
+    if (streamIndex < KDVS_LIVE_STREAMS.length) {
+      startLiveStream();
+    } else {
+      fallbackToSynth();
+    }
+  }
+
+  function startLiveStream() {
+    if (disposed || !shouldPlayAudio() || !isLiveModeActive()) return;
+
+    stopScheduler();
+    rampMasterGain(0, 0.05);
+
+    const el = ensureLiveAudio();
+    if (!el) {
+      fallbackToSynth();
+      return;
+    }
+
+    if (streamIndex >= KDVS_LIVE_STREAMS.length) {
+      fallbackToSynth();
+      return;
+    }
+
+    streamStatus = 'connecting';
+    const targetSrc = `${KDVS_LIVE_STREAMS[streamIndex]}?t=${Date.now()}`;
+    el.volume = LIVE_STREAM_VOLUME;
+    el.src = targetSrc;
+    emitState();
+
+    armWatchdog(LIVE_WATCHDOG_MS);
+
+    try {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          if (!shouldPlayAudio() || !isLiveModeActive()) return;
+          if (el.getAttribute('src') !== targetSrc) return;
+          if (err && err.name === 'AbortError') return;
+          clearWatchdog();
+          if (err && err.name === 'NotAllowedError') {
+            fallbackToSynth('📻 Browser blocked live stream autoplay — playing KDVS Synth Backup');
+            return;
+          }
+          tryNextStreamOrFallback();
+        });
+      }
+    } catch {
+      clearWatchdog();
+      tryNextStreamOrFallback();
+    }
+  }
+
   function syncPlaybackState(fadeSec = 0.3) {
     if (disposed) return;
 
     if (adShowing || muted) {
+      const prevStatus = streamStatus;
+      stopLiveStream();
       stopScheduler();
+      streamStatus = 'off';
       if (ctx && masterGain) {
         // Immediate clean mute for Google H5 ad compliance
         rampMasterGain(0, 0.03);
@@ -232,11 +426,14 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
           /* ignore */
         }
       }
+      if (prevStatus !== streamStatus) emitState();
       return;
     }
 
     if (!enabled) {
+      stopLiveStream();
       stopScheduler();
+      streamStatus = 'off';
       if (ctx && masterGain) {
         rampMasterGain(0, fadeSec);
         const capturedCtx = ctx;
@@ -250,6 +447,13 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     }
 
     // Active playback
+    if (isLiveModeActive()) {
+      startLiveStream();
+      return;
+    }
+
+    stopLiveStream();
+    streamStatus = liveFallbackActive ? 'fallback' : 'off';
     const ac = ensureContext();
     if (!ac) return;
     if (ac.state === 'suspended') {
@@ -618,12 +822,13 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
   }
 
   function schedulerTick() {
-    if (!shouldPlayAudio() || !ctx) return;
+    if (!shouldPlayAudio() || !ctx || isLiveModeActive()) return;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
       return;
     }
     const track = getTrackMeta();
+    if (!track.bpm) return;
     const stepSec = 60 / track.bpm / 4;
 
     // Catch up cleanly if tab was backgrounded
@@ -649,11 +854,11 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
       activeTrackId = nextTrack;
       // Align cleanly to start of a phrase when switching energy modes
       currentStep = 0;
-      if (ctx && shouldPlayAudio()) {
+      if (ctx && shouldPlayAudio() && !isLiveModeActive()) {
         // Gentle brief dip on track switch so transitions feel smooth
         rampMasterGain(MASTER_GAIN * 0.45, 0.08);
         setTimeout(() => {
-          if (shouldPlayAudio()) rampMasterGain(MASTER_GAIN, 0.28);
+          if (shouldPlayAudio() && !isLiveModeActive()) rampMasterGain(MASTER_GAIN, 0.28);
         }, 90);
       }
     }
@@ -686,12 +891,50 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     return enabled;
   }
 
+  /** @param {string} mode */
+  function setMode(mode) {
+    if (disposed) return getTrackName();
+    const next = String(mode || '').toUpperCase();
+    if (!STATION_MODES.includes(next)) return getTrackName();
+    const prevTrack = activeTrackId;
+    const prevWasLive = isLiveModeActive();
+    stationMode = next;
+    if (next === 'LIVE_FM') {
+      liveFallbackActive = false;
+      streamIndex = 0;
+    } else {
+      liveFallbackActive = false;
+    }
+    streamStatus = 'off';
+    activeTrackId = resolveActiveTrackId();
+    if (activeTrackId !== prevTrack || next === 'LIVE_FM') {
+      currentStep = 0;
+    }
+
+    if (shouldPlayAudio()) {
+      if (isLiveModeActive() || prevWasLive || timerId === null) {
+        syncPlaybackState(0.25);
+      } else if (activeTrackId !== prevTrack && ctx) {
+        rampMasterGain(MASTER_GAIN * 0.45, 0.08);
+        setTimeout(() => {
+          if (shouldPlayAudio() && !isLiveModeActive()) {
+            rampMasterGain(MASTER_GAIN, 0.28);
+          }
+        }, 90);
+      }
+    } else {
+      stopLiveStream();
+    }
+
+    emitState();
+    return getTrackName();
+  }
+
   function cycleStation() {
     if (disposed) return getTrackName();
     const idx = STATION_MODES.indexOf(stationMode);
-    stationMode = STATION_MODES[(idx + 1) % STATION_MODES.length];
-    refreshTrack(true);
-    return getTrackName();
+    const nextMode = STATION_MODES[(idx + 1) % STATION_MODES.length];
+    return setMode(nextMode);
   }
 
   // ---------- DavisBus Wiring ----------
@@ -733,6 +976,15 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     bus.on('radio:cycle', () => {
       cycleStation();
     }),
+
+    bus.on('radio:setMode', (d) => {
+      if (typeof d?.mode === 'string') {
+        setMode(d.mode);
+      }
+      if (typeof d?.enabled === 'boolean') {
+        setEnabled(d.enabled);
+      }
+    }),
   ];
 
   return {
@@ -741,11 +993,17 @@ export function createRadio({ bus = DavisBus, audio = null } = {}) {
     isEnabled,
     getTrackName,
     cycleStation,
+    setMode,
     getMode: () => stationMode,
     getActiveTrackId: () => activeTrackId,
+    getStreamStatus: () => streamStatus,
+    isLiveStream: () => isLiveModeActive(),
     dispose() {
       disposed = true;
       enabled = false;
+      streamStatus = 'off';
+      stopLiveStream();
+      liveAudioEl = null;
       stopScheduler();
       offs.forEach((off) => off());
       if (ctx) {

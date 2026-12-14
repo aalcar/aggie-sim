@@ -33,6 +33,257 @@ const DICE_OPTIONS = Object.freeze([
 const DERBY_CHIPS = Object.freeze([10, 25, 50, 100, 250, 500]);
 const DERBY_RACE_DURATION_MS = 2800;
 
+const PLINKO_CHIPS = Object.freeze([5, 10, 25, 50, 100, 250]);
+const PLINKO_ENTRY_MS = 85;
+const PLINKO_STEP_MS = 115;
+const PLINKO_STAGGER_MS = 110;
+
+/** @param {number} mult */
+function plinkoBucketStyle(mult) {
+  if (mult >= 20) return { bg: '#9f1239', border: '#fb7185', text: '#ffe4e6', glow: 'rgba(251, 113, 133, 0.85)' };
+  if (mult >= 5) return { bg: '#b45309', border: '#fbbf24', text: '#fef3c7', glow: 'rgba(251, 191, 36, 0.85)' };
+  if (mult >= 1.4) return { bg: '#854d0e', border: '#facc15', text: '#fef08a', glow: 'rgba(250, 204, 21, 0.75)' };
+  if (mult >= 1.0) return { bg: '#065f46', border: '#34d399', text: '#d1fae5', glow: 'rgba(52, 211, 153, 0.75)' };
+  return { bg: '#1e293b', border: '#64748b', text: '#cbd5e1', glow: 'rgba(148, 163, 184, 0.55)' };
+}
+
+/**
+ * @param {number} rows
+ * @param {number} width
+ * @param {number} height
+ */
+function plinkoBoardMetrics(rows, width, height) {
+  const centerX = width * 0.5;
+  const dx = Math.min(48, (width - 56) / (rows + 1));
+  const startY = 20;
+  const firstRowY = 54;
+  const lastRowY = height - 68;
+  const dy = rows > 1 ? (lastRowY - firstRowY) / (rows - 1) : 24;
+  const bucketY = height - 46;
+  const bucketH = 28;
+  const pegR = rows >= 16 ? 3.3 : rows >= 12 ? 4.1 : 5.0;
+  return { centerX, dx, dy, startY, firstRowY, lastRowY, bucketY, bucketH, pegR };
+}
+
+/**
+ * @param {ReturnType<typeof plinkoBoardMetrics>} m
+ * @param {number} row
+ * @param {number} col
+ */
+function plinkoPegPos(m, row, col) {
+  const count = row + 3;
+  return {
+    x: m.centerX + (col - (count - 1) * 0.5) * m.dx,
+    y: m.firstRowY + row * m.dy,
+  };
+}
+
+/**
+ * @param {ReturnType<typeof plinkoBoardMetrics>} m
+ * @param {number} rows
+ * @param {number} bucketIndex
+ */
+function plinkoBucketX(m, rows, bucketIndex) {
+  return m.centerX + (bucketIndex - rows * 0.5) * m.dx;
+}
+
+/**
+ * @param {any} ball
+ * @param {number} nowMs
+ */
+function plinkoSampleBall(ball, nowMs) {
+  const elapsed = nowMs - ball.startTimeMs;
+  const m = plinkoBoardMetrics(ball.rows, 560, 360);
+  if (elapsed <= 0) {
+    return { x: m.centerX, y: m.startY, tilt: 0, rowHit: -1, finished: false };
+  }
+  if (elapsed < PLINKO_ENTRY_MS) {
+    const u = elapsed / PLINKO_ENTRY_MS;
+    return {
+      x: m.centerX,
+      y: m.startY + (m.firstRowY - m.startY) * (u * u),
+      tilt: 0,
+      rowHit: -1,
+      finished: false,
+    };
+  }
+  const dropElapsed = elapsed - PLINKO_ENTRY_MS;
+  const totalDropMs = ball.rows * PLINKO_STEP_MS;
+  if (dropElapsed >= totalDropMs) {
+    return {
+      x: plinkoBucketX(m, ball.rows, ball.bucketIndex),
+      y: m.bucketY + m.bucketH * 0.45,
+      tilt: 0,
+      rowHit: ball.rows - 1,
+      finished: true,
+    };
+  }
+  const segFloat = dropElapsed / PLINKO_STEP_MS;
+  const r = Math.min(ball.rows - 1, Math.floor(segFloat));
+  const u = segFloat - r;
+  let rightsBefore = 0;
+  for (let i = 0; i < r; i++) rightsBefore += ball.path[i] || 0;
+  const dir = ball.path[r] ? 1 : -1;
+  const x0 = m.centerX + (rightsBefore - r * 0.5) * m.dx;
+  const x1 = x0 + dir * 0.5 * m.dx;
+  const y0 = m.firstRowY + r * m.dy;
+  const y1 = r === ball.rows - 1 ? m.bucketY + 4 : m.firstRowY + (r + 1) * m.dy;
+  const smoothX = u * u * (3 - 2 * u);
+  const bounceLift = Math.sin(u * Math.PI) * (m.dy * 0.36);
+  return {
+    x: x0 + (x1 - x0) * smoothX,
+    y: y0 + (y1 - y0) * (u * u) - bounceLift,
+    tilt: dir * Math.sin(u * Math.PI) * 0.42,
+    rowHit: r,
+    finished: false,
+  };
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} rows
+ * @param {readonly number[]} buckets
+ * @param {Array<any>} balls
+ * @param {Array<{ x: number, y: number, createdAt: number }>} ripples
+ * @param {Array<{ bucketIndex: number, rows: number, multiplier: number, createdAt: number }>} bucketGlows
+ * @param {Array<{ x: number, y: number, text: string, color: string, createdAt: number }>} popups
+ * @param {number} nowMs
+ */
+function drawPlinkoCanvas(ctx, width, height, rows, buckets, balls, ripples, bucketGlows, popups, nowMs) {
+  ctx.clearRect(0, 0, width, height);
+
+  const grad = ctx.createRadialGradient(width * 0.5, height * 0.25, 20, width * 0.5, height * 0.55, width * 0.72);
+  grad.addColorStop(0, '#1e1638');
+  grad.addColorStop(0.65, '#0f1024');
+  grad.addColorStop(1, '#070914');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  const m = plinkoBoardMetrics(rows, width, height);
+
+  // Top Mustang drop chute
+  ctx.fillStyle = 'rgba(255, 191, 0, 0.22)';
+  ctx.strokeStyle = '#ffbf00';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(m.centerX - 18, 6, 36, 18, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Peg-bounce ripple rings
+  for (let i = 0; i < ripples.length; i++) {
+    const rp = ripples[i];
+    const age = (nowMs - rp.createdAt) / 340;
+    if (age < 0 || age >= 1) continue;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 214, 70, ${(1 - age) * 0.75})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, m.pegR + age * 14, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Pyramid pegs (row + 3 per row)
+  ctx.save();
+  ctx.fillStyle = '#fde68a';
+  ctx.shadowColor = 'rgba(255, 191, 0, 0.75)';
+  ctx.shadowBlur = 7;
+  for (let r = 0; r < rows; r++) {
+    const count = r + 3;
+    for (let c = 0; c < count; c++) {
+      const p = plinkoPegPos(m, r, c);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, m.pegR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Color-coded multiplier buckets along the bottom
+  const bucketW = Math.max(18, m.dx - 3);
+  const fontSize = rows >= 16 ? 9 : rows >= 12 ? 10 : 11;
+  ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let b = 0; b < buckets.length; b++) {
+    const mult = buckets[b];
+    const st = plinkoBucketStyle(mult);
+    const bx = plinkoBucketX(m, rows, b);
+    let bounceY = 0;
+    let glowAlpha = 0;
+    for (let g = 0; g < bucketGlows.length; g++) {
+      const bg = bucketGlows[g];
+      if (bg.rows === rows && bg.bucketIndex === b) {
+        const age = (nowMs - bg.createdAt) / 620;
+        if (age >= 0 && age < 1) {
+          bounceY = Math.max(bounceY, Math.sin(age * Math.PI) * 5);
+          glowAlpha = Math.max(glowAlpha, 1 - age);
+        }
+      }
+    }
+    ctx.save();
+    if (glowAlpha > 0) {
+      ctx.shadowColor = st.glow;
+      ctx.shadowBlur = 16 * glowAlpha;
+    }
+    ctx.fillStyle = st.bg;
+    ctx.strokeStyle = glowAlpha > 0 ? '#ffffff' : st.border;
+    ctx.lineWidth = glowAlpha > 0 ? 2 : 1.25;
+    ctx.beginPath();
+    ctx.roundRect(bx - bucketW * 0.5, m.bucketY + bounceY, bucketW, m.bucketH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = st.text;
+    const label = mult >= 100 ? `${mult}x` : `${mult}×`;
+    ctx.fillText(label, bx, m.bucketY + m.bucketH * 0.5 + bounceY, bucketW - 2);
+    ctx.restore();
+  }
+
+  // Tumbling Mustang horses
+  const horseSize = rows >= 16 ? 16 : rows >= 12 ? 18 : 21;
+  for (let i = 0; i < balls.length; i++) {
+    const ball = balls[i];
+    if (ball.done) continue;
+    const s = plinkoSampleBall(ball, nowMs);
+    if (nowMs < ball.startTimeMs) continue;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.fillStyle = 'rgba(255, 191, 0, 0.32)';
+    ctx.shadowColor = '#ffbf00';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(0, 0, horseSize * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.rotate(s.tilt);
+    ctx.font = `${horseSize}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🐴', 0, 1);
+    ctx.restore();
+  }
+
+  // Floating +$Payout popups
+  ctx.font = '900 13px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (let i = 0; i < popups.length; i++) {
+    const pop = popups[i];
+    const age = (nowMs - pop.createdAt) / 920;
+    if (age < 0 || age >= 1) continue;
+    ctx.save();
+    ctx.globalAlpha = 1 - age;
+    ctx.fillStyle = '#09101d';
+    ctx.fillText(pop.text, pop.x + 1, pop.y - age * 34 + 1);
+    ctx.fillStyle = pop.color;
+    ctx.fillText(pop.text, pop.x, pop.y - age * 34);
+    ctx.restore();
+  }
+}
+
 /** @param {number} winOdds */
 function derbyPlaceOdds(winOdds) {
   return Math.max(1.4, Number((winOdds * 0.48).toFixed(2)));
@@ -257,6 +508,14 @@ function injectStyles() {
     }
     .tg-derby-badge--1 { background: #ffbf00; color: #09101d; }
     .tg-derby-badge--2 { background: #38bdf8; color: #09101d; }
+    .tg-plinko-stage {
+      position: relative; border-radius: 14px; overflow: hidden;
+      border: 1.5px solid rgba(255, 191, 0, 0.35); background: #070914;
+      display: flex; justify-content: center;
+    }
+    .tg-plinko-canvas {
+      display: block; width: 100%; max-width: 560px; height: auto; aspect-ratio: 560 / 360;
+    }
   `;
   document.head.appendChild(s);
 }
@@ -294,6 +553,25 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
   let derbyAnimRaceId = 0;
   let derbyAnimStartMs = 0;
   let derbyAnimating = false;
+
+  const localPlinko = {
+    rows: /** @type {8 | 12 | 16} */ (12),
+    risk: /** @type {'LOW' | 'MEDIUM' | 'HIGH'} */ ('MEDIUM'),
+    count: /** @type {1 | 3 | 5} */ (1),
+    bet: 25,
+  };
+  let plinkoSyncedOnce = false;
+  let lastPlinkoBatchId = 0;
+  let plinkoRaf = 0;
+  /** @type {Array<{ path: number[], bucketIndex: number, multiplier: number, payout: number, bet: number, rows: number, buckets: readonly number[], startTimeMs: number, lastRowHit: number, done: boolean }>} */
+  let activePlinkoBalls = [];
+  /** @type {Array<{ x: number, y: number, createdAt: number }>} */
+  let plinkoRipples = [];
+  /** @type {Array<{ bucketIndex: number, rows: number, multiplier: number, createdAt: number }>} */
+  let plinkoBucketGlows = [];
+  /** @type {Array<{ x: number, y: number, text: string, color: string, createdAt: number }>} */
+  let plinkoPopups = [];
+  let lastRenderedGame = '';
 
   /** @type {any} */
   let snapshot = null;
@@ -617,6 +895,239 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
     derbyAnimating = false;
   }
 
+  function stopPlinkoLoop() {
+    if (plinkoRaf) {
+      cancelAnimationFrame(plinkoRaf);
+      plinkoRaf = 0;
+    }
+    activePlinkoBalls = [];
+    plinkoRipples = [];
+    plinkoBucketGlows = [];
+    plinkoPopups = [];
+  }
+
+  function getPlinkoCanvasCtx() {
+    const canvas = /** @type {HTMLCanvasElement | null} */ (container.querySelector('[data-tg-plinko-canvas]'));
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    return ctx ? { canvas, ctx } : null;
+  }
+
+  function drawPlinkoFrame(nowMs = performance.now()) {
+    const pair = getPlinkoCanvasCtx();
+    const pl = snapshot?.plinko;
+    if (!pair || !pl) return;
+    const rows = Number(pl.rows) || localPlinko.rows;
+    const buckets = Array.isArray(pl.buckets) ? pl.buckets : [];
+    drawPlinkoCanvas(
+      pair.ctx,
+      pair.canvas.width,
+      pair.canvas.height,
+      rows,
+      buckets,
+      activePlinkoBalls,
+      plinkoRipples,
+      plinkoBucketGlows,
+      plinkoPopups,
+      nowMs,
+    );
+  }
+
+  function syncPlinkoDom() {
+    const pl = snapshot?.plinko;
+    if (!pl) return;
+    const buckets = Array.isArray(pl.buckets) ? pl.buckets : [];
+    const maxMult = buckets.length ? Math.max(...buckets) : 33;
+    const dropping = activePlinkoBalls.some((b) => !b.done);
+
+    container.querySelectorAll('[data-tg-plinko-risk]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      btn.classList.toggle('is-active', btn.dataset.tgPlinkoRisk === localPlinko.risk);
+    });
+    container.querySelectorAll('[data-tg-plinko-rows]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      btn.classList.toggle('is-active', Number(btn.dataset.tgPlinkoRows) === localPlinko.rows);
+    });
+    container.querySelectorAll('[data-tg-plinko-count]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      btn.classList.toggle('is-active', Number(btn.dataset.tgPlinkoCount) === localPlinko.count);
+    });
+    container.querySelectorAll('[data-tg-plinko-chip]').forEach((el) => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const active = Number(btn.dataset.tgPlinkoChip) === localPlinko.bet;
+      btn.classList.toggle('is-active', active);
+      btn.style.borderColor = active ? '#ffbf00' : '';
+      btn.style.background = active ? 'rgba(255,191,0,0.28)' : '';
+      btn.style.color = active ? '#fff' : '';
+    });
+
+    const maxPill = container.querySelector('[data-tg-plinko-max-pill]');
+    if (maxPill) maxPill.textContent = `Max ${maxMult.toLocaleString()}×`;
+
+    const dropBtn = /** @type {HTMLButtonElement | null} */ (container.querySelector('[data-tg-plinko-drop]'));
+    if (dropBtn) {
+      const totalCost = localPlinko.bet * localPlinko.count;
+      dropBtn.textContent = `🐴 DROP ${localPlinko.count}× (${fmtMoney(totalCost)})`;
+    }
+
+    const msgEl = container.querySelector('[data-tg-plinko-msg]');
+    if (msgEl) {
+      if (dropping) {
+        msgEl.className = 'tg-banner';
+        msgEl.textContent = `🐴 Dropping ${activePlinkoBalls.length}× Mustang${activePlinkoBalls.length > 1 ? 's' : ''} down the pyramid pegs...`;
+      } else {
+        const cls = pl.dropBatchId > 0
+          ? (pl.lastTotalPayout >= pl.lastTotalBet && pl.lastTotalBet > 0 ? 'tg-banner is-win' : 'tg-banner is-lose')
+          : 'tg-banner';
+        msgEl.className = cls;
+        msgEl.textContent = pl.message;
+      }
+    }
+
+    const histEl = container.querySelector('[data-tg-plinko-hist]');
+    if (histEl) {
+      const hist = Array.isArray(pl.history) ? pl.history : [];
+      histEl.innerHTML = hist.length
+        ? hist.slice(0, 10).map((h) => {
+            const st = plinkoBucketStyle(Number(h.multiplier) || 0);
+            return `<span class="tg-hist-dot" style="background:${st.bg};border-color:${st.border};color:${st.text};">${h.multiplier}×</span>`;
+          }).join('')
+        : '<span class="tg-pill">No Drops Yet</span>';
+    }
+  }
+
+  function ensurePlinkoLoop() {
+    if (plinkoRaf) return;
+    const step = (nowMs) => {
+      if (activeGame !== 'PLINKO' || !getPlinkoCanvasCtx()) {
+        stopPlinkoLoop();
+        return;
+      }
+
+      let anyActive = false;
+      let justFinishedAll = false;
+      for (let i = 0; i < activePlinkoBalls.length; i++) {
+        const ball = activePlinkoBalls[i];
+        if (ball.done) continue;
+        const sample = plinkoSampleBall(ball, nowMs);
+        if (sample.rowHit > ball.lastRowHit && sample.rowHit >= 0) {
+          for (let r = ball.lastRowHit + 1; r <= sample.rowHit; r++) {
+            let rights = 0;
+            for (let k = 0; k < r; k++) rights += ball.path[k] || 0;
+            const m = plinkoBoardMetrics(ball.rows, 560, 360);
+            const p = plinkoPegPos(m, r, rights + 1);
+            plinkoRipples.push({ x: p.x, y: p.y, createdAt: nowMs });
+          }
+          ball.lastRowHit = sample.rowHit;
+        }
+        if (sample.finished) {
+          ball.done = true;
+          const m = plinkoBoardMetrics(ball.rows, 560, 360);
+          const bx = plinkoBucketX(m, ball.rows, ball.bucketIndex);
+          plinkoBucketGlows.push({
+            bucketIndex: ball.bucketIndex,
+            rows: ball.rows,
+            multiplier: ball.multiplier,
+            createdAt: nowMs,
+          });
+          if (ball.payout > 0) {
+            plinkoPopups.push({
+              x: bx,
+              y: m.bucketY - 6,
+              text: `+${fmtMoney(ball.payout)}`,
+              color: ball.multiplier >= 5 ? '#fde047' : '#6ee7b7',
+              createdAt: nowMs,
+            });
+          }
+          if (ball.multiplier >= 1) playSfx('win');
+          else playSfx('reelStop');
+          if (ball.multiplier >= 5) launchConfetti?.(2400);
+          justFinishedAll = true;
+        } else {
+          anyActive = true;
+        }
+      }
+
+      plinkoRipples = plinkoRipples.filter((rp) => nowMs - rp.createdAt < 340);
+      plinkoBucketGlows = plinkoBucketGlows.filter((bg) => nowMs - bg.createdAt < 620);
+      plinkoPopups = plinkoPopups.filter((pop) => nowMs - pop.createdAt < 920);
+
+      drawPlinkoFrame(nowMs);
+
+      const hasFx = plinkoRipples.length > 0 || plinkoBucketGlows.length > 0 || plinkoPopups.length > 0;
+      if (justFinishedAll && !anyActive) {
+        activePlinkoBalls = [];
+        syncPlinkoDom();
+      }
+      if (anyActive || hasFx) {
+        plinkoRaf = requestAnimationFrame(step);
+      } else {
+        plinkoRaf = 0;
+      }
+    };
+    plinkoRaf = requestAnimationFrame(step);
+  }
+
+  function renderPlinko() {
+    const pl = snapshot?.plinko;
+    if (!pl) return '';
+    const buckets = Array.isArray(pl.buckets) ? pl.buckets : [];
+    const maxMult = buckets.length ? Math.max(...buckets) : 33;
+    const totalCost = localPlinko.bet * localPlinko.count;
+    const histHtml = Array.isArray(pl.history) && pl.history.length
+      ? pl.history.slice(0, 10).map((h) => {
+          const st = plinkoBucketStyle(Number(h.multiplier) || 0);
+          return `<span class="tg-hist-dot" style="background:${st.bg};border-color:${st.border};color:${st.text};">${h.multiplier}×</span>`;
+        }).join('')
+      : '<span class="tg-pill">No Drops Yet</span>';
+
+    return `
+      <div class="tg-felt tg-felt--space">
+        <div class="tg-head-row">
+          <div class="tg-btn-row">
+            <button type="button" class="tg-btn${localPlinko.risk === 'LOW' ? ' is-active' : ''}" data-tg-plinko-risk="LOW">Low Risk</button>
+            <button type="button" class="tg-btn${localPlinko.risk === 'MEDIUM' ? ' is-active' : ''}" data-tg-plinko-risk="MEDIUM">Medium</button>
+            <button type="button" class="tg-btn${localPlinko.risk === 'HIGH' ? ' is-active' : ''}" data-tg-plinko-risk="HIGH">High Risk</button>
+          </div>
+          <span class="tg-pill tg-pill--gold" data-tg-plinko-max-pill>Max ${maxMult.toLocaleString()}×</span>
+        </div>
+
+        <div class="tg-head-row">
+          <div class="tg-btn-row">
+            <span class="tg-label">Rows</span>
+            <button type="button" class="tg-btn${localPlinko.rows === 8 ? ' is-active' : ''}" data-tg-plinko-rows="8">8</button>
+            <button type="button" class="tg-btn${localPlinko.rows === 12 ? ' is-active' : ''}" data-tg-plinko-rows="12">12</button>
+            <button type="button" class="tg-btn${localPlinko.rows === 16 ? ' is-active' : ''}" data-tg-plinko-rows="16">16</button>
+          </div>
+          <div class="tg-btn-row">
+            <span class="tg-label">Mustangs</span>
+            <button type="button" class="tg-btn${localPlinko.count === 1 ? ' is-active' : ''}" data-tg-plinko-count="1">1×</button>
+            <button type="button" class="tg-btn${localPlinko.count === 3 ? ' is-active' : ''}" data-tg-plinko-count="3">3×</button>
+            <button type="button" class="tg-btn${localPlinko.count === 5 ? ' is-active' : ''}" data-tg-plinko-count="5">5×</button>
+          </div>
+        </div>
+
+        <div class="tg-plinko-stage">
+          <canvas class="tg-plinko-canvas" data-tg-plinko-canvas width="560" height="360"></canvas>
+        </div>
+
+        <div class="tg-head-row">
+          <span class="tg-label">Recent Drops</span>
+          <div class="tg-hist" data-tg-plinko-hist>${histHtml}</div>
+        </div>
+
+        <div class="tg-banner" data-tg-plinko-msg>${esc(pl.message)}</div>
+
+        <div class="tg-actions">
+          <div class="tg-chips">
+            ${PLINKO_CHIPS.map((amt) => `<button type="button" class="tg-chip${localPlinko.bet === amt ? ' is-active' : ''}" data-tg-plinko-chip="${amt}" style="${localPlinko.bet === amt ? 'border-color:#ffbf00;background:rgba(255,191,0,0.28);color:#fff;' : ''}">$${amt}</button>`).join('')}
+          </div>
+          <button type="button" class="tg-btn tg-btn--gold" data-tg-plinko-drop>🐴 DROP ${localPlinko.count}× (${fmtMoney(totalCost)})</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderDerby() {
     const db = snapshot?.derby;
     if (!db) return '';
@@ -868,6 +1379,12 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
       bus.emit('casino:requestState', {});
       return;
     }
+    if (activeGame === 'PLINKO' && lastRenderedGame === 'PLINKO' && container.querySelector('[data-tg-plinko-canvas]')) {
+      syncPlinkoDom();
+      if (!plinkoRaf) drawPlinkoFrame();
+      return;
+    }
+    lastRenderedGame = activeGame;
     if (activeGame === 'BLACKJACK') container.innerHTML = renderBlackjack();
     else if (activeGame === 'POKER') container.innerHTML = renderPoker();
     else if (activeGame === 'ROULETTE') container.innerHTML = renderRoulette();
@@ -877,18 +1394,22 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
       ensureCrashLoop();
     } else if (activeGame === 'DERBY') {
       container.innerHTML = renderDerby();
+    } else if (activeGame === 'PLINKO') {
+      container.innerHTML = renderPlinko();
+      drawPlinkoFrame();
     }
   }
 
   function setGame(gameId) {
     if (gameId !== 'DERBY') stopDerbyAnim();
+    if (gameId !== 'PLINKO') stopPlinkoLoop();
     if (gameId === 'POKER_HOLDEM') {
       activeGame = 'POKER';
       send({ game: 'POKER', action: 'SET_MODE', mode: 'HOLDEM' });
     } else if (gameId === 'POKER_DRAW') {
       activeGame = 'POKER';
       send({ game: 'POKER', action: 'SET_MODE', mode: 'DRAW' });
-    } else if (['BLACKJACK', 'POKER', 'ROULETTE', 'DICE', 'CRASH', 'DERBY'].includes(gameId)) {
+    } else if (['BLACKJACK', 'POKER', 'ROULETTE', 'DICE', 'CRASH', 'DERBY', 'PLINKO'].includes(gameId)) {
       activeGame = gameId;
     }
     render();
@@ -1132,6 +1653,57 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
         pick2: localDerby.pick2,
         bet: localDerby.bet,
       });
+      return;
+    }
+
+    const plinkoRiskBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-plinko-risk]'));
+    if (plinkoRiskBtn && plinkoRiskBtn.dataset.tgPlinkoRisk) {
+      const r = plinkoRiskBtn.dataset.tgPlinkoRisk;
+      if (r === 'LOW' || r === 'MEDIUM' || r === 'HIGH') {
+        localPlinko.risk = r;
+        playSfx('click');
+        send({ game: 'PLINKO', action: 'SET_CONFIG', ...localPlinko });
+      }
+      return;
+    }
+
+    const plinkoRowsBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-plinko-rows]'));
+    if (plinkoRowsBtn) {
+      const rows = Number(plinkoRowsBtn.dataset.tgPlinkoRows);
+      if (rows === 8 || rows === 12 || rows === 16) {
+        if (localPlinko.rows !== rows) activePlinkoBalls = [];
+        localPlinko.rows = rows;
+        playSfx('click');
+        send({ game: 'PLINKO', action: 'SET_CONFIG', ...localPlinko });
+      }
+      return;
+    }
+
+    const plinkoCountBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-plinko-count]'));
+    if (plinkoCountBtn) {
+      const cnt = Number(plinkoCountBtn.dataset.tgPlinkoCount);
+      if (cnt === 1 || cnt === 3 || cnt === 5) {
+        localPlinko.count = cnt;
+        playSfx('click');
+        syncPlinkoDom();
+      }
+      return;
+    }
+
+    const plinkoChipBtn = /** @type {HTMLElement | null} */ (target.closest('[data-tg-plinko-chip]'));
+    if (plinkoChipBtn) {
+      const amt = Number(plinkoChipBtn.dataset.tgPlinkoChip);
+      if (Number.isFinite(amt) && amt >= 5) {
+        localPlinko.bet = Math.max(5, Math.min(500, Math.round(amt)));
+        playSfx('click');
+        syncPlinkoDom();
+      }
+      return;
+    }
+
+    if (target.closest('[data-tg-plinko-drop]')) {
+      playSfx('click');
+      send({ game: 'PLINKO', action: 'DROP', ...localPlinko });
     }
   });
 
@@ -1182,6 +1754,37 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
           return;
         }
       }
+    } else if (nextSnap?.plinko && (!plinkoSyncedOnce || g === 'PLINKO')) {
+      const pl = nextSnap.plinko;
+      plinkoSyncedOnce = true;
+      if (pl.rows === 8 || pl.rows === 12 || pl.rows === 16) localPlinko.rows = pl.rows;
+      if (pl.risk === 'LOW' || pl.risk === 'MEDIUM' || pl.risk === 'HIGH') localPlinko.risk = pl.risk;
+      if (pl.count === 1 || pl.count === 3 || pl.count === 5) localPlinko.count = pl.count;
+      if (Number.isFinite(pl.bet)) localPlinko.bet = pl.bet;
+      if (pl.dropBatchId > lastPlinkoBatchId) {
+        lastPlinkoBatchId = pl.dropBatchId;
+        if (activeGame === 'PLINKO' && Array.isArray(pl.lastDrops) && pl.lastDrops.length > 0) {
+          const baseNow = performance.now();
+          for (let i = 0; i < pl.lastDrops.length; i++) {
+            const d = pl.lastDrops[i];
+            activePlinkoBalls.push({
+              path: Array.isArray(d.path) ? d.path : [],
+              bucketIndex: Number(d.bucketIndex) || 0,
+              multiplier: Number(d.multiplier) || 0,
+              payout: Number(d.payout) || 0,
+              bet: Number(d.bet) || localPlinko.bet,
+              rows: Number(pl.rows) || localPlinko.rows,
+              buckets: Array.isArray(pl.buckets) ? pl.buckets : [],
+              startTimeMs: baseNow + i * PLINKO_STAGGER_MS,
+              lastRowHit: -1,
+              done: false,
+            });
+          }
+          render();
+          ensurePlinkoLoop();
+          return;
+        }
+      }
     }
     render();
   });
@@ -1195,6 +1798,7 @@ export function createTableGamesUI({ container, bus, audio, launchConfetti, getW
     dispose() {
       stopCrashLoop();
       stopDerbyAnim();
+      stopPlinkoLoop();
       offState();
       container.innerHTML = '';
     },

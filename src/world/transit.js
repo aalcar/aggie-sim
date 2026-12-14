@@ -63,7 +63,12 @@ export function journey(route,from,to) {
     const u=(t<.15?t*t/.3:t>.85?.85-(1-t)**2/.3:t-.075)/.85;
     const d=leg.start+u*(leg.end-leg.start);
     return {...coachPose(route,d),
-      next:route.stops[leg.i+1],done:elapsed>=duration};
+      next:route.stops[leg.i+1],done:elapsed>=duration,
+      legIndex:leg.i,
+      prevStop:route.stops[leg.i],
+      legProgress:t,
+      atStop:elapsed>=leg.time+leg.seconds,
+      legEndElapsed:leg.time+leg.seconds};
   }
   return {route,origin:route.stops[from],destination:route.stops[to],duration,frame};
 }
