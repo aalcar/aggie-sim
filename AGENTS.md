@@ -84,6 +84,10 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `stunt:remoteHighScore` | net | `{ peerId, by, totalPoints, multiplier, bestTrick, isLobbyRecord, lobbyBestScore }` — lobby trick combo callout |
 | `egghead:coopSync` | world (entities) | `{ kind, bossId?, seals?, x, z, hp, maxHp, dmg?, reason?, dizzy? }` — net relays 2:00 AM Egghead & server Final Boss raid to peers |
 | `egghead:remoteSync` | net | `{ peerId, by, kind, bossId?, seals?, x, z, hp, maxHp, dmg, reason, dizzy }` — remote Egghead summon/damage/defeat & seal state |
+| `egghead:visited` | player (world_interact) | `{ zoneId?, bossId? }` — marks a campus Arneson Egghead as discovered (`Found X/5` + `EGGHEAD_PILGRIM`) |
+| `egghead:visitedProgress` | world (eggheads) | `{ visited, count, total }` — bitmask (`0..31`) of found campus Eggheads |
+| `egghead:requestProgress` | UI (phone) | `{}` — asks world/entities/buildings to re-emit Egghead & building exploration counts |
+| `buildings:progress` | world (buildings) | `{ count, total }` — count of interacted landmarks toward `CAMPUS_ARCHITECT_*` achievements |
 | `input:device` | UI (touch/gamepad/app) | `{ mode: 'keyboard'\|'touch'\|'gamepad', profile?, name?, glyphs? }` — active input device & dynamic button glyphs |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.

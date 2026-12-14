@@ -1253,19 +1253,34 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
 
   const unsubs = [];
 
-  let defeatedSealsMask = 0;
+  const SEALS_STORAGE_KEY = 'davisSim.eggheadSeals.v1';
+  let defeatedSealsMask = (() => {
+    try {
+      const n = Number(globalThis.localStorage?.getItem(SEALS_STORAGE_KEY) ?? 0);
+      return Number.isFinite(n) ? Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(n))) : 0;
+    } catch {
+      return 0;
+    }
+  })();
   let pendingFinalTimer = 0;
+
+  function emitSealProgress() {
+    bus.emit('egghead:sealProgress', {
+      seals: defeatedSealsMask,
+      count: countDefeatedSeals(defeatedSealsMask),
+      total: 5,
+    });
+  }
 
   function setSealsMask(nextMask, emitEvent = true) {
     const clean = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(Number(nextMask) || 0)));
     defeatedSealsMask = clean;
-    if (emitEvent) {
-      bus.emit('egghead:sealProgress', {
-        seals: defeatedSealsMask,
-        count: countDefeatedSeals(defeatedSealsMask),
-        total: 5,
-      });
+    try {
+      globalThis.localStorage?.setItem(SEALS_STORAGE_KEY, String(defeatedSealsMask));
+    } catch {
+      /* ignore storage errors */
     }
+    if (emitEvent) emitSealProgress();
   }
 
   const eggheadBoss = {
@@ -1519,7 +1534,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
     if (def.isFinal) {
       bus.emit('gps:pin', {
         id: 'final_egghead_raid',
-        label: '⚡ FINAL SERVER EGGHEAD (MAIN QUAD)',
+        name: '⚡ FINAL SERVER EGGHEAD (MAIN QUAD)',
         x: def.arenaX,
         z: def.arenaZ,
       });
@@ -2054,6 +2069,10 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
       summonEnforcer(px, pz);
     }));
     unsubs.push(bus.on('jackpot:remoteWon', onJackpotCelebration));
+    unsubs.push(bus.on('egghead:requestProgress', () => {
+      emitSealProgress();
+    }));
+    if (defeatedSealsMask > 0) emitSealProgress();
     unsubs.push(bus.on('stunt:remoteHighScore', (detail) => {
       const peer = detail?.peerId ? activePeers.get(detail.peerId) : null;
       if (peer) {

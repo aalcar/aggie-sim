@@ -1084,7 +1084,7 @@ export function createHud({
     const kicker = next.kicker || 'Achievement Unlocked';
     const icon = next.icon || '★';
     achievementWrapEl.innerHTML = `
-      <div class="hud-achievement-banner">
+      <div class="hud-achievement-banner" title="Click to open Awards & Progress in AggiePhone">
         <div class="hud-achievement-icon">${escapeHtml(icon)}</div>
         <div class="hud-achievement-copy">
           <span class="hud-achievement-kicker">${escapeHtml(kicker)}</span>
@@ -1099,6 +1099,11 @@ export function createHud({
       showNextAchievement();
     }, 4200));
   }
+
+  function onAchievementBannerClick() {
+    bus.emit('phone:open', { tab: 'achievements' });
+  }
+  achievementWrapEl.addEventListener('click', onAchievementBannerClick);
 
   // Floating Double Haul Ad Offer CTA
   /** @type {number | null} */
@@ -1946,6 +1951,7 @@ export function createHud({
       closeCmdBar();
       objectiveClearBtn.removeEventListener('click', onObjectiveClearClick);
       offerCtaEl.removeEventListener('click', onOfferClick);
+      achievementWrapEl.removeEventListener('click', onAchievementBannerClick);
       hudEl.remove();
       splashEl.remove();
     },

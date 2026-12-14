@@ -13,6 +13,12 @@ import { LAKES, WATERWAY } from '../world/arboretum.js';
 import { buildingLayer, baseCache, mapLabels } from './cartography.js';
 import { SPOTS, CAMERAS, HIDE_ZONES, RESPAWN, cameraAngle } from '../crime/spots.js';
 import { LORE_ENTRIES } from '../crime/lore.js';
+import {
+  EGGHEAD_ORDER,
+  EGGHEAD_BY_ID,
+  ALL_SEALS_MASK,
+  getEggheadSpawnPoint,
+} from '../world/egghead_data.js';
 
 const SPOT_COLORS = {
   REGISTER: '#FF453A',
@@ -163,10 +169,40 @@ function drawCowMarker(ctx, px, py, { isFull = false, tipped = false, golden = f
   ctx.restore();
 }
 
+/** Draw an Arneson Egghead oval icon on minimap & full map */
+function drawEggheadIcon(ctx, px, py, { isBookhead, visited, sealed, is2am, isFull }) {
+  const rx = isFull ? 4.4 : 3.4;
+  const ry = isFull ? 5.8 : 4.5;
+  ctx.save();
+  ctx.translate(px, py);
+
+  if (sealed || is2am) {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx + 2.4, ry + 2.4, 0, 0, Math.PI * 2);
+    ctx.fillStyle = sealed ? 'rgba(48, 209, 88, 0.25)' : 'rgba(255, 82, 50, 0.28)';
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = isBookhead ? '#78b4de' : '#efe7d6';
+  ctx.fill();
+  ctx.strokeStyle = sealed ? '#30D158' : (is2am ? '#FF453A' : (visited ? '#FFBF00' : '#0a101d'));
+  ctx.lineWidth = isFull ? 1.5 : 1.2;
+  ctx.stroke();
+
+  if (visited) {
+    ctx.beginPath();
+    ctx.arc(0, 0, isFull ? 1.5 : 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = sealed ? '#30D158' : '#1d4ed8';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 const ATLAS_ICONS = [
   { id: 'POI_VARSITY', name: 'Varsity Theatre', shortName: 'Varsity', x: 793.3, z: -151.8, kind: 'atlas' },
   { id: 'POI_FARMERS_MKT', name: 'Farmers Market Pavilion', shortName: 'Farmers Mkt', x: 470.7, z: -319.4, kind: 'atlas' },
-  { id: 'POI_EGGHEADS', name: 'Arneson Eggheads (Quad)', shortName: 'Eggheads', x: 26.5, z: 166.5, kind: 'atlas' },
   { id: 'POI_QUAD_COMPASS', name: 'Quad Centennial Walk', shortName: 'Centennial Walk', x: 12.6, z: 87.3, kind: 'atlas' },
   { id: 'POI_SPAFFORD_GAZEBO', name: 'Lake Spafford Gazebo', shortName: 'Spafford Deck', x: 165.0, z: 472.0, kind: 'atlas' },
   { id: 'POI_WATER_TOWER', name: 'UC Davis Water Tower', shortName: 'Water Tower', x: -125.0, z: 748.0, kind: 'atlas' },
@@ -178,6 +214,22 @@ const ATLAS_ICONS = [
   { id: 'POI_E_STREET_PLAZA', name: 'E Street Festoon Plaza', shortName: 'E St. Plaza', x: 736.5, z: -222.5, kind: 'atlas' },
 ];
 
+const EGGHEAD_POIS = EGGHEAD_ORDER.map((id) => {
+  const def = EGGHEAD_BY_ID[id];
+  const warpPt = getEggheadSpawnPoint(def, 3.2);
+  return {
+    id: `POI_EGGHEAD_${def.id}`,
+    name: `${def.fullName} — ${def.locationLabel}`,
+    shortName: def.shortName,
+    x: def.x,
+    z: def.z,
+    warpX: warpPt.x,
+    warpZ: warpPt.z,
+    kind: 'egghead',
+  };
+});
+
+/** @type {Array<{ id: string, name: string, shortName: string, x: number, z: number, kind: string, warpX?: number, warpZ?: number }>} */
 const MAP_POIS = [
   ...LANDMARKS.map((l) => ({
     id: l.id,
@@ -196,6 +248,7 @@ const MAP_POIS = [
     kind: 'target',
   })),
   ...ATLAS_ICONS,
+  ...EGGHEAD_POIS,
 ];
 
 function normalizePeers(detail) {
@@ -237,6 +290,10 @@ export function createMinimap({
   const cowTipRipples = [];
   /** @type {Set<string>} */
   let unlockedLoreIds = new Set();
+  let eggheadsVisitedMask = 0;
+  let eggheadSealsMask = 0;
+  let currentHour = 17.25;
+  let eggheadCycleIdx = 0;
   /** @type {{ id: string, name: string, x: number, z: number } | null} */
   let gpsPin = null;
   /** @type {typeof MAP_POIS[number] | null} */
@@ -308,6 +365,7 @@ export function createMinimap({
         </div>
         <div class="map-actions">
           <button type="button" data-map="follow">Find me</button>
+          <button type="button" data-map="egghead" title="Cycle &amp; pin all 5 Arneson Eggheads">🥚 Eggheads</button>
           <button type="button" data-map="all">Overview</button>
           <button type="button" data-map="clear" hidden>Clear pin</button>
           <button type="button" id="fullmap-close-btn" aria-label="Close map">×</button>
@@ -332,6 +390,7 @@ export function createMinimap({
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#f43f5e"></span>Campus Heists</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#dc2626"></span>Unitrans</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#38bdf8;border:1px solid #FFBF00"></span>Lore Plaques</span>
+        <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#efe7d6;border:1px solid #78b4de"></span>Eggheads (5)</span>
         <span class="fullmap-legend-item"><span class="legend-swatch" style="background:#5AC8FA;border:1px solid #FFBF00"></span>GPS Pin</span>
       </div>
       <div class="fullmap-caption">Click any landmark to Warp (0★) or right-click to Pin GPS</div>
@@ -657,6 +716,26 @@ export function createMinimap({
         ctx.stroke();
 
         label(poi.shortName, p, '#7dd3fc', true);
+      }
+    }
+
+    // 6a. All 5 Authentic Robert Arneson Eggheads on both Minimap and Full Map
+    const is2am = Number.isFinite(currentHour) && currentHour >= 1.85 && currentHour < 4.0;
+    for (let i = 0; i < EGGHEAD_ORDER.length; i++) {
+      const def = EGGHEAD_BY_ID[EGGHEAD_ORDER[i]];
+      const ep = toCanvas(def.x, def.z);
+      if (ep.x < -14 || ep.x > w + 14 || ep.y < -14 || ep.y > h + 14) continue;
+      const visited = ((eggheadsVisitedMask | eggheadSealsMask) & def.bit) !== 0;
+      const sealed = (eggheadSealsMask & def.bit) !== 0;
+      drawEggheadIcon(ctx, ep.x, ep.y, {
+        isBookhead: def.id === 'BOOKHEAD',
+        visited,
+        sealed,
+        is2am,
+        isFull,
+      });
+      if (isFull) {
+        label(def.shortName, ep, def.id === 'BOOKHEAD' ? '#bae6fd' : '#fde68a', true);
       }
     }
     for (const name of names) {
@@ -1145,6 +1224,25 @@ export function createMinimap({
       magnify(1.5**Number(step),rect.left+rect.width/2,rect.top+rect.height/2);
     }
     if(map==='follow') locate();
+    if (map === 'egghead') {
+      const targetId = EGGHEAD_ORDER[eggheadCycleIdx % EGGHEAD_ORDER.length];
+      eggheadCycleIdx = (eggheadCycleIdx + 1) % EGGHEAD_ORDER.length;
+      const def = EGGHEAD_BY_ID[targetId];
+      center = { x: def.x, z: def.z };
+      zoom = Math.max(1.6, (fullCssW || fullCanvasWrap.clientWidth) / 260);
+      const pinId = `POI_EGGHEAD_${def.id}`;
+      const pinName = `Egghead: ${def.shortName}`;
+      gpsPin = { id: pinId, name: pinName, x: def.x, z: def.z };
+      waypoint = { x: def.x, z: def.z };
+      syncClearButton();
+      bus.emit('gps:pin', { id: pinId, name: pinName, x: def.x, z: def.z });
+      bus.emit('toast', {
+        text: `🥚 Located (${def.index + 1}/5): ${def.fullName} — ${def.locationLabel}`,
+        tone: 'info',
+      });
+      miniDirty = true;
+      update();
+    }
     if(map==='all') {center=null;update();}
     if (map === 'clear') {
       waypoint = null;
@@ -1230,7 +1328,7 @@ export function createMinimap({
     const { mx, my } = canvasPointFromEvent(e);
     const poi = findNearestPoi(mx, my, 26);
     if (poi) {
-      bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
+      bus.emit('player:teleport', { x: poi.warpX ?? poi.x, z: poi.warpZ ?? poi.z, name: poi.name });
       setFullMapOpen(false);
       return;
     }
@@ -1250,13 +1348,15 @@ export function createMinimap({
     const nextHover = findNearestPoi(mx, my, 28);
     if (nextHover) {
       const dist = Math.round(Math.hypot(nextHover.x - player.x, nextHover.z - player.z));
-      const icon = nextHover.id === 'TERCERO_COWS'
-        ? '🐄'
-        : nextHover.kind === 'target'
-          ? '🌶️'
-          : nextHover.id === 'SILO_CASINO'
-            ? '🎰'
-            : '📍';
+      const icon = nextHover.kind === 'egghead'
+        ? '🥚'
+        : nextHover.id === 'TERCERO_COWS'
+          ? '🐄'
+          : nextHover.kind === 'target'
+            ? '🌶️'
+            : nextHover.id === 'SILO_CASINO'
+              ? '🎰'
+              : '📍';
       fullTooltipEl.textContent = `${icon} ${nextHover.name} (${dist}m) — Click to Warp · Right-click to Pin`;
       fullTooltipEl.style.left = `${Math.min(Math.max(12, mx), Math.max(12, fullCanvasWrap.clientWidth - 280))}px`;
       fullTooltipEl.style.top = `${Math.max(12, my - 38)}px`;
@@ -1336,6 +1436,30 @@ export function createMinimap({
         miniDirty = true;
         update();
       }
+    }),
+    bus.on('egghead:visitedProgress', (d) => {
+      if (Number.isFinite(d?.visited)) {
+        eggheadsVisitedMask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.visited)));
+        miniDirty = true;
+        update();
+      }
+    }),
+    bus.on('egghead:sealProgress', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        eggheadSealsMask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.seals)));
+        miniDirty = true;
+        update();
+      }
+    }),
+    bus.on('egghead:bossState', (d) => {
+      if (Number.isFinite(d?.seals)) {
+        eggheadSealsMask = Math.max(0, Math.min(ALL_SEALS_MASK, Math.round(d.seals)));
+        miniDirty = true;
+        update();
+      }
+    }),
+    bus.on('time:tick', (d) => {
+      if (Number.isFinite(d?.hourFloat)) currentHour = d.hourFloat;
     }),
     bus.on('gps:pin', (d) => {
       if (d && Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.z))) {
@@ -1428,7 +1552,7 @@ export function createMinimap({
         bus.emit('toast', { text: `📍 GPS pinned: ${poi.name}`, tone: 'info' });
         update();
       } else {
-        bus.emit('player:teleport', { x: poi.x, z: poi.z, name: poi.name });
+        bus.emit('player:teleport', { x: poi.warpX ?? poi.x, z: poi.warpZ ?? poi.z, name: poi.name });
         setFullMapOpen(false);
       }
       return true;

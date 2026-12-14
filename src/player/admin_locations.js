@@ -5,6 +5,7 @@
 import { SAC, STOPS } from '../world/rail.js';
 import { storeWorldPoint } from '../world/storefronts.js';
 import { CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { EGGHEAD_BY_ID, getEggheadSpawnPoint } from '../world/egghead_data.js';
 
 const atLandmark = (loc) => latLonToWorld(loc.lat, loc.lon);
 
@@ -20,6 +21,11 @@ export const ADMIN_LOCATIONS = (() => {
   const wood = storeWorldPoint('WOODCHUCKS_PIZZA', -4.5, 0);
   const pub = storeWorldPoint('WUNDERPUB', -4.5, 0);
   const mush = storeWorldPoint('MUSHKAS_CAFE', -4.5, 0);
+  const bookPt = getEggheadSpawnPoint(EGGHEAD_BY_ID.BOOKHEAD, 3.5);
+  const starPt = getEggheadSpawnPoint(EGGHEAD_BY_ID.STARGAZER, 3.5);
+  const yyPt = getEggheadSpawnPoint(EGGHEAD_BY_ID.YIN_YANG, 3.5);
+  const mrakPt = getEggheadSpawnPoint(EGGHEAD_BY_ID.EYE_ON_MRAK, 3.5);
+  const evilPt = getEggheadSpawnPoint(EGGHEAD_BY_ID.SEE_NO_EVIL, 3.8);
   /** @type {Record<string, { name: string, x: number, z: number }>} */
   const map = {
     mu: { name: 'Memorial Union', x: mu.x, z: mu.z },
@@ -43,15 +49,16 @@ export const ADMIN_LOCATIONS = (() => {
     wunderpub: { name: 'WunderPub (228 G St.)', x: pub.x, z: pub.z },
     mushkas: { name: "Mushka's Roasters (610 2nd St.)", x: mush.x, z: mush.z },
     taps: { name: 'TAPS Citation Vault', x: -763, z: 121 },
-    egghead: { name: 'Bookhead Egghead (Shields Quad)', x: 26.5, z: 162.5 },
-    eggheads: { name: 'Bookhead Egghead (Shields Quad)', x: 26.5, z: 162.5 },
-    bookhead: { name: 'Bookhead Egghead (1991)', x: 26.5, z: 162.5 },
-    stargazer: { name: 'Stargazer Egghead (North Hall)', x: 64.0, z: 4.0 },
-    yinyang: { name: 'Yin & Yang Eggheads (Fine Arts)', x: 118.0, z: 336.0 },
-    mrakegghead: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: 13.55, z: 470.5 },
-    eyeonmrak: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: 13.55, z: 470.5 },
-    seenoevil: { name: 'See No Evil / Hear No Evil (King Hall)', x: 6.0, z: 590.5 },
-    finalboss: { name: 'Main Quad Omega Raid Arena', x: 12.6, z: 87.3 },
+    egghead: { name: 'Bookhead Egghead (Shields Entrance)', x: bookPt.x, z: bookPt.z },
+    eggheads: { name: 'Bookhead Egghead (Shields Entrance)', x: bookPt.x, z: bookPt.z },
+    bookhead: { name: 'Bookhead Egghead (1991)', x: bookPt.x, z: bookPt.z },
+    stargazer: { name: 'Stargazer Egghead (North Hall East)', x: starPt.x, z: starPt.z },
+    yinyang: { name: 'Yin & Yang Eggheads (Wright Hall)', x: yyPt.x, z: yyPt.z },
+    mrakegghead: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: mrakPt.x, z: mrakPt.z },
+    eyeonmrak: { name: 'Eye on Mrak Egghead (Mrak Mall)', x: mrakPt.x, z: mrakPt.z },
+    seenoevil: { name: 'See No Evil / Hear No Evil (Mrak Dr Circle)', x: evilPt.x, z: evilPt.z },
+    hearnoevil: { name: 'See No Evil / Hear No Evil (Mrak Dr Circle)', x: evilPt.x, z: evilPt.z },
+    finalboss: { name: 'Main Quad Omega Raid Arena', x: EGGHEAD_BY_ID.FINAL_OMEGA.x, z: EGGHEAD_BY_ID.FINAL_OMEGA.z },
     sac: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
     sacramento: { name: 'Sacramento Valley Station', x: SAC.x, z: SAC.z + 24 },
   };
