@@ -571,7 +571,8 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
   // =========================================================================
   {
     const cows = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
-    const barnZ = cows.z - 22;
+    // Leave the surveyed Mahogany Hall wing and the north walkway clear.
+    const barnZ = cows.z - 13;
     const barnY = safeGroundY(terrain, cows.x, barnZ);
     const barnGroup = new THREE.Group();
     barnGroup.position.set(cows.x, barnY, barnZ);
@@ -637,13 +638,13 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
       }
     }
 
-    // North & South sides with wide open center gates (x in [-5, +5] open)
-    addFenceRun(-22, -14, -5, -14);
-    addFenceRun(5, -14, 22, -14);
+    // The milkhouse and barn form the north edge. Leave the south gate open.
+    addFenceRun(-22, -14, -11, -14);
+    addFenceRun(19, -14, 22, -14);
     addFenceRun(-22, 16, -5, 16);
     addFenceRun(5, 16, 22, 16);
-    addCollider(cows.x - 13.5, cows.z - 14, 17, 0.3, 'TERCERO_FENCE', 1.25);
-    addCollider(cows.x + 13.5, cows.z - 14, 17, 0.3, 'TERCERO_FENCE', 1.25);
+    addCollider(cows.x - 16.5, cows.z - 14, 11, 0.3, 'TERCERO_FENCE', 1.25);
+    addCollider(cows.x + 20.5, cows.z - 14, 3, 0.3, 'TERCERO_FENCE', 1.25);
     addCollider(cows.x - 13.5, cows.z + 16, 17, 0.3, 'TERCERO_FENCE', 1.25);
     addCollider(cows.x + 13.5, cows.z + 16, 17, 0.3, 'TERCERO_FENCE', 1.25);
     // West & East sides with wide open center gates (z in [-4, +6] open)
@@ -659,7 +660,7 @@ export function createLandmarks(scene, terrain, lighting, { bus = DavisBus } = {
     // Hay bales
     const baleCoords = [
       [-15, -11, 0.2], [-13.2, -10.4, -0.15], [-14.2, -10.8, 0.1, 1.15],
-      [16, -10, 0.5], [17.8, -9.2, 0.1], [15, 12, -0.4],
+      [16, -6.5, 0.5], [17.8, -6, 0.1], [15, 12, -0.4],
     ];
     for (const b of baleCoords) {
       const bale = addCyl(fenceGroup, 0.85, 0.85, 1.5, b[0], (b[3] || 0.85), b[1], mats.hay, 10);

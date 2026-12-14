@@ -17,9 +17,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 60, `Expected 60 building modules b01..b60, found ${files.length}`);
+assert.equal(files.length, 65, `Expected 65 building modules b01..b65, found ${files.length}`);
 
-// Verify index.js statically imports all 60 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 65 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -369,6 +369,18 @@ const colBlocked = (wx, wz) => {
   return false;
 };
 const isWalkBlocked = (wx, wz) => blocked(wx, wz) || colBlocked(wx, wz);
+// Follow the residence lobby, social lounge and double-room doorway. Sample
+// between turns to catch a stray pane or a solid survey extrusion at entry.
+for(const [ox,oz] of [[-765,673],[-603,528]]){
+  const route=[[0,6],[0,-7.4],[-10,-7.4],[-10,-5.65],[-10,-7.4],[-13.2,-8],[-13.2,-11.7],[-14,-11.7],[-14,-13]];
+  for(let j=1;j<route.length;j++){
+    const [a,b]=route[j-1],[x,z]=route[j];
+    for(let k=0;k<=40;k++){
+      const u=ox+a+(x-a)*k/40,v=oz+b+(z-b)*k/40;
+      assert(!isWalkBlocked(u,v), 'Tercero interior blocked at '+u+', '+v);
+    }
+  }
+}
 const minGx = -550;
 const maxGx = 650;
 const minGz = -350;
@@ -536,5 +548,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 60 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 65 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

@@ -1,3 +1,6 @@
+import { WEST_WALKS } from './arboretum.js';
+import { shadeHouses,waterside } from './lodge.js';
+import {clearOfTrees,decorateResidence,residencePalette,studyRoom,furnishStudy} from './residences.js';
 import { walker as walkerModel } from './walker.js';
 import { DAVIS_RAIL } from './rail.js';
 import { appendDeathStar } from './deathStar.js';
@@ -935,7 +938,7 @@ const engineeringPalettes={
   1128:{wall:0x849998,trim:0xcacac3,roof:0xb9b6ae},
 };
 
-function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet) {
+function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder, facesStreet, glassBuilder) {
   const pts = bldg.footprint;
   const n = pts.length;
   const modelBeam=(x,z,nx,nz,w,h,d,y,out,color)=>
@@ -955,7 +958,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       vertices.reverse();
     }
   }
-  const custom=walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
+  const custom=waterside(bldg,baseY,modelBeam,modelFace)||walkerModel(bldg,baseY,modelBeam,modelFace)||parking(bldg,baseY,modelBeam)||latitude(bldg,baseY,modelBeam,modelFace)||booth(bldg,baseY,modelBeam,modelFace);
   engineering(bldg,baseY,modelBeam);
   const h = bldg.height;
   const y0 = baseY - 0.4; // Sink slightly below terrain so sloped edges never float
@@ -997,8 +1000,21 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
   if(bldg.name==='Quad Parking Structure' || bldg.name==='Gateway Parking Structure') {
     pal={wall:0xbec0ba,roof:0x6c7075,trim:0x8d4532};
   }
-  pal=hall??engineeringPalettes[id]??pal;
+  const dorm=residencePalette(id);
+  const study=bldg.study;
+  if(study) furnishStudy(study,baseY,modelBeam,(x,z,nx,nz,w,height,d,y)=>
+    facadeBeam(glassBuilder,x,z,nx,nz,w,height,d,y,0,new THREE.Color(0x91c5ce)));
+  if(dorm) decorateResidence(bldg,baseY,modelBeam);
+  pal=hall??dorm??engineeringPalettes[id]??pal;
   if(chemistry) pal={wall:0xd8d5cf,trim:0xfffdf3,roof:0x958d80};
+  if(mondavi){
+    // The fly tower rises above the sandstone auditorium on the west side.
+    modelBeam(3,840,.217,.976,27,12.1,35,baseY+27.7,0,0xc69d75);
+    modelBeam(3,840,.217,.976,27.5,.34,35.5,baseY+33.8,0,0x817969);
+    for(const sign of [-1,1]){
+      for(let i=0;i<5;i++) modelBeam(3,840,.217,.976,27.1,.08,.13,baseY+22.6+i*2.35,sign*17.52,0xe7c6a5);
+    }
+  }
   if(museum) museumCanopy(mainBuilder,bldg.aabb,yTop,pts);
   if(sproul) {
     const phW=Math.min(10, (bldg.aabb.maxX-bldg.aabb.minX)*0.42);
@@ -1038,7 +1054,13 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     const shadedWall = wallCol.clone().multiplyScalar(shade);
 
     // Main wall quad
-    if(!custom) appendWallQuad(mainBuilder, x0, z0, x1, z1, y0, yTop - trimH, nx, nz, shadedWall);
+    const lobby=study?.i===i;
+    if(lobby){
+      const [a,b]=study.point(-4,0),[c,d]=study.point(4,0);
+      appendWallQuad(mainBuilder,x0,z0,a,b,y0,yTop-trimH,nx,nz,shadedWall);
+      appendWallQuad(mainBuilder,c,d,x1,z1,y0,yTop-trimH,nx,nz,shadedWall);
+      appendWallQuad(mainBuilder,a,b,c,d,baseY+3.16,yTop-trimH,nx,nz,shadedWall);
+    }else if(!custom) appendWallQuad(mainBuilder, x0, z0, x1, z1, y0, yTop - trimH, nx, nz, shadedWall);
     // Crisp roof cornice / trim band
     if(!custom) appendWallQuad(mainBuilder, x0, z0, x1, z1, yTop - trimH, yTop, nx, nz, trimCol);
 
@@ -1050,6 +1072,16 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     if(custom || hall) continue;
     const mx=(x0+x1)/2,mz=(z0+z1)/2;
     const story=(h-trimH)/floors;
+    if(mondavi && len>13 && nz<-.6){
+      const bays=Math.floor(len/7);
+      for(let j=0;j<bays;j++){
+        const t=len*((j+.5)/bays-.5);
+        const panel=(w,height,d,y,out,c)=>modelBeam(mx-nz*t,mz+nx*t,nx,nz,w,height,d,baseY+y,out,c);
+        panel(1.83,11,.27,11,.15,0x34434a);
+        for(let r=0;r<16;r++) panel(1.9,.09,.31,6+r*.65,.33,0x999489);
+        panel(len/bays-.17,3.46,.28,1.73,.12,0x476368);
+      }
+    }
     if(id && len>=5) {
       const beam=(w,height,d,y,out,col)=>facadeBeam(mainBuilder,mx,mz,nx,nz,w,height,d,baseY+y,out,col);
       if(chemistry){
@@ -1109,7 +1141,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
           beam(len, 0.24, 0.28, h-trimH-0.12, 0.14, trimCol);
         }
       }
-      if(i===front) {
+      if(i===front && !study) {
         const frame=new THREE.Color(0x334448);
         const doorH=Math.min(2.8,story*.86);
         beam(3.5,doorH,.2,doorH/2,.11,frame);
@@ -1135,7 +1167,7 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
       const wx1 = x0 + dx * t1 + nx * 0.08;
       const wz1 = z0 + dz * t1 + nz * 0.08;
 
-      for (let fl = retail ? 1 : 0; fl < floors; fl++) {
+      for (let fl = retail || lobby ? 1 : 0; fl < floors; fl++) {
         const glass=mondavi ? nz>.35 || nx>.55 : chemistry || museum || bldg.style==='glass';
         if(mondavi && !glass) continue;
         const wy0=baseY+(fl+(glass ? .09:.31))*story;
@@ -1411,6 +1443,9 @@ export function createChunkManager(scene, terrain, lighting) {
   });
   lighting?.registerWindowMaterial?.(windowMat, 'window');
 
+  const glassMat=new THREE.MeshStandardMaterial({
+    vertexColors:true,transparent:true,opacity:.35,roughness:.15,depthWrite:false,
+  });
   const treeMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.9,
@@ -1514,6 +1549,15 @@ export function createChunkManager(scene, terrain, lighting) {
     const railBuilder = createBuilder();
 
     const cWalk = new THREE.Color(0xc9bca6);
+    const gravel=new THREE.Color(0xb8a17a);
+    WEST_WALKS.forEach((path,i)=>{
+      const dense=[path[0]];
+      for(let j=1;j<path.length;j++){
+        const [a,b]=path[j-1],[x,z]=path[j],n=Math.ceil(Math.hypot(x-a,z-b)/2);
+        for(let k=1;k<=n;k++) dense.push([a+(x-a)*k/n,b+(z-b)*k/n]);
+      }
+      appendRibbonPolyline(asphaltBuilder,dense,i===0?3.65:2.4,.08,i===0?cWalk:gravel,getGround);
+    });
     const cAsphalt = new THREE.Color(P.asphaltRoad);
     const paint=Object.fromEntries(Object.entries(pavement).map(([key,hex])=>[key,new THREE.Color(hex)]));
     const junction=junctions(roads.filter(r=>Array.isArray(r.points)));
@@ -1876,6 +1920,17 @@ export function createChunkManager(scene, terrain, lighting) {
 
     // 1. Buildings (normalize & index colliders immediately)
     const rawBuildings = Array.isArray(chunkData?.buildings) ? chunkData.buildings : [];
+    function registerCollider(col) {
+      colliders.push(col);
+      for(let gx=Math.floor(col.minX/COLLIDER_CELL);gx<=Math.floor(col.maxX/COLLIDER_CELL);gx++){
+        for(let gz=Math.floor(col.minZ/COLLIDER_CELL);gz<=Math.floor(col.maxZ/COLLIDER_CELL);gz++){
+          const cellKey=colCellKey(gx,gz);
+          const cell=colliderGrid.get(cellKey);
+          if(cell) cell.push(col);
+          else colliderGrid.set(cellKey,[col]);
+        }
+      }
+    }
     for (let i = 0; i < rawBuildings.length; i++) {
       const b = normalizeBuilding(rawBuildings[i]);
       if (!b) continue;
@@ -1883,6 +1938,11 @@ export function createChunkManager(scene, terrain, lighting) {
       const baseY = sunken ? 0 : getGround(b.cx, b.cz);
       const hall=hallFinishes[b.campusId];
       if(hall) b.height=hall.height;
+      if(b.campusId===1125){ b.height=21.7; b.levels=3; }
+      if(b.campusId===589){ b.height=3.45; b.levels=1; }
+      if([588,157,805].includes(b.campusId)) b.height=b.campusId===588?6.48:5.56;
+      const study=residencePalette(b.campusId) ? studyRoom(b) : null;
+      if(residencePalette(b.campusId)) b.levels=4;
       if (b.name === 'Pence Gallery') { b.height = 9.4; b.levels = 2; }
       else if (b.name === 'Varsity Theatre') { b.height = 9.8; b.levels = 2; }
       else if (b.name === 'Quad Parking Structure' || b.name === 'Gateway Parking Structure') { b.height = 13.6; b.levels = 4; }
@@ -1894,8 +1954,8 @@ export function createChunkManager(scene, terrain, lighting) {
       else if (b.campusId === 1359) { b.height = 9.2; b.levels = 2; }
       // The district supplies full models. Keep the survey collision polygons
       // here, and keep the plain extrusions for the standalone GIS catalog.
-      if (!isCampusOnlyMode && [446, 1256].includes(b.campusId)) continue;
-      buildings.push({ b, baseY });
+      if (!isCampusOnlyMode && [446,1256,1192,1324,937,1208,1209].includes(b.campusId)) continue;
+      buildings.push({ b:study ? {...b,study} : b, baseY });
       if (
         isValidCollider(b.aabb) &&
         (isCampusOnlyMode || !overlapsAnyRamp(b.aabb)) &&
@@ -1909,22 +1969,18 @@ export function createChunkManager(scene, terrain, lighting) {
           topY: baseY + b.height,
           height: b.height + (sunken ? 3.6 : 0),
         };
-        colliders.push(col);
-        const gx0 = Math.floor(col.minX / COLLIDER_CELL);
-        const gx1 = Math.floor(col.maxX / COLLIDER_CELL);
-        const gz0 = Math.floor(col.minZ / COLLIDER_CELL);
-        const gz1 = Math.floor(col.maxZ / COLLIDER_CELL);
-        for (let gx = gx0; gx <= gx1; gx++) {
-          for (let gz = gz0; gz <= gz1; gz++) {
-            const gk = colCellKey(gx, gz);
-            let cell = colliderGrid.get(gk);
-            if (!cell) {
-              cell = [];
-              colliderGrid.set(gk, cell);
-            }
-            cell.push(col);
+        if(study){
+          registerCollider({...col,footprint:study.ringCut});
+          registerCollider({...col,baseY:baseY+3.14,height:b.height-3.14});
+        }else if(b.campusId===1430){
+          for(const footprint of shadeHouses) {
+            const [[minX,minZ],,[maxX,maxZ]]=footprint;
+            registerCollider({...col,footprint,minX,minZ,maxX,maxZ});
           }
-        }
+        }else if(b.campusId===157){
+          // Walk underneath the open garden gazebo.
+          registerCollider({...col,baseY:baseY+3,height:2.56});
+        }else registerCollider(col);
       }
       totalBuildings++;
     }
@@ -1946,7 +2002,7 @@ export function createChunkManager(scene, terrain, lighting) {
       const bz = tz - 233;
       if (Math.abs(0.977 * bx - 0.213 * bz) < 15 && Math.abs(0.213 * bx + 0.977 * bz) < 4) continue;
       // Skip trees that land in deep water
-      if (terrain?.isWater?.(tx, tz)) continue;
+      if (clearOfTrees(tx,tz) || terrain?.isWater?.(tx,tz)) continue;
       const kind = String(t.kind || 'oak').toLowerCase();
       const hv = hashVal(tx * 0.7, tz * 0.7);
       trees.push({ tx, tz, baseY, h, r, kind, hv });
@@ -2037,6 +2093,7 @@ export function createChunkManager(scene, terrain, lighting) {
 
     const mainBldgBuilder = createBuilder();
     const winBuilder = createBuilder();
+    const glassBuilder = createBuilder();
     const treeBuilder = createBuilder();
     const lampBuilder = createBuilder(true);
     const lampHaloBuilder = createBuilder(true);
@@ -2046,7 +2103,7 @@ export function createChunkManager(scene, terrain, lighting) {
     for (let i = 0; i < buildings.length; i++) {
       const { b, baseY } = buildings[i];
       if (isCampusOnlyMode || ![578, 1071, 1072].includes(b.campusId)) {
-        appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, null, facesStreet);
+        appendBuildingGeometry(b, baseY, mainBldgBuilder, winBuilder, null, facesStreet, glassBuilder);
       }
     }
 
@@ -2132,6 +2189,8 @@ export function createChunkManager(scene, terrain, lighting) {
     const mainGeo = buildBufferGeometry(mainBldgBuilder);
     rec.mainMesh = mainGeo ? addStaticMesh(mainGeo, buildingMat, true) : null;
 
+    const glassGeo=buildBufferGeometry(glassBuilder);
+    if(glassGeo) addStaticMesh(glassGeo,glassMat);
     const winGeo = buildBufferGeometry(winBuilder, false);
     if (winGeo) addStaticMesh(winGeo, windowMat);
 
@@ -2483,6 +2542,7 @@ export function createChunkManager(scene, terrain, lighting) {
     clearChunks();
     clearRoadGroup(roadsGroup);
     poleBulbEmissiveMap.dispose();
+    glassMat.dispose();
     spill.dispose();
     lampHaloTex?.dispose?.();
     lampHaloMat.dispose();
