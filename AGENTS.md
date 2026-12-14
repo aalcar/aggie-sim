@@ -115,6 +115,13 @@ All cross-module talk goes through `DavisBus` from `contracts/WORLD_CONTRACT.js`
 | `campusEvent:reward` | world (sprints) | `{ kind, reason?, cash?, spins?, points? }` — awards cash & free spins for campus mini-event ribbons/orbs |
 | `campusEvent:sync` | world (sprints) | `{ kind, action: 'start'\|'win', eventId?, seed?, score?, cash? }` — relays campus mini-event starts/wins to peers |
 | `campusEvent:remoteSync` | net | `{ peerId, by, kind, action, eventId, seed, score, cash }` — incoming peer campus mini-event sync |
+| `atm:open` | player (world_interact) | `{ atmId, name, x?, z? }` — opens AggiePhone UCU Aggie Bank tab in 0%-fee ATM mode |
+| `bank:requestState` | UI (phone) | `{}` — asks bank module to emit current `bank:state` |
+| `bank:state` | crime (bank) | `{ balance, totalInterestEarned, apyRate, nearAtm, nearestAtmId, nearestAtmName, nearestAtmDist, ledger }` — synced vault balance & ATM status |
+| `bank:deposit` | UI (phone) | `{ amount }` (`number\|'HALF'\|'MAX'`) — moves pocket AggieBucks to vault (0% fee at ATM, 2% mobile wire fee elsewhere) |
+| `bank:withdraw` | UI (phone) | `{ amount }` (`number\|'HALF'\|'MAX'`) — withdraws vaulted AggieBucks to pocket cash at 0% fee |
+| `reels:creatorPayout` | UI (reels) | `{ reelId, title, amount }` — credits Creator Fund Direct Deposit (`+$50`) to UCU Aggie Bank |
+| `reels:open` | crime (admin) / UI | `{}` — opens AggiePhone directly to `🎬 Reels` |
 
 Interaction spots, cameras and hide zones for markers/minimap are exported from `src/crime/spots.js`.
 

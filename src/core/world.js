@@ -15,6 +15,7 @@ import { createLandmarks } from '../world/landmarks.js';
 import { createBuildings } from '../world/buildings/index.js';
 import { createCampusEggheadShrines } from '../world/eggheads.js';
 import { createSpeakeasy } from '../world/speakeasy.js';
+import { createAtms } from '../world/atms.js';
 import { createBillboards } from '../world/billboards.js';
 import { createAmbient } from '../world/ambient.js';
 import { createWorldEntities } from '../world/entities.js';
@@ -132,12 +133,14 @@ export async function createWorld({
   const buildings = createBuildings(engine.scene, terrain, lighting, { bus });
   const eggheads = createCampusEggheadShrines(engine.scene, terrain, { bus });
   const speakeasy = createSpeakeasy(engine.scene, { bus });
+  const atms = createAtms(engine.scene, terrain, { bus });
   const billboards = createBillboards(engine.scene, { bus });
 
   const landmarkColliders = landmarks.colliders || [];
   const buildingColliders = buildings.colliders || [];
   const eggheadColliders = eggheads.colliders || [];
   const speakeasyColliders = speakeasy.colliders || [];
+  const atmColliders = atms.colliders || [];
   /** @type {Map<number, any[]>} */
   const staticColGrid = new Map();
   const seenStaticCols = new Set();
@@ -145,6 +148,7 @@ export async function createWorld({
   indexStaticColliders(staticColGrid, buildingColliders);
   indexStaticColliders(staticColGrid, eggheadColliders);
   indexStaticColliders(staticColGrid, speakeasyColliders);
+  indexStaticColliders(staticColGrid, atmColliders);
 
   /**
    * @param {number} x
@@ -310,6 +314,7 @@ export async function createWorld({
     buildings,
     eggheads,
     speakeasy,
+    atms,
     engine,
   });
 
@@ -409,6 +414,7 @@ export async function createWorld({
     buildings.update(dt, p, lightState);
     eggheads.update(dt, p);
     speakeasy.update(dt, p);
+    atms.update(dt, p);
     billboards.update(dt);
     ambient.update(dt, p, p.speed);
     entities.update(dt);
@@ -433,6 +439,7 @@ export async function createWorld({
     buildings,
     eggheads,
     speakeasy,
+    atms,
     billboards,
     ambient,
     entities,
@@ -466,6 +473,7 @@ export async function createWorld({
       entities.dispose();
       ambient.dispose();
       billboards.dispose();
+      atms.dispose();
       speakeasy.dispose();
       eggheads.dispose();
       buildings.dispose();

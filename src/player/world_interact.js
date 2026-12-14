@@ -115,6 +115,7 @@ function effectiveHoldDuration(rawMs, mult) {
  *   buildings?: any,
  *   eggheads?: any,
  *   speakeasy?: any,
+ *   atms?: any,
  *   engine?: any,
  * }} [options]
  */
@@ -128,6 +129,7 @@ export function createWorldInteract({
   buildings = null,
   eggheads = null,
   speakeasy = null,
+  atms = null,
   engine = null,
 } = {}) {
   const discoveryZones = buildDiscoveryZones();
@@ -142,7 +144,7 @@ export function createWorldInteract({
   let eggheadSealsCount = 0;
   /**
    * @typedef {{
-   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING'|'EGGHEAD_SHRINE'|'SPEAKEASY_TELEPORT'|'SPEAKEASY_BAR',
+   *   action: 'SLOTS'|'BILLBOARD'|'TRAIN'|'BUS'|'BUILDING'|'EGGHEAD_SHRINE'|'SPEAKEASY_TELEPORT'|'SPEAKEASY_BAR'|'ATM',
    *   stop?: any,
    *   from?: number,
    *   targetId: string,
@@ -150,6 +152,8 @@ export function createWorldInteract({
    *   holdDurationMs?: number,
    *   cabinetId?: string,
    *   billboardId?: string,
+   *   atmId?: string,
+   *   atmName?: string,
    *   zone?: any,
    * }} WorldTarget
    */
@@ -241,20 +245,24 @@ export function createWorldInteract({
       }
     });
 
-    // 1. Landmarks & Remote Silo Speakeasy interactiveZones (Slots, Table Games, Exit Door & Bar)
+    // 1. Landmarks, Remote Silo Speakeasy & UCU Aggie Bank ATM interactiveZones
     const landmarkZonesRaw = Array.isArray(landmarks?.interactiveZones)
       ? landmarks.interactiveZones
       : typeof landmarks?.getInteractiveZones === 'function'
         ? landmarks.getInteractiveZones()
         : [];
     const speakeasyZonesRaw = Array.isArray(speakeasy?.interactiveZones) ? speakeasy.interactiveZones : [];
-    const landmarkZones = speakeasyZonesRaw.length ? [...landmarkZonesRaw, ...speakeasyZonesRaw] : landmarkZonesRaw;
+    const atmZonesRaw = Array.isArray(atms?.interactiveZones) ? atms.interactiveZones : [];
+    const landmarkZones = (speakeasyZonesRaw.length || atmZonesRaw.length)
+      ? [...landmarkZonesRaw, ...speakeasyZonesRaw, ...atmZonesRaw]
+      : landmarkZonesRaw;
 
     if (landmarkZones.length > 0) {
       for (let i = 0; i < landmarkZones.length; i++) {
         const zone = landmarkZones[i];
         const pos = getZonePos(zone);
         if (!pos) continue;
+        if (Number.isFinite(zone.y) && Math.abs(py - zone.y) > (Number.isFinite(zone.yRadius) ? zone.yRadius : 3.5)) continue;
         const radius = Number.isFinite(zone.radius) ? zone.radius : 4.5;
         if (Math.abs(px - pos.x) > radius || Math.abs(pz - pos.z) > radius) continue;
         const dist = Math.hypot(px - pos.x, pz - pos.z);
@@ -275,6 +283,15 @@ export function createWorldInteract({
             action: 'SPEAKEASY_BAR',
             targetId: zone.id || `WORLD:SPEAKEASY:BAR:${i}`,
             label: zone.label || 'Press E · Order Speakeasy Espresso Drink',
+            zone,
+          }, dist);
+        } else if (kind === 'ATM') {
+          consider({
+            action: 'ATM',
+            targetId: zone.id || `WORLD:ATM:${zone.atmId || i}`,
+            label: zone.label || 'Press E · 🏦 Use UCU Aggie Bank ATM (0% Fee)',
+            atmId: zone.atmId || 'ATM_MU_PLAZA',
+            atmName: zone.name || 'UCU Aggie Bank ATM',
             zone,
           }, dist);
         } else if (
@@ -467,6 +484,14 @@ export function createWorldInteract({
         if (activeWorldTarget.zone?.toast) {
           bus.emit('toast', { text: activeWorldTarget.zone.toast, tone: 'good' });
         }
+        break;
+      case 'ATM':
+        bus.emit('atm:open', {
+          atmId: activeWorldTarget.atmId,
+          name: activeWorldTarget.atmName,
+          x: activeWorldTarget.zone?.x,
+          z: activeWorldTarget.zone?.z,
+        });
         break;
     }
   }
