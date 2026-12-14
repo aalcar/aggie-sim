@@ -1,3 +1,4 @@
+import {chemFloor} from './chemistryPlan.js';
 // North midpoint of Roessler and east midpoint of Bainer from the UC survey.
 export const rock={x:-177.27,z:335,yaw:.221};
 export const rockTier=row=>(16-row)*.185;
@@ -24,6 +25,10 @@ export function rampPoint(t){
 export const tierHeight=1.65;
 export const tierFloor=j=>(10-j)*.165;
 export function scienceFloor(x,z,previousY=Infinity){
+  if(x> -200 && x< -125 && z>365 && z<420){
+    const y=chemFloor(x,z);
+    if(y) return y;
+  }
   if(x> -191 && x< -155 && z>328 && z<377){
     const [u,w]=local(rock,x,z);
     if(Math.abs(u)<8.5 && w>=-1.34 && w<3.36) return .156*(1+Math.floor((w+1.34)/.47));
