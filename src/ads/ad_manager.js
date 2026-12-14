@@ -7,7 +7,7 @@
 import { DavisBus, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
 
 /** One-line swap once AdSense for Games approves the site, e.g. 'ca-pub-1234567890123456'. */
-export const ADSENSE_CLIENT = '';
+export const ADSENSE_CLIENT = 'ca-pub-6729934975527891';
 /** Keep 'on' until approval; Google serves test ads and won't count impressions. */
 export const ADBREAK_TEST = 'on';
 /** No callback from adBreak within this long = script blocked/dead: use the house ad. */
