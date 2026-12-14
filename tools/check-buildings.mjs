@@ -18,9 +18,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 68, `Expected 68 building modules b01..b68, found ${files.length}`);
+assert.equal(files.length, 71, `Expected 71 building modules b01..b71, found ${files.length}`);
 
-// Verify index.js statically imports all 68 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 71 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -582,5 +582,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 68 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 71 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

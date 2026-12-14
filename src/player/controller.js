@@ -1,3 +1,4 @@
+import {guardDeck} from '../world/sr113.js';
 /**
  * Aggie Simulator — 3D Player Controller Orchestrator
  * Coordinates on-foot/bike/e-bike movement, DavisBus events, World/Unitrans/Rail
@@ -85,8 +86,8 @@ export function createPlayerController({
   bus = DavisBus,
 } = {}) {
   const spawn = latLonToWorld(CAMPUS_LANDMARKS.MU_SPAWN.lat, CAMPUS_LANDMARKS.MU_SPAWN.lon);
-  const sampleGround = (sx, sz) => {
-    const h = terrain?.getGroundHeight?.(sx, sz);
+  const sampleGround = (sx, sz, previousY=Infinity) => {
+    const h = terrain?.getGroundHeight?.(sx, sz, previousY);
     return Number.isFinite(h) ? h : 0;
   };
   const checkWater = (wx, wz, gY) => {
@@ -1421,6 +1422,7 @@ export function createPlayerController({
     for (let s = 0; s < subSteps; s++) {
       phys.x += phys.vx * subDt;
       phys.z += phys.vz * subDt;
+      if (!noclipActive) guardDeck(phys,radius);
       if (!noclipActive && frameCols) {
         const hit = resolveHorizontalCollisions(phys, radius, clearanceH, frameCols, hitScratch);
         if (hit.maxImpact > maxWallImpact) {
@@ -1437,7 +1439,7 @@ export function createPlayerController({
     const busRoofY = stepWorldInteractions(dt, radius, speedBeforeCollision, blocked);
 
     const prevY = phys.y;
-    groundY = sampleGround(phys.x, phys.z);
+    groundY = sampleGround(phys.x, phys.z, prevY);
     isInWater = checkWater(phys.x, phys.z, groundY);
     const waterSurfaceY = Number.isFinite(terrain?.waterLevel) ? terrain.waterLevel : -1.6;
     const baseFloorY = isInWater ? Math.max(groundY, waterSurfaceY - 0.75) : groundY;

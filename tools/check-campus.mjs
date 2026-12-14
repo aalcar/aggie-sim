@@ -8,6 +8,8 @@ import {WEST_WALKS} from '../src/world/arboretum.js';
 import {wallDistance} from '../src/world/footprint.js';
 import {CAMPUS_LANDMARKS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 import {SPOTS} from '../src/crime/spots.js';
+import {crossings,crossingFloor,freeway,guardDeck} from '../src/world/sr113.js';
+import {village} from '../src/world/neighborhoods.js';
 import {campusWall,facadeProfile,standaloneCampusModels} from '../src/world/campusFacades.js';
 import {bounds,campusChunks,polysInteriorOverlap} from '../src/world/campus.js';
 const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url), 'utf8'));
@@ -47,6 +49,35 @@ for(const b of records){
   const site={...b,campusId:b.id,height:Math.max(b.height,3.2)};
   const p=facadeProfile(site,{wall:0,trim:0,roof:0});
   for(const len of [3,6,26]) campusWall(site,p,len,len>5,checkFace,checkBeam);
+}
+assert.equal(buildings.filter(b=>village(b.id)).length,46);
+assert.equal(buildings.filter(b=>b.id>=899 && b.id<=912).length,14);
+assert.equal(buildings.filter(b=>b.name==='Davis Commons').length,2);
+assert.equal(buildings.filter(b=>b.name==='Regal Davis Holiday').length,1);
+for(const b of crossings){
+  assert(Math.abs(freeway(b.z,0,0)[0]-b.x)<.1);
+  for(const d of [-1,1]){
+    let y=0,peak=0;
+    for(let i=-b.run;i<=b.run;i++){
+      const u=i*d,next=crossingFloor(b.x+u,b.z+u*b.grade,y);
+      assert(Math.abs(next-y)<.14,'Discontinuous approach to '+b.name);
+      peak=Math.max(peak,next);
+      y=next;
+    }
+    assert(peak>6 && y<.11);
+    for(let offset=-20;offset<=20;offset+=.5){
+      const z=b.z+offset;
+      assert.equal(crossingFloor(freeway(z,d*18,0)[0],z,0),0);
+    }
+    const rider={x:b.x,z:b.z+d*(b.width/2-.23),vx:0,vz:4*d,y:peak};
+    guardDeck(rider,.4);
+    assert(Math.abs(rider.z-b.z)<b.width/2-.4);
+  }
+}
+const western=buildings.filter(b=>Math.abs(b.footprint[0][0]+1640)<160);
+for(let z=-1050;z<1050;z+=2){
+  const x=freeway(z,0,0)[0];
+  for(const b of western) assert(wallDistance(b,x,z).distance>24,'SR 113 obstructed by '+b.id);
 }
 // Walk through the opening and around the furniture to both bedrooms.
 const west=buildings.filter(b=>housingProfile(b.id));

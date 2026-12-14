@@ -84,6 +84,20 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['SR 113 southbound',[-1659,6,254],[-1659,3,199]],
+    ['SR 113',[-1636,0,-207],[-1520,104,-85]],
+    ['Russell Boulevard bridge',[-1618,5,-500],[-1571,23,-563]],
+    ['West Village bike bridge',[-1634,6,-208],[-1686,9,-209]],
+    ['Hutchison overpass',[-1654,4,565],[-1652,3,501]],
+    ['The Domes',[-1329,2,-176],[-1331,3,-166]],
+    ['Baggins End gardens',[-1362,2,-147],[-1389,12,-113]],
+    ['Aggie Village',[599,3,78],[586,4,75]],
+    ['Aggie Village aerial',[591,0,114],[634,119,198]],
+    ['Regal Davis Holiday',[837,5,-65],[860,4,-68]],
+    ['1st and F garage',[833,6,-41],[853,5,-21]],
+    ['Davis Commons',[748,3,48],[760,6,19]],
+    ['Mikuni',[728,3,26],[743,2.7,27]],
+    ['Commons lawn',[752,2,40],[771,70,-12]],
     ['Teaching and Learning Complex',[-388,8,337],[-388,6,297]],
     ['TLC south steps',[-393,6,370],[-405,5,403]],
     ['The Grove',[-529,2,328],[-525,2.4,313]],
