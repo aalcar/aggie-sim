@@ -61,12 +61,11 @@ export function build(kit) {
     kit.box(0.32, 5.4, 0.2, px, 3.15, barnZ + 6.94, 'white', { solid: false });
   }
 
-  // Double glazed timber entrance doors (North, South & East/West ends)
+  // Double glazed timber entrance doors (North, South & East/West ends — [-25.0, barnZ + 6.52] reserved for Hidden Speakeasy Door)
   for (const [dx, dz, dir] of [
     [-25.0, barnZ - 6.52, -1],
     [0.0, barnZ - 6.92, -1],
     [9.5, barnZ - 6.52, -1],
-    [-25.0, barnZ + 6.52, 1],
     [0.0, barnZ + 6.92, 1],
     [11.0, barnZ + 6.52, 1],
   ]) {
@@ -534,8 +533,51 @@ export function build(kit) {
   kit.light(0xffcf82, 1.7, 15, 9.0, 3.2, 10.8);
 
   // -------------------------------------------------------------------------
+  // 4b. Hidden Prohibition Speakeasy Back Door (SW Back Alley at lx=-25, lz=6.32)
+  // -------------------------------------------------------------------------
+  kit.box(2.55, 2.95, 0.22, -25.0, 1.88, 6.42, 'warmBrick', { solid: false });
+  kit.box(2.08, 2.55, 0.2, -25.0, 1.68, 6.46, 'espresso', { solid: false });
+  kit.box(1.9, 2.38, 0.16, -25.0, 1.64, 6.5, 'darkMetal', { solid: false });
+  // Iron hinge straps, peep-slit brass grille & weathered copper rain hood
+  kit.box(0.75, 0.08, 0.18, -25.45, 2.25, 6.54, 'goldMetal', { solid: false });
+  kit.box(0.75, 0.08, 0.18, -25.45, 1.05, 6.54, 'goldMetal', { solid: false });
+  kit.box(0.46, 0.18, 0.18, -25.0, 2.15, 6.55, 'neonGold', { castShadow: false, solid: false });
+  kit.cyl(0.06, 0.06, 0.14, -24.28, 1.5, 6.56, 'goldMetal', { rx: Math.PI / 2, segs: 10, solid: false });
+  kit.box(2.75, 0.14, 0.65, -25.0, 3.22, 6.65, 'copper', { rx: 0.18, solid: false });
+  // Vintage barrel & crates tucked beside the back door (visual props, walkable clear apron)
+  kit.cyl(0.32, 0.36, 0.85, -26.75, 0.44, 6.72, 'wood', { segs: 12, solid: false });
+  kit.cyl(0.37, 0.37, 0.08, -26.75, 0.68, 6.72, 'darkMetal', { segs: 12, solid: false });
+  kit.cyl(0.37, 0.37, 0.08, -26.75, 0.2, 6.72, 'darkMetal', { segs: 12, solid: false });
+  kit.sign('SPEAKEASY • 1909', 'KNOCK TWICE • ♠ 777 ♥', 2.2, 0.46, -25.0, 3.62, 6.52, {
+    bg: '#160b0f',
+    fg: '#FFBF00',
+    subColor: '#FDE68A',
+    border: '#B45309',
+    emissive: true,
+    doubleSide: true,
+  });
+
+  // -------------------------------------------------------------------------
   // 5. Interactions & Animation
   // -------------------------------------------------------------------------
+  kit.interact({
+    id: 'SILO_SPEAKEASY_HIDDEN_DOOR',
+    lx: -25.0,
+    ly: 0,
+    lz: 7.75,
+    radius: 3.2,
+    holdDurationMs: 0,
+    cooldownMs: 800,
+    effect: 'ELEVATOR',
+    dismountOnTeleport: true,
+    teleportWorld: { x: -1850.0, y: 0.16, z: 1858.0, yaw: 0 },
+    label: 'Press E · Enter Hidden Silo Speakeasy Door 🃏🎰',
+    title: '🕵️ SILO SUB-BASEMENT SPEAKEASY',
+    subtitle: 'Secret Underground Casino & Card Room',
+    toast: '🕵️ Slipped through the hidden back door into the Silo Sub-Basement Speakeasy!',
+    tone: 'gold',
+  });
+
   kit.interact({
     id: 'SILO_FOUNDRY_BELL',
     lx: -2.6,

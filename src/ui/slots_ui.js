@@ -9,6 +9,7 @@ import {
 } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
 import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
+import { createTableGamesUI } from './table_games_ui.js';
 
 const STYLE_ID = 'aggie-slots-styles';
 
@@ -122,7 +123,7 @@ function injectStyles() {
     .as-slots-backdrop.is-open { display: flex; }
     .as-slots-shell {
       position: relative;
-      width: min(740px, 100%);
+      width: min(860px, 100%);
       max-height: calc(100vh - 28px);
       overflow-y: auto;
       border-radius: 26px;
@@ -596,8 +597,12 @@ function injectStyles() {
 export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   injectStyles();
 
+  const TABLE_GAME_IDS = new Set(['BLACKJACK', 'POKER', 'POKER_HOLDEM', 'POKER_DRAW', 'ROULETTE', 'DICE', 'CRASH']);
+
   const state = {
     open: false,
+    mode: /** @type {'SLOTS' | 'TABLE'} */ ('SLOTS'),
+    activeGame: 'CRAZY_HOT_777',
     cabinetId: 'CRAZY_HOT_777',
     bets: {
       CRAZY_HOT_777: SLOT_CABINETS.CRAZY_HOT_777.minBet,
@@ -621,8 +626,13 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     <div class="as-slots-shell" role="dialog" aria-modal="true" aria-label="Aggie Simulator Slots">
       <div class="as-slots-top">
         <div class="as-slots-tabs">
-          <button type="button" class="as-slots-tab is-active" data-sl-cab="CRAZY_HOT_777">🌶️ Crazy Deeds Hot Cash 777</button>
-          <button type="button" class="as-slots-tab" data-sl-cab="COW_JACKPOT">🐄 Tercero Cow Jackpot</button>
+          <button type="button" class="as-slots-tab is-active" data-sl-cab="CRAZY_HOT_777">🌶️ 777 Slots</button>
+          <button type="button" class="as-slots-tab" data-sl-cab="COW_JACKPOT">🐄 Cow Jackpot</button>
+          <button type="button" class="as-slots-tab" data-sl-game="BLACKJACK">🃏 Blackjack</button>
+          <button type="button" class="as-slots-tab" data-sl-game="POKER">♠️ Poker</button>
+          <button type="button" class="as-slots-tab" data-sl-game="ROULETTE">🎡 Roulette</button>
+          <button type="button" class="as-slots-tab" data-sl-game="DICE">🎲 Dice</button>
+          <button type="button" class="as-slots-tab" data-sl-game="CRASH">🚀 Crash</button>
         </div>
         <button type="button" class="as-slots-close" data-sl-close aria-label="Close Slots">✕</button>
       </div>
@@ -647,13 +657,14 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
         </div>
       </div>
 
-      <div class="as-reel-stage">
+      <div class="as-reel-stage" data-sl-reel-stage>
         <div class="as-payline"></div>
         <div class="as-reels as-reels--3" data-sl-reels></div>
       </div>
 
       <div class="as-result-banner" data-sl-banner>Pull SPIN to test your luck in the Silo Speakeasy!</div>
       <div class="as-paytable" data-sl-paytable></div>
+      <div data-sl-table-stage style="display:none;"></div>
 
       <div class="as-timed-banner" data-sl-timed>
         <div>
@@ -671,7 +682,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
         <button type="button" class="as-reload-cta" data-sl-watch-reload>${escHtml(AD_PLACEMENTS.REWARDED_SLOT_SPINS.ctaLabel)}</button>
       </div>
 
-      <div class="as-controls">
+      <div class="as-controls" data-sl-controls>
         <div class="as-bet-group">
           <button type="button" class="as-bet-btn" data-sl-bet="dec">−</button>
           <div class="as-bet-val" data-sl-bet-val>$10</div>
@@ -691,12 +702,16 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
 
   const shellEl = /** @type {HTMLElement} */ (backdrop.querySelector('.as-slots-shell'));
   const cabTabs = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-cab]')]);
+  const gameTabs = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-game]')]);
   const jackpotEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-jackpot]'));
   const bucksEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bucks]'));
   const spinsEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-spins]'));
+  const reelStageEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-reel-stage]'));
   const reelsEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-reels]'));
   const bannerEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-banner]'));
   const paytableEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-paytable]'));
+  const tableStageEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-table-stage]'));
+  const controlsEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-controls]'));
   const timedEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-timed]'));
   const reloadEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-reload]'));
   const betValEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bet-val]'));
@@ -704,6 +719,14 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   const freeSpinBtn = /** @type {HTMLButtonElement} */ (backdrop.querySelector('[data-sl-freespin]'));
   const betBtns = /** @type {HTMLButtonElement[]} */ ([...backdrop.querySelectorAll('[data-sl-bet]')]);
   const bonusEl = /** @type {HTMLElement} */ (backdrop.querySelector('[data-sl-bonus]'));
+
+  const tableGamesUI = createTableGamesUI({
+    container: tableStageEl,
+    bus,
+    audio,
+    launchConfetti,
+    getWallet: () => state.wallet,
+  });
 
   function playSfx(name) {
     try { audio?.play?.(name); } catch { /* ignore */ }
@@ -759,15 +782,27 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   function updateControls() {
     const cab = currentCabinet();
     const bet = state.bets[cab.id];
-    shellEl.classList.toggle('is-cow-cabinet', cab.id === 'COW_JACKPOT');
+    const isTable = state.mode === 'TABLE';
+    shellEl.classList.toggle('is-cow-cabinet', !isTable && cab.id === 'COW_JACKPOT');
+    reelStageEl.style.display = isTable ? 'none' : '';
+    bannerEl.style.display = isTable ? 'none' : '';
+    paytableEl.style.display = isTable ? 'none' : '';
+    controlsEl.style.display = isTable ? 'none' : '';
+    tableStageEl.style.display = isTable ? '' : 'none';
+
     betValEl.textContent = fmtMoney(bet);
     bucksEl.textContent = fmtMoney(state.wallet.aggieBucks);
     spinsEl.textContent = String(state.wallet.freeSpins);
     jackpotEl.textContent = fmtMoney(state.jackpotPot);
 
-    const locked = state.spinning || Boolean(state.bonus && !state.bonus.ended);
+    const locked = state.spinning || Boolean(state.bonus && !state.bonus.ended) || tableGamesUI.isFlyingCrash();
     cabTabs.forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.slCab === cab.id);
+      b.classList.toggle('is-active', !isTable && b.dataset.slCab === cab.id);
+      b.disabled = locked;
+    });
+    const normGame = state.activeGame.startsWith('POKER') ? 'POKER' : state.activeGame;
+    gameTabs.forEach((b) => {
+      b.classList.toggle('is-active', isTable && b.dataset.slGame === normGame);
       b.disabled = locked;
     });
     betBtns.forEach((b) => { b.disabled = locked; });
@@ -780,9 +815,9 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       ? `FREE SPIN (2x!) · ${state.wallet.freeSpins}`
       : 'FREE SPIN (2x!)';
 
-    const broke = state.wallet.aggieBucks < cab.minBet;
-    reloadEl.classList.toggle('is-visible', state.offerReload || (broke && state.wallet.freeSpins <= 0));
-    timedEl.classList.toggle('is-visible', state.offerTimedSpins);
+    const broke = state.wallet.aggieBucks < 10;
+    reloadEl.classList.toggle('is-visible', state.offerReload || (broke && (isTable || state.wallet.freeSpins <= 0)));
+    timedEl.classList.toggle('is-visible', !isTable && state.offerTimedSpins);
   }
 
   function setBanner(text, tone = '') {
@@ -791,8 +826,10 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   }
 
   function switchCabinet(cabinetId) {
-    if (!SLOT_CABINETS[cabinetId] || state.spinning || (state.bonus && !state.bonus.ended)) return;
+    if (!SLOT_CABINETS[cabinetId] || state.spinning || (state.bonus && !state.bonus.ended) || tableGamesUI.isFlyingCrash()) return;
+    state.mode = 'SLOTS';
     state.cabinetId = cabinetId;
+    state.activeGame = cabinetId;
     renderReelsIdle();
     renderPaytable();
     setBanner(
@@ -800,6 +837,14 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
         ? 'Crazy Deeds Hot Cash 777 — Land 3x 🧾 for 30s Register Smash Bonus!'
         : 'Tercero Cow Progressive — Land 5x 🐄 to claim the live lobby Jackpot!',
     );
+    updateControls();
+  }
+
+  function switchTableGame(gameId) {
+    if (!TABLE_GAME_IDS.has(gameId) || state.spinning || (state.bonus && !state.bonus.ended) || tableGamesUI.isFlyingCrash()) return;
+    state.mode = 'TABLE';
+    state.activeGame = gameId;
+    tableGamesUI.setGame(gameId);
     updateControls();
   }
 
@@ -1032,8 +1077,20 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     updateControls();
   }
 
-  function open(cabinetId = 'CRAZY_HOT_777') {
-    if (SLOT_CABINETS[cabinetId]) state.cabinetId = cabinetId;
+  function open(targetId = 'CRAZY_HOT_777') {
+    if (TABLE_GAME_IDS.has(targetId)) {
+      state.mode = 'TABLE';
+      state.activeGame = targetId;
+      tableGamesUI.setGame(targetId);
+    } else if (SLOT_CABINETS[targetId]) {
+      state.mode = 'SLOTS';
+      state.cabinetId = targetId;
+      state.activeGame = targetId;
+    } else {
+      state.mode = 'SLOTS';
+      state.cabinetId = 'CRAZY_HOT_777';
+      state.activeGame = 'CRAZY_HOT_777';
+    }
     if (!state.open) {
       state.open = true;
       backdrop.classList.add('is-open');
@@ -1043,6 +1100,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     }
     renderReelsIdle();
     renderPaytable();
+    if (state.mode === 'TABLE') tableGamesUI.render();
     updateControls();
   }
 
@@ -1073,6 +1131,9 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
 
     const cabBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sl-cab]'));
     if (cabBtn) { playSfx('click'); switchCabinet(cabBtn.dataset.slCab); return; }
+
+    const gameBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sl-game]'));
+    if (gameBtn && gameBtn.dataset.slGame) { playSfx('click'); switchTableGame(gameBtn.dataset.slGame); return; }
 
     const betBtn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-sl-bet]'));
     if (betBtn) { adjustBet(betBtn.dataset.slBet); return; }
@@ -1118,6 +1179,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
       close();
     } else if (e.code === 'Space' && !e.repeat) {
       if (document.querySelector('[data-aggie-top-modal="open"]')) return;
+      if (state.mode === 'TABLE') return;
       if (state.bonus && !state.bonus.ended) {
         e.preventDefault();
         bus.emit('slots:bonusSmash', {});
@@ -1132,7 +1194,11 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
   window.addEventListener('keydown', onKeyDown);
 
   const offs = [
-    bus.on('slots:open', (d) => open(d?.cabinetId || 'CRAZY_HOT_777')),
+    bus.on('slots:open', (d) => open(d?.cabinetId || d?.gameId || 'CRAZY_HOT_777')),
+    bus.on('casino:open', (d) => open(d?.gameId || d?.cabinetId || 'BLACKJACK')),
+    bus.on('casino:tableState', () => {
+      if (state.open && state.mode === 'TABLE') updateControls();
+    }),
     bus.on('slots:result', (d) => {
       if (!d) return;
       state.pendingResult = d;
@@ -1201,6 +1267,7 @@ export function createSlotsUI({ bus = DavisBus, audio } = {}) {
     dispose() {
       clearSpinTimers();
       if (state.bonus?.rafId) cancelAnimationFrame(state.bonus.rafId);
+      tableGamesUI.dispose();
       window.removeEventListener('keydown', onKeyDown);
       offs.forEach((f) => f());
       backdrop.remove();

@@ -995,6 +995,15 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
     }
   };
 
+  let showWaypoints = true;
+  try {
+    const rawNav = globalThis.localStorage?.getItem('davisSim.navHud.v1');
+    if (rawNav) {
+      const parsed = JSON.parse(rawNav);
+      if (typeof parsed?.showWaypoints === 'boolean') showWaypoints = parsed.showWaypoints;
+    }
+  } catch { /* ignore storage errors */ }
+
   let currentHour = CLOCK_CONFIG.startingHour;
   let sealsMask = 0;
   let visitedMask = loadSavedMask();
@@ -1186,7 +1195,7 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
       }
     }
 
-    if (pinnedTarget) {
+    if (pinnedTarget && showWaypoints) {
       const pDistSq = (px - pinnedTarget.x) ** 2 + (pz - pinnedTarget.z) ** 2;
       if (pDistSq <= 49) {
         pinnedTarget = null;
@@ -1233,7 +1242,13 @@ export function createCampusEggheadShrines(scene, terrain, { bus = DavisBus } = 
     }),
     bus.on('gps:pin', (d) => {
       pinnedTarget = matchPinnedEgghead(d);
-      if (!pinnedTarget) pillarGroup.visible = false;
+      if (!pinnedTarget || !showWaypoints) pillarGroup.visible = false;
+    }),
+    bus.on('ui:navPrefs', (d) => {
+      if (typeof d?.showWaypoints === 'boolean') {
+        showWaypoints = d.showWaypoints;
+        if (!showWaypoints) pillarGroup.visible = false;
+      }
     }),
   ];
 

@@ -4,6 +4,7 @@
  */
 import { DavisBus, SLOT_CABINETS, AD_PLACEMENTS } from '../../contracts/WORLD_CONTRACT.js';
 import { spinReels, evaluate, BONUS, FREE_SPIN, JACKPOT_SEED } from './slots.js';
+import { createTableGames } from './table_games.js';
 import { sharedWallet } from '../crime/wallet.js';
 import { EXTRA_PLACEMENTS } from '../ads/ad_manager.js';
 
@@ -97,6 +98,13 @@ export function createCasino({
   const offs = [
     bus.on('slots:spin', spin),
     bus.on('slots:bonusSmash', smash),
+    bus.on('casino:tableAction', (d) => {
+      const snap = tableGames.dispatch(d);
+      bus.emit('casino:tableState', snap);
+    }),
+    bus.on('casino:requestState', () => {
+      bus.emit('casino:tableState', tableGames.getSnapshot(''));
+    }),
     bus.on('jackpot:remoteContribute', (d) => {
       const a = Number(d?.amount);
       // Trust boundary: peers are untrusted. Cap to what one max-bet spin can add.
@@ -133,9 +141,25 @@ export function createCasino({
       toast(`[ADMIN] Tercero Cow Jackpot set to $${pot.toLocaleString()}! 🐄`, 'good');
     }),
   ];
+  const tableGames = createTableGames({
+    rng,
+    wallet,
+    onWager: (wager) => {
+      const amount = Math.min(20, Math.max(1, Math.round(wager * 0.02)));
+      pot += amount;
+      bus.emit('jackpot:contribute', { amount });
+      emitPot();
+    },
+    onBroke: (gameId) => {
+      toast('Out of AggieBucks!', 'bad');
+      bus.emit('ads:offer', { placementId: AD_PLACEMENTS.REWARDED_SLOT_SPINS.placementId, cabinetId: gameId });
+    },
+    onToast: toast,
+  });
+
   emitPot();
 
-  return { spin, smash, get timedSpinsReadyAt() { return timedReadyAt(); }, get pot() { return pot; }, get bonus() { return bonus; }, dispose() { offs.forEach((f) => f()); } };
+  return { spin, smash, tableGames, get timedSpinsReadyAt() { return timedReadyAt(); }, get pot() { return pot; }, get bonus() { return bonus; }, dispose() { offs.forEach((f) => f()); } };
 }
 
 export const startCasino = () => createCasino();

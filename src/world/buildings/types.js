@@ -62,6 +62,7 @@
  *   tone?: 'gold' | 'cyan' | 'orange' | 'cow',
  *   surgeSpeed?: number,
  *   surgeSeconds?: number,
+ *   dismountOnTeleport?: boolean,
  *   teleportWorld?: { x: number, y: number, z: number, yaw?: number },
  * }} InteractionSpec
  */

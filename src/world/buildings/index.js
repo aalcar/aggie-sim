@@ -480,6 +480,9 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
         bus.emit('toy:boost', { padName: zone.title });
         break;
       case 'ELEVATOR':
+        if (zone.dismountOnTeleport && player?.getState?.().isBiking) {
+          player?.toggleBike?.();
+        }
         if (zone.teleportWorld) {
           const tp = zone.teleportWorld;
           const groundAtDest = terrain?.getGroundHeight?.(tp.x, tp.z) ?? 0;

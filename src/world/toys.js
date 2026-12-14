@@ -968,6 +968,22 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
   // =========================================================================
   // OBJECTIVE & BUS STATE TRACKING
   // =========================================================================
+  const NAV_PREFS_KEY = 'davisSim.navHud.v1';
+  function loadNavPrefs() {
+    try {
+      const raw = globalThis.localStorage?.getItem(NAV_PREFS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        return {
+          showWaypoints: typeof p?.showWaypoints === 'boolean' ? p.showWaypoints : true,
+          showArrow: typeof p?.showArrow === 'boolean' ? p.showArrow : true,
+        };
+      }
+    } catch { /* ignore storage errors */ }
+    return { showWaypoints: true, showArrow: true };
+  }
+  const navPrefs = loadNavPrefs();
+
   /** @type {{ id: string, name: string, x: number, z: number } | null} */
   let pinnedTarget = null;
   let busHeistPhase = 'IDLE';
@@ -984,6 +1000,15 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     tone: 'gold',
   };
 
+  function syncWaypointBeamsVisibility() {
+    const show = navPrefs.showWaypoints;
+    beamGStreet.mesh.visible = show;
+    beamFence.mesh.visible = show;
+    beamSilo.mesh.visible = show;
+    beamDeathStar.mesh.visible = show;
+    beamPinned.mesh.visible = show && Boolean(pinnedTarget);
+  }
+
   function setPinnedTarget(t) {
     if (!t || t.clear || !Number.isFinite(t.x) || !Number.isFinite(t.z)) {
       pinnedTarget = null;
@@ -998,12 +1023,21 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
     };
     const gy = safeGroundY(terrain, pinnedTarget.x, pinnedTarget.z);
     beamPinned.mesh.position.set(pinnedTarget.x, gy + BEAM_HEIGHT * 0.5 - 1.0, pinnedTarget.z);
-    beamPinned.mesh.visible = true;
+    beamPinned.mesh.visible = navPrefs.showWaypoints;
   }
+
+  syncWaypointBeamsVisibility();
 
   let unbankedLoot=0;
   const unsubs = [];
   if (bus && typeof bus.on === 'function') {
+    unsubs.push(bus.on('ui:navPrefs', (d) => {
+      if (!d) return;
+      if (typeof d.showWaypoints === 'boolean') navPrefs.showWaypoints = d.showWaypoints;
+      if (typeof d.showArrow === 'boolean') navPrefs.showArrow = d.showArrow;
+      syncWaypointBeamsVisibility();
+      if (!navPrefs.showArrow) gpsArrowMesh.visible = false;
+    }));
     unsubs.push(bus.on('wallet:update',d=>{ unbankedLoot=d.unbankedLoot; }));
     unsubs.push(bus.on('gps:pin', (detail) => setPinnedTarget(detail)));
     unsubs.push(bus.on('heist:state', (detail) => {
@@ -1449,57 +1483,65 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       ? lightingState.isRobberyWindow
       : busRobberyWindow;
 
-    // 5. Update Towering Vertical Destination Sky-Beams
-    const pulseFast = 0.5 + 0.5 * Math.sin(clock * 5.2);
-    const pulseSlow = 0.5 + 0.5 * Math.sin(clock * 2.4);
+    // 5. Update Towering Vertical Destination Sky-Beams (hidden cleanly when Waypoints are toggled off)
+    if (navPrefs.showWaypoints) {
+      const pulseFast = 0.5 + 0.5 * Math.sin(clock * 5.2);
+      const pulseSlow = 0.5 + 0.5 * Math.sin(clock * 2.4);
 
-    // Downtown G Street (CRAZY_DEEDS): bright crimson/gold during robbery window, warm subtle otherwise
-    if (isRobberyWindow) {
-      beamGStreet.mat.color.copy(colCrimson).lerp(colGold, pulseFast * 0.65);
-      beamGStreet.mat.opacity = 0.34 + pulseFast * 0.20;
-      const s = 1.0 + pulseFast * 0.25;
-      beamGStreet.mesh.scale.set(s, 1, s);
+      // Downtown G Street (CRAZY_DEEDS): bright crimson/gold during robbery window, warm subtle otherwise
+      if (isRobberyWindow) {
+        beamGStreet.mat.color.copy(colCrimson).lerp(colGold, pulseFast * 0.65);
+        beamGStreet.mat.opacity = 0.34 + pulseFast * 0.20;
+        const s = 1.0 + pulseFast * 0.25;
+        beamGStreet.mesh.scale.set(s, 1, s);
+      } else {
+        beamGStreet.mat.color.copy(colWarmAmber);
+        beamGStreet.mat.opacity = 0.10 + pulseSlow * 0.05;
+        beamGStreet.mesh.scale.set(1, 1, 1);
+      }
+
+      // Arboretum Fence: pulses bright Aggie Gold when carrying a stolen register!
+      if (carryingRegister) {
+        beamFence.mat.color.copy(colGold);
+        beamFence.mat.opacity = 0.38 + pulseFast * 0.22;
+        const s = 1.05 + pulseFast * 0.3;
+        beamFence.mesh.scale.set(s, 1, s);
+      } else {
+        beamFence.mat.color.copy(colMint);
+        beamFence.mat.opacity = 0.08 + pulseSlow * 0.04;
+        beamFence.mesh.scale.set(1, 1, 1);
+      }
+
+      // Silo Speakeasy: neon cyan/gold casino pillar
+      beamSilo.mat.color.copy(colCyan).lerp(colGold, pulseSlow * 0.55);
+      beamSilo.mat.opacity = 0.18 + pulseSlow * 0.10;
+      beamSilo.mesh.rotation.y = clock * 0.35;
+
+      // Death Star: pulses emerald green escape beacon when heatStars >= 2
+      if (heatStars >= 2) {
+        beamDeathStar.mat.color.copy(colEmerald);
+        beamDeathStar.mat.opacity = 0.36 + pulseFast * 0.20;
+        const s = 1.05 + pulseFast * 0.28;
+        beamDeathStar.mesh.scale.set(s, 1, s);
+      } else {
+        beamDeathStar.mat.color.copy(colMint);
+        beamDeathStar.mat.opacity = 0.07 + pulseSlow * 0.03;
+        beamDeathStar.mesh.scale.set(1, 1, 1);
+      }
+
+      // Pinned Custom Waypoint Beam
+      if (beamPinned.mesh.visible) {
+        beamPinned.mat.color.copy(colPinA).lerp(colPinB, pulseFast * 0.6);
+        beamPinned.mat.opacity = 0.34 + pulseFast * 0.18;
+        const s = 1.0 + pulseFast * 0.22;
+        beamPinned.mesh.scale.set(s, 1, s);
+      }
     } else {
-      beamGStreet.mat.color.copy(colWarmAmber);
-      beamGStreet.mat.opacity = 0.10 + pulseSlow * 0.05;
-      beamGStreet.mesh.scale.set(1, 1, 1);
-    }
-
-    // Arboretum Fence: pulses bright Aggie Gold when carrying a stolen register!
-    if (carryingRegister) {
-      beamFence.mat.color.copy(colGold);
-      beamFence.mat.opacity = 0.38 + pulseFast * 0.22;
-      const s = 1.05 + pulseFast * 0.3;
-      beamFence.mesh.scale.set(s, 1, s);
-    } else {
-      beamFence.mat.color.copy(colMint);
-      beamFence.mat.opacity = 0.08 + pulseSlow * 0.04;
-      beamFence.mesh.scale.set(1, 1, 1);
-    }
-
-    // Silo Speakeasy: neon cyan/gold casino pillar
-    beamSilo.mat.color.copy(colCyan).lerp(colGold, pulseSlow * 0.55);
-    beamSilo.mat.opacity = 0.18 + pulseSlow * 0.10;
-    beamSilo.mesh.rotation.y = clock * 0.35;
-
-    // Death Star: pulses emerald green escape beacon when heatStars >= 2
-    if (heatStars >= 2) {
-      beamDeathStar.mat.color.copy(colEmerald);
-      beamDeathStar.mat.opacity = 0.36 + pulseFast * 0.20;
-      const s = 1.05 + pulseFast * 0.28;
-      beamDeathStar.mesh.scale.set(s, 1, s);
-    } else {
-      beamDeathStar.mat.color.copy(colMint);
-      beamDeathStar.mat.opacity = 0.07 + pulseSlow * 0.03;
-      beamDeathStar.mesh.scale.set(1, 1, 1);
-    }
-
-    // Pinned Custom Waypoint Beam
-    if (beamPinned.mesh.visible) {
-      beamPinned.mat.color.copy(colPinA).lerp(colPinB, pulseFast * 0.6);
-      beamPinned.mat.opacity = 0.34 + pulseFast * 0.18;
-      const s = 1.0 + pulseFast * 0.22;
-      beamPinned.mesh.scale.set(s, 1, s);
+      beamGStreet.mesh.visible = false;
+      beamFence.mesh.visible = false;
+      beamSilo.mesh.visible = false;
+      beamDeathStar.mesh.visible = false;
+      beamPinned.mesh.visible = false;
     }
 
     // 6. Update Crazy-Taxi 3D Floating Directional GPS Arrow & emit objective at ~4 Hz
@@ -1517,9 +1559,15 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       arrowYaw += shortestAngleDiff(arrowYaw, targetYaw) * turnAlpha;
     }
 
+    const pulseArrow = 0.5 + 0.5 * Math.sin(clock * 5.2);
     const bobY = Math.sin(clock * 4.2) * 0.16;
     const nearScale = currentObjective.distance < 25 ? (1.0 + Math.sin(clock * 10) * 0.12) : 1.0;
-    gpsArrowMesh.visible=!playerState?.ridingTrain && !(Math.hypot(px-SAC.x,pz-SAC.z)<200 && currentObjective.distance<16);
+    const inSpeakeasy = Math.hypot(px - (-1850), pz - 1850) < 60;
+    gpsArrowMesh.visible =
+      navPrefs.showArrow
+      && !inSpeakeasy
+      && !playerState?.ridingTrain
+      && !(Math.hypot(px - SAC.x, pz - SAC.z) < 200 && currentObjective.distance < 16);
     gpsArrowMesh.position.set(px, py + 3.4 + bobY, pz);
     gpsArrowMesh.rotation.set(0.12 * Math.sin(clock * 4.2), arrowYaw, 0);
     gpsArrowMesh.scale.set(nearScale, nearScale, nearScale);
@@ -1535,7 +1583,7 @@ export function createToys(scene, terrain, { bus = DavisBus } = {}) {
       gpsArrowMat.color.copy(colGold);
       gpsArrowMat.emissive.copy(colGold);
     }
-    gpsArrowMat.emissiveIntensity = 1.05 + pulseFast * 0.45;
+    gpsArrowMat.emissiveIntensity = 1.05 + pulseArrow * 0.45;
 
     objectiveEmitAccum += safeDt;
     if (objectiveEmitAccum >= OBJECTIVE_EMIT_INTERVAL) {
