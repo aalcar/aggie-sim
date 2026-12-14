@@ -39,7 +39,7 @@ export function navigation(map) {
     const isGatehouse=!b[1] && Math.hypot((left+right)/2+630.2,(top+bottom)/2-324.3)<1.5;
     const isOpenPavilion = !b[1] && Math.hypot((left + right) * 0.5 - 470.65, (top + bottom) * 0.5 + 319.4) < 6;
     // The detailed models supply their own walls and open entries.
-    if (isGatehouse || ['Peter A. Rock Hall (Chemistry)','Sproul Hall','Student Community Center','Social Sciences & Humanities Building','Kearney Hall','Currant Hall','University Credit Union Center','Activities and Recreation Center','Unitrans','Unitrans Bus Wash','Unitrans Fuel Island'].includes(b[1]) || isOpenPavilion || anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
+    if (isGatehouse || ['Chemistry Building','Chemistry Annex','Peter A. Rock Hall (Chemistry)','Sproul Hall','Student Community Center','Social Sciences & Humanities Building','Kearney Hall','Currant Hall','University Credit Union Center','Activities and Recreation Center','Unitrans','Unitrans Bus Wash','Unitrans Fuel Island'].includes(b[1]) || isOpenPavilion || anchors.some(({x,z}) => x>=left && x<=right && z>=top && z<=bottom && hits(b,x,z,3))) return [.135,...b.slice(1)];
     for (let x=left;x<right+32;x+=32) for (let z=top;z<bottom+32;z+=32) {
       const key=cell(x,z);
       if (!grid.has(key)) grid.set(key,[]);

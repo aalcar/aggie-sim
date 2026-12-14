@@ -84,6 +84,7 @@ import * as b71 from './b71_baggins_end.js';
 import * as b72 from './b72_roessler_hall.js';
 import * as b74 from './b74_kemper_lobby.js';
 import * as b76 from './b76_rock_hall.js';
+import * as b78 from './b78_chemistry_179.js';
 import * as b77 from './b77_hutchison_gatehouse.js';
 import * as b75 from './b75_esau_hall.js';
 import * as b73 from './b73_bainer_east.js';
@@ -149,7 +150,7 @@ export const ALL_BUILDINGS = Object.freeze([
   b58,
   b59,
   b60,
-  b61,b62,b63,b64,b65,b66,b67,b68,b69,b70,b71,b72,b73,b74,b75,b76,b77,
+  b61,b62,b63,b64,b65,b66,b67,b68,b69,b70,b71,b72,b73,b74,b75,b76,b77,b78,
 ]);
 
 const EGGHEAD_ZONE_IDS = new Set([

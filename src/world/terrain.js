@@ -1,3 +1,4 @@
+import {underStudy} from './chemistryPlan.js';
 import {crossingFloor,highwayMesh} from './sr113.js';
 import { plantGardens } from './gardens.js';
 /**
@@ -342,6 +343,7 @@ function buildGroundMesh() {
   }
 
   function patch(x,z,u,v) {
+    if(x> -192 && x< -176 && z>400 && z<416 && underStudy((x+u)/2,(z+v)/2)) return;
     const a=vertex(x,z), b=vertex(x,v), c=vertex(u,v), d=vertex(u,z);
     indices.push(a,b,d,b,c,d);
   }
@@ -358,7 +360,7 @@ function buildGroundMesh() {
           const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
           const bank=wet && shoreDistance(u+8,v+8)<16;
           const court=u>=80 && u<176 && v>=-176 && v< -80;
-          const step = court ? 1 : basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
+          const step = u===-192 && v===400 ? .5 : court ? 1 : basin || bank ? 2 : (garden || mainQuad || centralPark) ? 4 : 16;
           for (let a=u;a<u+16;a+=step) {
             for (let b=v;b<v+16;b+=step) patch(a,b,a+step,b+step);
           }

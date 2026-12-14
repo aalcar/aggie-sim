@@ -92,7 +92,7 @@
  */
 
 /**
- * @typedef {'stucco' | 'stuccoTrim' | 'brick' | 'warmBrick' | 'sandstone' | 'terracotta' | 'concrete' | 'concreteDark' | 'navy' | 'gold' | 'goldMetal' | 'bronze' | 'copper' | 'steel' | 'darkMetal' | 'wood' | 'woodLight' | 'espresso' | 'white' | 'hotRed' | 'pubGreen' | 'canopyGreen' | 'teal' | 'ochre' | 'glass' | 'clearGlass' | 'windowWarm' | 'neonGold' | 'neonCyan' | 'neonRed' | 'neonMagenta' | 'water' | 'ember'} MaterialKey
+ * @typedef {'stucco' | 'stuccoTrim' | 'brick' | 'warmBrick' | 'sandstone' | 'terracotta' | 'concrete' | 'concreteDark' | 'navy' | 'gold' | 'goldMetal' | 'bronze' | 'copper' | 'steel' | 'darkMetal' | 'wood' | 'woodLight' | 'espresso' | 'white' | 'hotRed' | 'pubGreen' | 'canopyGreen' | 'teal' | 'ochre' | 'glass' | 'sage' | 'clearGlass' | 'windowWarm' | 'neonGold' | 'neonCyan' | 'neonRed' | 'neonMagenta' | 'water' | 'ember'} MaterialKey
  */
 
 /**

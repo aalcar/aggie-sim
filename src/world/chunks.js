@@ -1,3 +1,4 @@
+import {chemOpening,chemWorld} from './chemistryPlan.js';
 import {lobbyShell} from './lobbyShells.js';
 import {highwayRoads} from './sr113.js';
 import {village,bagginsEnd,cottage} from './neighborhoods.js';
@@ -1072,6 +1073,17 @@ function appendBuildingGeometry(bldg, baseY, mainBuilder, winBuilder, silBuilder
     const shadedWall = wallCol.clone().multiplyScalar(shade);
 
     if(bldg.lobby?.edges.has(i)) continue;
+    const entry=chemistry && chemOpening(id,(x0+x1)/2,(z0+z1)/2);
+    if(entry){
+      const [x,z]=chemWorld(entry[0],entry[1]);
+      const t=((x-x0)*dx+(z-z0)*dz)/len,half=entry[2]/2;
+      const at=p=>[x0+p*dx/len,z0+p*dz/len];
+      const [a,b]=at(t-half),[u,v]=at(t+half);
+      appendWallQuad(mainBuilder,x0,z0,a,b,y0,yTop,nx,nz,shadedWall);
+      appendWallQuad(mainBuilder,u,v,x1,z1,y0,yTop,nx,nz,shadedWall);
+      appendWallQuad(mainBuilder,a,b,u,v,baseY+4.3,yTop,nx,nz,shadedWall);
+      continue;
+    }
     // Main wall quad
     const lobby=study?.i===i;
     if(lobby){
@@ -2009,7 +2021,20 @@ export function createChunkManager(scene, terrain, lighting) {
           topY: baseY + b.height,
           height: b.height + (sunken ? 3.6 : 0),
         };
-        if(lobby){
+        if(!isCampusOnlyMode && (b.campusId===579 || b.campusId===580)){
+          // B78 closes the interior routes. The survey still owns the roof.
+          registerCollider({...col,baseY:baseY+7.6,height:b.height-7.6});
+          b.footprint.forEach(([x,z],edgeIndex)=>{
+            const [u,v]=b.footprint[(edgeIndex+1)%b.footprint.length];
+            if(chemOpening(b.campusId,(x+u)/2,(z+v)/2)) return;
+            const len=Math.hypot(u-x,v-z);
+            if(len<.05) return;
+            const a=(v-z)*.1/len,d=(x-u)*.1/len;
+            registerCollider({...col,minX:Math.min(x,u)-.11,maxX:Math.max(x,u)+.11,
+              minZ:Math.min(z,v)-.11,maxZ:Math.max(z,v)+.11,
+              footprint:[[x+a,z+d],[u+a,v+d],[u-a,v-d],[x-a,z-d]]});
+          });
+        }else if(lobby){
           registerCollider({...col,footprint:lobby.cut});
           registerCollider({...col,baseY:baseY+lobby.height,height:b.height-lobby.height});
         }else if(study){

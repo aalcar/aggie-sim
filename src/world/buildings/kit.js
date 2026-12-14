@@ -82,6 +82,7 @@ export const MAT_KEYS = Object.freeze({
   canopyGreen: 'canopyGreen',
   teal: 'teal',
   ochre: 'ochre',
+  sage: 'sage',
   clearGlass: 'clearGlass',
   glass: 'glass',
   windowWarm: 'windowWarm',
@@ -309,6 +310,7 @@ export function createSharedBuildingResources(lighting = null) {
     canopyGreen: std(P.arboretumCanopy, { roughness: 0.85, metalness: 0.02 }),
     teal: std(0x1e7874, { roughness: 0.58 }),
     ochre: std(0xd6963a, { roughness: 0.74 }),
+    sage: std(0x9da78c,{roughness:.91}),
     clearGlass: std(0x87cedd,{transparent:true,opacity:.17,roughness:.12,depthWrite:false}),
     glass: std(0x9bd2e6, {
       transparent: true,

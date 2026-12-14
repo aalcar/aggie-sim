@@ -1,3 +1,4 @@
+import {chemistry} from '../src/world/chemistryPlan.js';
 import {META as gatehouse} from '../src/world/buildings/b77_hutchison_gatehouse.js';
 import {kemperSouth,kemperStep,esauWest} from '../src/world/lobbyShells.js';
 import {rock,roessler,bainerEast,rampLength,rampPoint,scienceFloor} from '../src/world/physicalSciences.js';
@@ -21,9 +22,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 77, `Expected 77 building modules b01..b77, found ${files.length}`);
+assert.equal(files.length, 78, `Expected 78 building modules b01..b78, found ${files.length}`);
 
-// Verify index.js statically imports all 77 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 78 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -33,7 +34,7 @@ const VALID_MATS = new Set([
   'stucco', 'stuccoTrim', 'brick', 'warmBrick', 'sandstone', 'terracotta',
   'concrete', 'concreteDark', 'navy', 'gold', 'goldMetal', 'bronze', 'copper',
   'steel', 'darkMetal', 'wood', 'woodLight', 'espresso', 'white', 'hotRed',
-  'pubGreen', 'canopyGreen', 'teal', 'ochre', 'glass', 'clearGlass', 'windowWarm',
+  'pubGreen', 'canopyGreen', 'teal', 'ochre', 'glass', 'sage', 'clearGlass', 'windowWarm',
   'neonGold', 'neonCyan', 'neonRed', 'neonMagenta', 'water', 'ember',
 ]);
 const matsProxy = new Proxy(
@@ -344,6 +345,10 @@ function checkSciencePath(origin,path){
 }
 checkSciencePath(rock,[[0,-5],[0,7],[5.76,7],[5.76,32],[-5.76,32],[-5.76,7],[0,7],[0,-5]]);
 checkSciencePath(gatehouse.origin,[[-5,.95],[.82,.95],[.82,-1.41],[.82,.95],[-5,.95]]);
+const across179=[[11.5,2],[11.5,-15.09],[21.5,-15.09],[21.5,2]];
+checkSciencePath(chemistry,[[6,-21],[6,2],...across179,[6,2],[6,-21]]);
+checkSciencePath(chemistry,[[-16,12],[-8.03,12],[-8.03,8],[-.1,8],[6,8],[6,2],...across179,
+  [32,2],[32,42.6],[82,42.6],[82,56],[65,56]]);
 const arcWalk=Array.from({length:81},(_,i)=>rampPoint(i*rampLength/80));
 checkSciencePath(roessler,[[-4,-10.5],...arcWalk,[-21.5,7.5],[-4.12,7.5],[-4.12,20],[4.12,20],[4.12,8],[0,8],[0,-14]]);
 checkSciencePath(bainerEast,[[0,12],[0,-3],[8,-3],[0,-3],[0,-10.8],[0,12]]);
@@ -516,7 +521,7 @@ for (const z of allZones) {
       }
     }
   }
-  if(!reachable && (z.id==='ROCK_194'||z.id==='HUTCHISON_GATEHOUSE')) reachable=connectsToStreet(z);
+  if(!reachable && (z.id==='CHEMISTRY_179'||z.id==='ROCK_194'||z.id==='HUTCHISON_GATEHOUSE')) reachable=connectsToStreet(z);
   assert(reachable, `Ground interaction ${z.id} (${z.buildingId}) is unreachable!`);
 }
 
@@ -635,5 +640,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 77 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 78 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

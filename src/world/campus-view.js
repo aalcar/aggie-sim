@@ -1,3 +1,4 @@
+import {chemWorld} from './chemistryPlan.js';
 import {createUnitrans} from './unitrans.js';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -65,6 +66,10 @@ function show(label,target,eye,detail=true) {
   camera.position.set(...eye);
   orbit.update();
   render();
+}
+function chemView(x,y,z){
+  const [u,v]=chemWorld(x,z);
+  return [u,y,v];
 }
 try {
   const landmarks=createLandmarks(models,terrain,null);
@@ -199,6 +204,15 @@ try {
     ['Rock 194',[-169.5,4.5,369],[-174.1,4.9,349.1]],
     ['Rock 194 seating',[-173,5,350],[-169.6,1.85,368]],
     ['Peter A. Rock Hall',[-177,5,335],[-186,4,310]],
+    ['Chemistry 179',chemView(16.5,2.42,-17),chemView(16.5,3.76,-1.86)],
+    ['179 seating',chemView(16.5,2.24,-3),chemView(16.5,1.85,-15.28)],
+    ['179 side entrance',chemView(6,1.98,-15),chemView(6,2.3,-23)],
+    ['179 incline',chemView(6.3,3,10),chemView(-1.04,2.96,8.08)],
+    ['179 doors',chemView(15,3.45,0),chemView(7,3.55,2.8)],
+    ['Chemistry atrium',chemView(-4,-.85,12),chemView(-4,4.68,8.26)],
+    ['Chemistry addition',chemView(-3,2.68,13),chemView(-21,3.1,12)],
+    ['Institute lobby',chemView(-4,3.4,17.5),chemView(-4,3,7.46)],
+    ['Annex west door',chemView(70,2,56),chemView(59,2,56)],
     ['Chemistry',[-185,4,386],[-201,4,394]],
     ['Bainer Hall',[-344,6,455],[-350,14,403]],
     ['Kemper Hall',[-465,5,552],[-461,4.2,571]],
