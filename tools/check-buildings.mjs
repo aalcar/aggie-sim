@@ -18,9 +18,9 @@ const files = fs
   .filter((f) => /^b\d\d_.*\.js$/.test(f))
   .toSorted();
 
-assert.equal(files.length, 67, `Expected 67 building modules b01..b67, found ${files.length}`);
+assert.equal(files.length, 68, `Expected 68 building modules b01..b68, found ${files.length}`);
 
-// Verify index.js statically imports all 67 modules in ALL_BUILDINGS
+// Verify index.js statically imports all 68 modules in ALL_BUILDINGS
 const indexSrc = await readFile(new URL('./index.js', BUILDINGS_DIR), 'utf8');
 for (const f of files) {
   assert(indexSrc.includes(`./${f}`), `src/world/buildings/index.js missing import for ${f}`);
@@ -486,7 +486,7 @@ for (const z of allZones) {
 const ATTACHED_SLUGS = new Set([
   'b13_sproul_hall', 'b14_mrak_hall', 'b15_mondavi_center', 'b16_manetti_shrem_museum',
   'b17_north_hall', 'b18_south_hall', 'b19_wellman_hall', 'b20_hart_hall',
-  'b21_walker_hall', 'b22_student_community_center', 'b23_hickey_gym', 'b24_teaching_learning_complex',
+  'b21_walker_hall', 'b22_student_community_center', 'b23_hickey_gym',
   'b25_kemper_hall', 'b27_old_city_hall', 'b28_pence_gallery',
   'b29_us_bicycling_hall_of_fame', 'b30_hattie_weber_museum', 'b31_varsity_theatre',
   'b40_king_hall_law', 'b41_bainer_engineering', 'b42_roessler_physics', 'b43_chemistry_courtyard',
@@ -582,5 +582,5 @@ tBus.emit('interact:prompt', { targetId: null, label: '', holdDurationMs: 0 });
 wi.dispose();
 
 console.log(
-  `Building gate OK: 67 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
+  `Building gate OK: 68 buildings (${totalPrimitives} primitives, ${allColliders.length} colliders, ${allZones.length} interact zones), 0 Spot/Unitrans conflicts, flood-fill & Hold-E verified.`,
 );

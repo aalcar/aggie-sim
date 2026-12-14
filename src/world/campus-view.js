@@ -84,6 +84,14 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['Teaching and Learning Complex',[-388,8,337],[-388,6,297]],
+    ['TLC south steps',[-393,6,370],[-405,5,403]],
+    ['The Grove',[-529,2,328],[-525,2.4,313]],
+    ['The Grove courtyard',[-502,3,377],[-478,3,372]],
+    ['Grove aerial',[-501,1,377],[-456,85,420]],
+    ['Wright Hall',[148,12,372],[154,8,402]],
+    ['Dutton Hall',[163,7.5,64],[166,4,83]],
+    ['Storer Hall',[-444,11,132],[-430,9,185]],
     ['The Green',[-2067,5,-99],[-2095,6,-123]],
     ['The Green courtyard',[-2034,4,-95],[-2000,7,-90]],
     ['The Green apartment',[-2071.75,1.35,-108.23],[-2070.55,1.67,-104.1]],

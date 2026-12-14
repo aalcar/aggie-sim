@@ -8,7 +8,8 @@ import {WEST_WALKS} from '../src/world/arboretum.js';
 import {wallDistance} from '../src/world/footprint.js';
 import {CAMPUS_LANDMARKS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 import {SPOTS} from '../src/crime/spots.js';
-import {bounds,campusChunks} from '../src/world/campus.js';
+import {campusWall,facadeProfile,standaloneCampusModels} from '../src/world/campusFacades.js';
+import {bounds,campusChunks,polysInteriorOverlap} from '../src/world/campus.js';
 const read=async file=>JSON.parse(await readFile(new URL('../data/'+file+'.json',import.meta.url), 'utf8'));
 const records=await read('campus');
 const ids=new Set(records.map(r=>r.id));
@@ -17,10 +18,36 @@ for(const b of records) {
   assert(b.height>0 && Number.isFinite(b.height));
   assert(b.footprint.length>=3 && b.footprint.flat().every(Number.isFinite));
 }
+// The center of this U sits outside its walls. A courtyard pavilion fits,
+// but another copy of the shell with the opposite winding does not.
+const testCourt={footprint:[[0,0],[12,0],[12,12],[9,12],[9,3],[3,3],[3,12],[0,12]]};
+const island={footprint:[[5,5],[7,5],[7,7],[5,7]]};
+assert(!polysInteriorOverlap(testCourt,island));
+assert(polysInteriorOverlap(testCourt,{footprint:testCourt.footprint.toReversed()}));
+const block={...testCourt,footprint:testCourt.footprint.map(([x,z])=>[x+3000,z])};
+const detailed={...block,id:653,name:'The Grove'};
+const fixture=campusChunks([{...block,id:999},detailed],{chunks:{'12,0':{cx:12,cz:0,buildings:[block]}}});
+assert.deepEqual(Object.values(fixture.chunks).flatMap(c=>c.buildings),[detailed]);
 const grouped=campusChunks(records);
 assert.equal(Object.values(grouped.chunks).flatMap(c=>c.buildings).length,records.length);
 const game=campusChunks(records,await read('davis_chunks'));
 const buildings=Object.values(game.chunks).flatMap(c=>c.buildings).filter(b=>b.footprint);
+for(const id of [653,715,1407,586,636,1112]){
+  assert.equal(buildings.filter(b=>b.id===id).length,1);
+}
+assert(standaloneCampusModels.has(1407) && !standaloneCampusModels.has(653));
+for(const [x,z] of [[-474.7,332],[-474.7,351],[-474.7,365],[-486,379],[-469,387]]){
+  for(const b of buildings) assert(wallDistance(b,x,z).distance>.6,'Blocked Grove path at '+[x,z]);
+}
+// Exercise facade dimensions even on short wall fragments and unusually tall roofs.
+const checkFace=(s,w,lo,hi,out)=>assert(w>0 && hi>lo && [s,w,lo,hi,out].every(Number.isFinite));
+const checkBeam=(s,w,h,d,y,out)=>assert(w>0 && h>0 && d>0 && [s,w,h,d,y,out].every(Number.isFinite));
+for(const b of records){
+  assert(b.use && Number.isInteger(b.era));
+  const site={...b,campusId:b.id,height:Math.max(b.height,3.2)};
+  const p=facadeProfile(site,{wall:0,trim:0,roof:0});
+  for(const len of [3,6,26]) campusWall(site,p,len,len>5,checkFace,checkBeam);
+}
 // Walk through the opening and around the furniture to both bedrooms.
 const west=buildings.filter(b=>housingProfile(b.id));
 assert.equal(west.length,25);

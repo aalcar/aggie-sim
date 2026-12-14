@@ -1,360 +1,128 @@
-/**
- * B24 — Teaching & Learning Complex (Esau Hall & Sky Terrace)
- * Contemporary cantilevered steel, glass, and cedar academic commons near the Silo.
- * Pure BuildingKit module — zero `'three'` imports.
- */
+// Survey 1407. Hutchison Drive is north (-Z), with the large stair facing south.
+export const META={
+  id:'B24_TEACHING_LEARNING_COMPLEX',slug:'b24_teaching_learning_complex',
+  name:'Teaching and Learning Complex',district:'SILO_ENGINEERING',campusId:1407,
+  origin:{x:-389,z:357,yaw:0},detailRadius:430,
+  architecturalStyle:'Four-story fin screen, glazed commons and photovoltaic stair canopy',
+  references:['https://dcm.ucdavis.edu/projects/teaching-learning-complex',
+    'https://www.smithgroup.com/sites/default/files/styles/slideshow_wide_1x/public/2022-08/TLC%20Davis%208.jpg?h=33c22240&itok=kFI4MnVs',
+    'https://writingcenter.ucdavis.edu/sites/g/files/dgvnsk15056/files/styles/sf_hero_banner/public/media/images/LearningCenter-2.png?h=f91b7bad&itok=0RvesmJR',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/100616/42413']
+};
 
-/** @type {import('./types.js').BuildingMeta} */
-export const META = Object.freeze({
-  id: 'B24_TEACHING_LEARNING_COMPLEX',
-  slug: 'b24_teaching_learning_complex',
-  name: 'Teaching & Learning Complex (Esau Hall & Sky Terrace)',
-  district: 'SILO_ENGINEERING',
-  campusId: 1407,
-  origin: Object.freeze({ x: -361.3, z: 385.04, yaw: -0.001 }),
-  detailRadius: 260,
-  architecturalStyle: 'Contemporary Cantilevered Steel & Timber Academic Commons',
-  references: Object.freeze([
-    'https://localwiki.org/davis/Teaching_and_Learning_Complex',
-    'https://campusmap.ucdavis.edu/',
-  ]),
-});
-
-/** @param {import('./types.js').BuildingKit} kit */
-export function build(kit) {
-  const m = kit.mats;
-
-  // ===========================================================================
-  // 1. GROUND PLAZA (lx in [-8.0 .. 8.0], lz in [0.1 .. 2.5])
-  //    Landing zone at (0, 0, 4.2) stays completely clear for descending players.
-  // ===========================================================================
-
-  // Stepped concrete commons apron & raised interior threshold
-  kit.box(16.0, 0.1, 2.38, 0, 0.05, 1.3, m.concrete, { solid: false });
-  kit.box(15.6, 0.1, 0.88, 0, 0.15, 0.56, m.concreteDark, { solid: false });
-
-  // Recessed glazed academic commons curtain wall & Grand Stairwell portal
-  kit.box(14.8, 3.55, 0.08, 0, 1.98, 0.18, m.windowWarm, { solid: false });
-  kit.box(14.8, 3.45, 0.06, 0, 1.94, 0.25, m.glass, { solid: false });
-  kit.box(15.0, 0.14, 0.16, 0, 3.18, 0.28, m.darkMetal, { solid: false });
-  for (const mx of [-7.2, -4.8, -2.4, -1.55, 1.55, 2.4, 4.8, 7.2]) {
-    kit.box(0.12, 3.58, 0.16, mx, 1.99, 0.28, m.darkMetal, { solid: false });
-  }
-
-  // Grand Stairwell entry portal frame & illuminated threshold accent
-  kit.box(3.25, 0.2, 0.34, 0, 3.56, 0.34, m.darkMetal, { solid: false });
-  kit.box(2.7, 0.03, 0.14, 0, 0.215, 0.92, m.neonCyan, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(0.16, 3.4, 0.24, sx * 1.62, 1.9, 0.34, m.steel, { solid: false });
-    kit.box(0.08, 2.5, 0.06, sx * 1.46, 1.48, 0.38, m.neonCyan, { solid: false });
-  }
-
-  // Sweeping cantilevered steel-and-cedar shade wing (lx in [-7.9 .. 7.9], lz in [0.12 .. 2.16])
-  kit.box(15.8, 0.98, 0.16, 0, 4.12, 2.04, m.darkMetal, { solid: false });
-  kit.box(15.9, 0.14, 2.04, 0, 4.68, 1.14, m.darkMetal, { solid: false });
-  kit.box(15.4, 0.06, 1.84, 0, 3.84, 1.1, m.wood, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(0.16, 0.98, 1.98, sx * 7.82, 4.12, 1.14, m.darkMetal, { solid: false });
-  }
-  // Structural cantilevered steel ribs
-  for (const rx of [-6.8, -4.4, -2.0, 2.0, 4.4, 6.8]) {
-    kit.box(0.18, 0.34, 1.96, rx, 4.46, 1.12, m.steel, { solid: false });
-  }
-  // Cedar soffit slats under the cantilevered shade wing
-  for (const sz of [0.36, 0.66, 0.96, 1.26, 1.56, 1.84]) {
-    kit.box(15.2, 0.08, 0.15, 0, 3.74, sz, m.woodLight, { solid: false });
-  }
-  // Twin outer structural steel support piers anchoring the shade wing
-  for (const sx of [-1, 1]) {
-    const px = sx * 6.6;
-    const pz = 1.86;
-    kit.box(0.36, 0.14, 0.36, px, 0.17, pz, m.concreteDark, { solid: false });
-    kit.box(0.24, 3.55, 0.24, px, 1.98, pz, m.steel, { solid: false });
-    kit.collide(px, pz, 0.36, 0.36, 3.8);
-  }
-
-  // Tiered cedar social amphitheater bench steps on flanking plaza wings
-  for (const sx of [-1, 1]) {
-    const wx = sx * 4.35;
-    const tiers = [
-      { z: 2.18, h: 0.28 },
-      { z: 1.72, h: 0.64 },
-      { z: 1.26, h: 1.0 },
-    ];
-    for (const tier of tiers) {
-      kit.box(3.04, tier.h - 0.08, 0.42, wx, 0.1 + (tier.h - 0.08) / 2, tier.z, m.concreteDark, {
-        solid: false,
-      });
-      kit.box(3.12, 0.09, 0.46, wx, 0.1 + tier.h - 0.045, tier.z, m.woodLight, { solid: false });
-    }
-    kit.collide(wx, 1.72, 3.16, 1.42, 1.1);
-  }
-
-  // Digital class-change countdown clock monolith (lx = -2.15, lz = 2.08)
-  const clockX = -2.15;
-  const clockZ = 2.08;
-  const dialY = 1.86;
-  const handOffset = 0.11;
-  kit.box(0.9, 0.22, 0.62, clockX, 0.21, clockZ, m.concreteDark, { solid: false });
-  kit.box(0.74, 2.75, 0.42, clockX, 1.69, clockZ, m.darkMetal, { solid: false });
-  kit.box(0.78, 0.12, 0.46, clockX, 3.12, clockZ, m.steel, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(0.06, 2.55, 0.36, clockX + sx * 0.39, 1.65, clockZ, m.woodLight, { solid: false });
-  }
-  kit.collide(clockX, clockZ, 0.9, 0.62, 3.2);
-
-  // Digital class-change readout panel + analog dial bezel
-  kit.box(0.56, 0.42, 0.04, clockX, 2.58, clockZ + 0.21, m.neonCyan, { solid: false });
-  kit.box(0.48, 0.05, 0.05, clockX, 2.58, clockZ + 0.215, m.navy, { solid: false });
-  kit.box(0.05, 0.28, 0.05, clockX - 0.01, 2.58, clockZ + 0.215, m.navy, { solid: false });
-  kit.ring(0.27, 0.32, clockX, dialY, clockZ + 0.22, m.steel, { segs: 24, solid: false });
-  kit.cyl(0.27, 0.27, 0.03, clockX, dialY, clockZ + 0.21, m.navy, {
-    rx: Math.PI / 2,
-    segs: 24,
-    solid: false,
-  });
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    kit.box(
-      0.03,
-      0.06,
-      0.03,
-      clockX + Math.sin(a) * 0.22,
-      dialY + Math.cos(a) * 0.22,
-      clockZ + 0.225,
-      m.goldMetal,
-      { rz: -a, solid: false },
-    );
-  }
-  kit.sphere(0.035, clockX, dialY, clockZ + 0.245, m.goldMetal, { segs: 10, solid: false });
-
-  // Dynamic sweeping second hand & slower minute hand
-  const minuteHand = kit.box(0.03, 0.16, 0.02, clockX, dialY + 0.07, clockZ + 0.23, m.goldMetal, {
-    dynamic: true,
-    solid: false,
-  });
-  const secondHand = kit.box(0.02, 0.22, 0.02, clockX, dialY + handOffset, clockZ + 0.24, m.neonCyan, {
-    dynamic: true,
-    solid: false,
-  });
-
-  // Main architectural fascia signboard & warm plaza canopy light
-  kit.sign('TEACHING & LEARNING COMPLEX', 'ESAU HALL • ROOFTOP TERRACE LIFT', 6.4, 0.95, 0, 4.1, 2.15);
-  kit.light(0xffd79a, 1.8, 18, 0, 3.45, 1.65);
-
-  // ===========================================================================
-  // 2. ROOFTOP STUDY TERRACE (centered around lx: -27.93, ly: 9.0, lz: -27.81)
-  //    ALL rooftop pieces MUST use solid: false.
-  // ===========================================================================
-  const rx = -27.93;
-  const ry = 9.0;
-  const rz = -27.81;
-
-  // Cedar deck platform (ly: 9.04) with steel perimeter trim & dark wood inlays
-  kit.box(12.0, 0.08, 11.0, rx, 9.04, rz, m.woodLight, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(0.18, 0.12, 11.2, rx + sx * 6.0, 9.04, rz, m.darkMetal, { solid: false });
-    kit.box(0.24, 0.015, 9.6, rx + sx * 2.2, 9.085, rz, m.wood, { solid: false });
-  }
-  for (const sz of [-1, 1]) {
-    kit.box(12.0, 0.12, 0.18, rx, 9.04, rz + sz * 5.5, m.darkMetal, { solid: false });
-    kit.box(10.6, 0.015, 0.24, rx, 9.085, rz + sz * 2.0, m.wood, { solid: false });
-  }
-
-  // Rooftop glass safety parapet railing (east Silo-facing edge left open for stunt launch)
-  kit.box(11.8, 0.96, 0.06, rx, ry + 0.58, rz - 5.42, m.glass, { solid: false });
-  kit.box(11.9, 0.07, 0.12, rx, ry + 1.08, rz - 5.42, m.woodLight, { solid: false });
-  kit.box(11.8, 0.96, 0.06, rx, ry + 0.58, rz + 5.42, m.glass, { solid: false });
-  kit.box(11.9, 0.07, 0.12, rx, ry + 1.08, rz + 5.42, m.woodLight, { solid: false });
-  kit.box(0.06, 0.96, 10.8, rx - 5.92, ry + 0.58, rz, m.glass, { solid: false });
-  kit.box(0.12, 0.07, 10.9, rx - 5.92, ry + 1.08, rz, m.woodLight, { solid: false });
-  for (const sz of [-1, 1]) {
-    kit.box(0.16, 1.02, 1.8, rx + 5.92, ry + 0.6, rz + sz * 4.52, m.darkMetal, { solid: false });
-  }
-
-  // Solar shade pergola canopy (ly: 12.2) with photovoltaic panels
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      kit.box(0.22, 3.1, 0.22, rx + sx * 4.6, 10.63, rz + sz * 3.6, m.darkMetal, { solid: false });
-    }
-    kit.box(0.24, 0.24, 8.2, rx + sx * 4.6, 12.16, rz + 0.2, m.steel, { solid: false });
-  }
-  for (let i = -3; i <= 4; i++) {
-    const pz = rz + i * 0.98;
-    kit.box(10.2, 0.12, 0.16, rx, 12.2, pz, i % 2 === 0 ? m.woodLight : m.darkMetal, { solid: false });
-  }
-  for (const pvZ of [rz - 0.6, rz + 2.2]) {
-    kit.box(9.2, 0.05, 1.65, rx, 12.42, pvZ, m.navy, { rx: 0.16, solid: false });
-    kit.box(9.32, 0.04, 1.72, rx, 12.39, pvZ, m.steel, { rx: 0.16, solid: false });
-  }
-
-  // Collaborative study tables & cedar benches (clear of landing pad & kiosk)
-  const studySpots = [
-    { x: rx - 3.1, z: rz + 2.5 },
-    { x: rx + 3.1, z: rz + 2.5 },
-    { x: rx - 3.3, z: rz - 0.9 },
-  ];
-  for (const spot of studySpots) {
-    // Table top & steel trestle legs
-    kit.box(1.9, 0.08, 0.92, spot.x, 9.82, spot.z, m.woodLight, { solid: false });
-    for (const lxOff of [-0.74, 0.74]) {
-      kit.box(0.08, 0.7, 0.78, spot.x + lxOff, 9.43, spot.z, m.darkMetal, { solid: false });
-    }
-    // Flanking cedar benches
-    for (const sz of [-1, 1]) {
-      const bz = spot.z + sz * 0.76;
-      kit.box(1.8, 0.07, 0.36, spot.x, 9.52, bz, m.wood, { solid: false });
-      for (const lxOff of [-0.68, 0.68]) {
-        kit.box(0.07, 0.4, 0.3, spot.x + lxOff, 9.29, bz, m.darkMetal, { solid: false });
+export function build(kit){
+  const {box,sign,cyl}=kit,solid={solid:true},east=Math.PI/2;
+  // Stepped masses keep the covered southern plaza outside the solid footprint.
+  box(49.4,17.8,30,-16.1,8.9,-3.84,'stuccoTrim',solid);
+  box(29.3,8.92,56,23.33,4.46,.26,'concrete',solid);
+  box(2.43,8.92,46.7,39.18,4.46,4.68,'concrete',solid);
+  box(7.7,8.92,11.4,11.33,4.46,16.8,'stuccoTrim',solid);
+  box(16,4.9,3.43,-.72,2.45,12.86,'stucco',solid);
+  box(50,.32,30.57,-16.1,17.95,-3.84,'white');
+  box(29.5,.19,56.16,23.33,8.97,.26,'stuccoTrim');
+  for(const side of [-1,1]){
+    const z=side===1?11.22:-18.94;
+    // Irregular vertical openings and folded light/dark blades across levels 2–4.
+    for(let j=0;j<30;j++){
+      const x=-39.86+j*1.6,slot=[0,5,11,18,24].includes(j);
+      const pane=slot || j%3===1;
+      if(pane){
+        box(1.45,12.58,.14,x,11.1,z,'teal');
+        for(const y of [8.76,13.01]) box(1.52,.17,.23,x,y,z+.08*side,'steel');
+      }else if(j%3===2) box(1.32,3.12,.17,x,15.64,z,'teal');
+      if(!slot) for(const shift of [-.46,.04,.54]){
+        box(.18,12.91,.46,x+shift,11.11,z+side*.21,j%4?'white':'stuccoTrim',{ry:.26*side});
       }
     }
-    // Laptop & textbooks props
-    kit.box(0.38, 0.03, 0.26, spot.x - 0.32, 9.875, spot.z, m.steel, { solid: false });
-    kit.box(0.38, 0.24, 0.03, spot.x - 0.32, 9.99, spot.z - 0.12, m.neonCyan, {
-      rx: -0.22,
-      solid: false,
-    });
-    kit.box(0.28, 0.06, 0.2, spot.x + 0.38, 9.89, spot.z + 0.08, m.terracotta, {
-      ry: 0.2,
-      solid: false,
-    });
-  }
-
-  // Glowing return stairwell kiosk (lx: -27.93, ly: 10.2, lz: -30.2)
-  const kioskZ = -30.2;
-  kit.box(2.8, 2.24, 1.32, rx, 10.2, kioskZ, m.concreteDark, { solid: false });
-  kit.box(2.92, 0.4, 1.4, rx, 11.16, kioskZ, m.woodLight, { solid: false });
-  kit.box(3.15, 0.14, 1.85, rx, 11.43, kioskZ + 0.22, m.darkMetal, { solid: false });
-  kit.box(1.5, 1.94, 0.08, rx, 10.08, kioskZ + 0.68, m.neonCyan, { solid: false });
-  kit.box(0.08, 1.98, 0.12, rx, 10.08, kioskZ + 0.7, m.darkMetal, { solid: false });
-  for (const sx of [-1, 1]) {
-    kit.box(0.12, 2.04, 0.14, rx + sx * 0.78, 10.08, kioskZ + 0.7, m.darkMetal, { solid: false });
-  }
-  kit.sign('GRAND STAIRWELL', 'DOWN TO TLC GROUND PLAZA', 2.3, 0.52, rx, 11.16, kioskZ + 0.74, {
-    bg: '#022851',
-    fg: '#7df9ff',
-    subColor: '#f3ead8',
-    border: '#00e5ff',
-    emissive: true,
-  });
-
-  // Glowing return pad ring at (lx: -27.93, ly: 9.09, lz: -27.81)
-  const roofPadRing = kit.ring(1.05, 1.24, rx, 9.09, rz, m.neonCyan, {
-    rx: -Math.PI / 2,
-    segs: 28,
-    dynamic: true,
-    solid: false,
-  });
-
-  // Dynamic rotating rooftop wind-vane beacon atop stairwell kiosk
-  const vanePivotY = 12.76;
-  const vaneArmOffset = 0.72;
-  kit.cyl(0.06, 0.09, 1.52, rx, 12.24, kioskZ, m.steel, { segs: 12, solid: false });
-  const beaconOrb = kit.sphere(0.16, rx, 13.08, kioskZ, m.neonCyan, {
-    segs: 14,
-    dynamic: true,
-    solid: false,
-  });
-  const beaconRing = kit.ring(0.32, 0.42, rx, 13.08, kioskZ, m.neonCyan, {
-    segs: 20,
-    dynamic: true,
-    solid: false,
-  });
-  const vaneBar = kit.box(1.5, 0.06, 0.06, rx, vanePivotY, kioskZ, m.goldMetal, {
-    dynamic: true,
-    solid: false,
-  });
-  const vaneArrow = kit.cone(0.12, 0.34, rx + vaneArmOffset, vanePivotY, kioskZ, m.neonGold, {
-    segs: 8,
-    rz: -Math.PI / 2,
-    dynamic: true,
-    solid: false,
-  });
-  const vaneTail = kit.box(0.36, 0.28, 0.04, rx - vaneArmOffset, vanePivotY + 0.06, kioskZ, m.teal, {
-    dynamic: true,
-    solid: false,
-  });
-
-  // ===========================================================================
-  // 3. INTERACTIONS (Grand Stairwell Ground Plaza <-> Rooftop Study Terrace)
-  // ===========================================================================
-  kit.interact({
-    id: 'TLC_TERRACE_UP',
-    lx: 0,
-    ly: 0,
-    lz: 4.2,
-    radius: 3.8,
-    yRadius: 3.5,
-    holdDurationMs: 0,
-    effect: 'ELEVATOR',
-    teleportWorld: { x: -389.2, y: 9.15, z: 357.2, yaw: 0 },
-    label: 'Press E: Take Grand Stairwell to TLC Rooftop Study Terrace (9m)',
-    title: '📐 TLC ROOFTOP TERRACE!',
-    subtitle: 'Esau Hall • Overlooking Silo Bike Circle',
-    toast: '📐 Stepped onto the Teaching & Learning Complex rooftop terrace — prime Silo stunt launch!',
-    tone: 'cyan',
-  });
-
-  kit.interact({
-    id: 'TLC_TERRACE_DOWN',
-    lx: -27.93,
-    ly: 9.0,
-    lz: -27.81,
-    radius: 3.8,
-    yRadius: 3.5,
-    holdDurationMs: 0,
-    effect: 'ELEVATOR',
-    teleportWorld: { x: -361.3, y: 0.15, z: 389.24, yaw: 0 },
-    label: 'Press E: Descend Grand Stairwell to TLC Ground Plaza',
-    title: '📐 TLC GROUND PLAZA!',
-    subtitle: 'Teaching & Learning Complex • Silo Side',
-    toast: '📐 Returned to the TLC ground-floor plaza!',
-    tone: 'cyan',
-  });
-
-  // ===========================================================================
-  // 4. SHARED DYNAMIC ANIMATION LOOP
-  // ===========================================================================
-  let vaneAngle = 0;
-
-  kit.animate((s) => {
-    const dt = Math.min(Math.max(Number(s.dt) || 0, 0), 0.1);
-    const boost = Math.max(0, Number(s.activeBoost) || 0);
-
-    // Smooth sweeping class-change countdown second & minute hands
-    const secTheta = s.time * ((Math.PI * 2) / 10);
-    const minTheta = secTheta / 12;
-    secondHand.setPos(
-      clockX + Math.sin(secTheta) * handOffset,
-      dialY + Math.cos(secTheta) * handOffset,
-      clockZ + 0.24,
-    );
-    secondHand.setRot(0, 0, -secTheta);
-    minuteHand.setPos(
-      clockX + Math.sin(minTheta) * 0.07,
-      dialY + Math.cos(minTheta) * 0.07,
-      clockZ + 0.23,
-    );
-    minuteHand.setRot(0, 0, -minTheta);
-
-    // Rotating rooftop wind-vane beacon & pulsing terrace pad ring
-    const vaneSpeed = 1.15 + Math.min(boost, 3) * 2.1;
-    if (dt > 0) {
-      vaneAngle += dt * vaneSpeed;
-    } else {
-      vaneAngle = s.time * vaneSpeed;
+    for(let j=0;j<6;j++){
+      const x=-36.3+j*7.7;
+      box(5.98,3.51,.16,x,2.13,z,'teal');
+      for(const off of [-1.52,0,1.52]) box(.094,3.56,.2,x+off,2.13,z+.05*side,'steel');
     }
-    const cosV = Math.cos(vaneAngle);
-    const sinV = Math.sin(vaneAngle);
-    vaneBar.setRot(0, vaneAngle, 0);
-    vaneArrow.setPos(rx + vaneArmOffset * cosV, vanePivotY, kioskZ - vaneArmOffset * sinV);
-    vaneArrow.setRot(0, vaneAngle, -Math.PI / 2);
-    vaneTail.setPos(rx - vaneArmOffset * cosV, vanePivotY + 0.06, kioskZ + vaneArmOffset * sinV);
-    vaneTail.setRot(0, vaneAngle, 0);
-
-    const pulse = 1 + 0.07 * Math.sin(s.time * 3.0);
-    roofPadRing.setScale(pulse, pulse, 1);
-    beaconOrb.setScale(pulse, pulse, pulse);
-    beaconRing.setRot(0.35 * Math.sin(s.time * 0.9), -s.time * 1.4, 0.25);
-  });
+    box(49.7,.27,.57,-16,4.56,z,'white');
+  }
+  for(let i=0;i<10;i++){
+    box(.16,12.6,1.53,-40.86,11.04,-17.45+i*3,'teal');
+    box(.65,13.06,.18,-41,11.09,-16.55+i*3,'white');
+  }
+  // North entry beside the projecting stair tower.
+  box(6.86,.18,2.1,-3.12,3.87,-19.9,'steel');
+  for(const d of [-1,1]){
+    box(1.52,3.16,.23,-3.12+d*.8,1.6,-19.21,'darkMetal');
+    box(1.32,2.74,.18,-3.12+d*.8,1.69,-19.35,'glass');
+    box(.056,.87,.1,-3.12+d*.21,1.25,-19.51,'white');
+  }
+  sign('TEACHING AND LEARNING COMPLEX','UC DAVIS',10.8,1.04,-15,4.59,-19.33,{ry:Math.PI,fg:'#ffffff'});
+  // Projecting stair tower and a two-level curtain wall along the bus stop.
+  box(7.58,18.57,2.77,4.95,9.28,-19.98,'concrete',solid);
+  box(1.32,14.84,.16,4.81,10,-21.42,'teal');
+  box(1.26,12,.17,8.22,11.34,-21.43,'teal');
+  function glazed(x,z,n,ry){
+    const w=n*2.34;
+    function part(s,out,y,width,height,d,mat){
+      box(width,height,d,x+Math.cos(ry)*s+Math.sin(ry)*out,y,z-Math.sin(ry)*s+Math.cos(ry)*out,mat,{ry});
+    }
+    part(0,.1,4.36,w,8.3,.19,'teal');
+    part(0,.24,4.36,w,8.3,.06,'glass');
+    for(let i=0;i<=n;i++) part(i*2.34-w/2,.37,4.36,.13,8.56,.39,'steel');
+    for(const h of [.26,3.46,4.51,8.54]) part(0,.28,h,w,.12,.25,'steel');
+    part(0,.68,8.75,w+.72,.16,2.39,'white');
+    for(let i=0;i<=n*4;i++) part(i*.585-w/2,1.12,8.78,.083,.23,3.08,'steel');
+  }
+  glazed(23.33,-27.76,12,Math.PI);
+  glazed(40.42,4.66,19,east);
+  glazed(27.7,28.25,10,0);
+  glazed(13.42,22.56,4,0);
+  for(const j of [-1,1]){
+    box(1.61,3.06,.19,27.7+j*.87,1.54,28.75,'darkMetal');
+    box(1.39,2.67,.13,27.7+j*.87,1.62,28.9,'glass');
+  }
+  sign('TEACHING AND LEARNING COMPLEX','',13,.94,27.7,3.98,28.96,{fg:'#fffdf3'});
+  // Grand stair beside the broad cast-concrete seating tiers.
+  box(58,.12,21,-9,.013,21.58,'concrete');
+  for(let j=0;j<28;j++){
+    const x=-15.2+j*.79,h=(j+1)*.18;
+    box(.8,h,3.2,x,h/2,20.55,'concrete',solid);
+    if(j%2===0) cyl(.045,.046,1.07,x,h+.52,22.04,'steel',{segs:6});
+    if(j%3===0){
+      box(2.41,h,5.6,x,h/2,16.17,'concrete',solid);
+      box(2.4,.08,5.61,x,h+.04,16.17,'stuccoTrim');
+    }
+  }
+  box(22.9,.09,.1,-4.45,3.64,22.04,'steel',{rz:.224});
+  for(const x of [-23,-8,7]){
+    for(const z of [12.1,25.2]) box(.29,9.63,.29,x,4.82,z,'steel',solid);
+    box(.38,.45,17,x,9.58,18.7,'steel');
+  }
+  for(let j=0;j<8;j++){
+    const z=11.6+j*2.06;
+    box(33,.23,.16,-8,9.93,z,'steel');
+    for(let k=0;k<10;k++) box(3.16,.11,1.95,-22.62+k*3.25,10.08,z,'navy');
+  }
+  for(let j=0;j<=28;j++) box(.09,.16,17,-24.25+j*1.16,9.79,18.7,'white');
+  for(const x of [-30,-19,1,12]){
+    box(4,.42,1.21,x,.28,29,'concrete');
+    box(4.1,.12,1.25,x,.53,29,'wood');
+  }
+  for(let j=0;j<12;j++){
+    box(.08,.08,1.44,34+j*.85,.95,32,'steel');
+    for(const d of [-1,1]) cyl(.04,.04,.94,34+j*.85,.48,32+d*.68,'steel',{segs:6});
+  }
+  // Playable terrace on the lower roof, behind the public stair.
+  box(21,.12,17,23,9,4,'woodLight');
+  for(const d of [-1,1]){
+    box(21,.98,.09,23,9.52,4+d*8.5,'glass');
+    box(21,.083,.12,23,10.03,4+d*8.5,'steel');
+    for(const x of [16,30]){
+      cyl(1.03,1.03,.095,x,9.9,4+d*4,'white');
+      cyl(.19,.26,.83,x,9.48,4+d*4,'steel');
+      for(const off of [-1,1]) box(2.16,.48,.53,x,9.31,4+d*4+off*1.54,'wood');
+    }
+  }
+  kit.interact({id:'TLC_TERRACE_UP',lx:27.7,lz:32,radius:3.6,effect:'ELEVATOR',
+    label:'Press E · Visit the TLC terrace',title:'TLC study terrace',subtitle:'Above the commons',
+    toast:'Return here to go down to the plaza.',teleportWorld:{x:-366,y:9.15,z:361}});
+  kit.interact({id:'TLC_TERRACE_DOWN',lx:23,ly:9.1,lz:4,radius:3.6,yRadius:2,effect:'ELEVATOR',
+    label:'Press E · Return to the plaza',title:'TLC plaza',subtitle:'South entrance',
+    toast:'Back at the south entrance.',teleportWorld:{x:-361.3,y:.15,z:389}});
 }
