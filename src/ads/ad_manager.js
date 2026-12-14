@@ -11,7 +11,7 @@ export const ADSENSE_CLIENT = 'ca-pub-6729934975527891';
 /** Keep 'on' until approval; Google serves test ads and won't count impressions. */
 export const ADBREAK_TEST = 'on';
 /** Only these hosts ever get real ads; localhost, previews and `?adtest` always get test ads. Add a custom domain here. */
-export const LIVE_AD_HOSTS = ['aggie-sim.vercel.app'];
+export const LIVE_AD_HOSTS = ['aggie-sim.vercel.app', 'aggiesimulator.com', 'www.aggiesimulator.com'];
 /** No callback from adBreak within this long = script blocked/dead: use the house ad. */
 const ADBREAK_SILENCE_MS = 2500;
 
