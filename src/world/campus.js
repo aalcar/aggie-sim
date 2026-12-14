@@ -55,7 +55,7 @@ export const RESERVED_ZONES = Object.freeze([
     kind: 'landmark',
     minX: cowsPos.x - 34,
     maxX: cowsPos.x + 34,
-    minZ: cowsPos.z - 38,
+    minZ: cowsPos.z - 20,
     maxZ: cowsPos.z + 30,
   }),
   Object.freeze({

@@ -198,7 +198,7 @@ const landmarkColliders = [
   mkBox('SILO_TOWER',siloTower.x,siloTower.z,siloTower.r*2,siloTower.r*2),
   ...siloBlocks.map(([name,x,z,w,d])=>mkBox(name,x,z,w,d)),
   ...truckOffsets.map(z=>mkBox('SILO_FOOD_TRUCK',-257.6,361+z,2.4,5.25)),
-  mkBox('TERCERO_DAIRY_BARN', lmCows.x, lmCows.z - 22, 22, 12),
+  mkBox('TERCERO_DAIRY_BARN', lmCows.x, lmCows.z - 13, 22, 12),
   mkBox('TERCERO_PASTURE', lmCows.x, lmCows.z + 1, 44, 30),
   mkBox('ARBORETUM_CULVERT_W', lmFence.x - 7.5, lmFence.z, 2.2, 9.5),
   mkBox('ARBORETUM_CULVERT_E', lmFence.x + 7.5, lmFence.z, 2.2, 9.5),

@@ -1,3 +1,4 @@
+import {arena} from './pavilion.js';
 /**
  * B50: University Credit Union Center (The Pavilion) — Aggie Athletics West.
  *
@@ -18,7 +19,7 @@ export const META = Object.freeze({
   district: 'ATHLETICS_WEST',
   campusId: 937,
   origin: Object.freeze({ x: -843.32, z: 9.65, yaw: 1.5600 }),
-  detailRadius: 195,
+  detailRadius: 480,
   architecturalStyle: 'Aggie Athletics Championship Arena Portal & Trophy Plaza',
   references: Object.freeze([
     'https://ucdavisaggies.com/facilities/university-credit-union-center/1',
@@ -34,6 +35,7 @@ export const META = Object.freeze({
  * @param {import('./types.js').BuildingKit} kit
  */
 export function build(kit) {
+  arena(kit);
   const m = kit.mats;
   const noSolid = { solid: false };
 

@@ -1,3 +1,4 @@
+import { plantGardens } from './gardens.js';
 /**
  * Deterministic Yolo Plain terrain, Arboretum Waterway (Putah Creek),
  * dry rideable Arboretum Culvert Fence basin, footbridges, and Silo Sub-Basement Speakeasy pit.
@@ -28,6 +29,7 @@ const WATER_SURFACE_Y = -1.6;
 
 // OSM bridge endpoints and half widths. Extend decks onto both dry banks.
 const BRIDGES = [
+  [-756,1098,-754,1133,1.9],
   [-649.1,1071.7,-643.9,1091.5,2.4], [634.5,190.3,636.5,203.7,1.7],
   [-349.7,940.6,-336.1,957.1,1.7], [-230.8,885.7,-230.4,848.7,5.5],
   [-236.9,847.8,-237.8,888.7,1.6], [-223.8,882.3,-223.6,845.7,1.6],
@@ -202,7 +204,7 @@ function buildGroundMesh() {
   const cQuadLush = new THREE.Color(0x5b8a42);
   const cQuadPathTint = new THREE.Color(0xc29e7a);
   const cRiparian = new THREE.Color(P.arboretumCanopy);
-  const cBankDirt = new THREE.Color(0x8a7958);
+  const cBankDirt = new THREE.Color(0x91684a);
   const cCreekBed = new THREE.Color(0x28434a);
   const cCulvert = new THREE.Color(P.deathStarConcrete);
   const cCulvertDark = new THREE.Color(P.concreteShadow);
@@ -298,8 +300,8 @@ function buildGroundMesh() {
 
     // Golden Yolo dirt & pasture near Tercero Dairy Cows
     const tercDist = Math.hypot(wx - TERCERO_POS.x, wz - TERCERO_POS.z);
-    if (tercDist < 220) {
-      const tw = (1 - smoothstep(55, 220, tercDist)) * (0.65 + 0.25 * n);
+    if (tercDist < 79 && wz<659) {
+      const tw = (1 - smoothstep(29, 79, tercDist)) * (0.65 + 0.25 * n);
       cTmp.lerp(cTerceroDirt, tw);
     }
 
@@ -317,6 +319,11 @@ function buildGroundMesh() {
       cTmp.lerp(cCreekBed,1-smoothstep(-3,0,shore));
     }
 
+    // Wood-chip mulch catches the edges of the riparian paths.
+    if(shore>0 && shore<17){
+      const cover=(1-smoothstep(4,11+5*n,shore))*(.56+.25*hash2(wx,wz));
+      cTmp.lerp(cBankDirt,cover);
+    }
     // Arboretum Culvert Fence dry concrete basin
     const rc = Math.hypot(wx - CULVERT_CENTER.x, wz - CULVERT_CENTER.z);
     if (rc < CULVERT_RADIUS + 2) {
@@ -336,13 +343,13 @@ function buildGroundMesh() {
     indices.push(a,b,d,b,c,d);
   }
   for (let x=-1536;x<1536;x+=64) {
-    for (let z=-768;z<1600;z+=64) {
+    for (let z=-768;z<1728;z+=64) {
       const wet=shores.has(cellKey(x,z));
       for (let u=x;u<x+64;u+=16) {
         for (let v=z;v<z+64;v+=16) {
           // Refine slopes only. Half the tile diagonal plus the bank width
           // is under 16 m, so transitions always meet on level ground.
-          const garden=u>=-1312 && u< -464 && v>=1088 && v<1472;
+          const garden=u>=-1536 && u< -464 && v>=1088 && v<1664;
           const mainQuad = u >= -88 && u < 104 && v >= -8 && v < 184;
           const centralPark = u >= 368 && u < 512 && v >= -528 && v < -240;
           const basin=Math.hypot(u+8-CULVERT_CENTER.x,v+8-CULVERT_CENTER.z)<36;
@@ -361,7 +368,7 @@ function buildGroundMesh() {
   patch(-12000,-2850,-1536,4650);
   patch(1536,-2850,4000,4650);
   patch(-1536,-2850,1536,-768);
-  patch(-1536,1600,1536,4650);
+  patch(-1536,1728,1536,4650);
 
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
@@ -678,8 +685,8 @@ function buildStructuresMesh() {
     }
   }
 
-  samplePolylineShore(LAKES[0], true, [2.4, 2.8, 2.0], 20, -Infinity, Infinity);
-  samplePolylineShore(WATERWAY, false, [7.2, 6.2, 5.0, 7.6], 38, -900, 500);
+  for(const lake of LAKES) samplePolylineShore(lake, true, [2.4, 2.8, 2.0], 20, -Infinity, Infinity);
+  samplePolylineShore(WATERWAY, false, [7.2, 6.2, 5.0, 7.6], 26, -1250, 500);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
@@ -764,7 +771,7 @@ export function createTerrain(scene) {
   structuresMesh.matrixAutoUpdate = false;
   grove.updateMatrix();
   grove.matrixAutoUpdate = false;
-  group.add(groundMesh, waterMesh, structuresMesh, grove);
+  group.add(groundMesh, waterMesh, structuresMesh, grove,plantGardens(getBedHeight,shoreDistance));
   scene.add(group);
 
   let shimmerTime = 0;

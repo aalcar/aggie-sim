@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {shopFootprint,siloBlocks,truckOffsets} from '../src/world/silo-layout.js';
+import {studyRoom} from '../src/world/residences.js';
+import {WEST_WALKS} from '../src/world/arboretum.js';
 import {wallDistance} from '../src/world/footprint.js';
 import {CAMPUS_LANDMARKS,latLonToWorld} from '../contracts/WORLD_CONTRACT.js';
 import {SPOTS} from '../src/crime/spots.js';
@@ -18,6 +20,30 @@ const grouped=campusChunks(records);
 assert.equal(Object.values(grouped.chunks).flatMap(c=>c.buildings).length,records.length);
 const game=campusChunks(records,await read('davis_chunks'));
 const buildings=Object.values(game.chunks).flatMap(c=>c.buildings).filter(b=>b.footprint);
+// All fifteen Tercero residences must survive the landmark and dairy filters.
+const studyIds=[1193,1260,1261,1262,1322,1323,1325,1326,1327,1328,1361,1362,1363];
+for(const id of [1192,1324,...studyIds]){
+  const hall=buildings.find(b=>b.id===id);
+  assert(hall,'Missing Tercero hall '+id);
+  if(!studyIds.includes(id)) continue;
+  const study=studyRoom(hall);
+  assert(study,'Missing study entrance '+id);
+  for(let step=-12;step<=16;step++){
+    const [x,z]=study.point(0,step/4);
+    assert(wallDistance({footprint:study.ringCut},x,z).distance>.55,'Blocked study entrance '+id);
+  }
+}
+const gardenBuildings=buildings.filter(b=>b.footprint[0][0]<-550 && b.footprint[0][1]>1000);
+for(const path of WEST_WALKS) for(let i=1;i<path.length;i++){
+  const [x,z]=path[i-1],[u,v]=path[i],steps=Math.ceil(Math.hypot(u-x,v-z));
+  for(let j=0;j<=steps;j++){
+    const px=x+(u-x)*j/steps,pz=z+(v-z)*j/steps;
+    for(const b of gardenBuildings){
+      if(Math.hypot(px-b.footprint[0][0],pz-b.footprint[0][1])<120)
+        assert(wallDistance(b,px,pz).distance>1.3,'Garden walk crosses building '+b.id);
+    }
+  }
+}
 // Bounding spans in world metres. A global rescale or over-aggressive
 // overlap filter should fail here even if the source catalog still loads.
 /** @type {Array<[string,number,number]>} */

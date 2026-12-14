@@ -82,6 +82,31 @@ try {
   }
   /** @type {Array<[string,number[],number[]]>} */
   const views=[
+    ['Shields Oak Grove',[-1292,1,1460],[-1362,181,1633]],
+    ['White Flower Garden',[-1119,3,1401],[-1085,33,1445]],
+    ['Western basin',[-1188,0,1599],[-1181,74,1688]],
+    ['Teaching Nursery pond',[-945,1,1302],[-881,121,1428]],
+    ['Putah Creek Lodge',[-804,2,1174],[-806,4,1141]],
+    ['Lodge crossing',[-756,1,1114],[-731,20,1153]],
+    ['Mondavi bank',[2,9,805],[-77,40,697]],
+    ['Lake Spafford',[134,0,507],[167,103,660]],
+    ['Redwood Grove',[246,16,314],[289,59,403]],
+    ['Tercero dorms',[-689,1,603],[-663,224,786]],
+    ['Mahogany Hall',[-753,5,573],[-754,6,549]],
+    ['Laben Hall study room',[-791,1.42,723],[-791,1.67,728.8]],
+    ['Kearney Hall',[-764,6,674],[-770,7,696]],
+    ['Kearney lounge',[-775,1.4,670],[-769,1.75,666]],
+    ['Kearney double',[-779,1.4,658],[-779,1.8,662.65]],
+    ['Kearney courtyard',[-769,1,686],[-764,41,700]],
+    ['Currant Hall',[-603,6,528],[-598,6,548]],
+    ['Currant lounge',[-614,1.4,525],[-606.7,1.7,520.5]],
+    ['Currant double',[-617,1.3,513],[-617,1.78,517.7]],
+    ['UC Davis Health Stadium',[-1155,1,594],[-1066,103,702]],
+    ['Aggie Stadium field',[-1156,5,651],[-1168,3,571]],
+    ['University Credit Union Center',[-846,5,11],[-809,10,26]],
+    ['UCU Center court',[-882,3,10],[-871,4.7,26]],
+    ['Dobbins Stadium',[-738,1,27],[-655,86,-56]],
+    ['Marya Welch Tennis Center',[-171,0,-275],[-140,88,-172]],
     ['Death Star',[125,4,-134],[117,11,-163]],
     ['Death Star courtyard',[137,2.8,-129],[122,-1.55,-138]],
     ['Student Community Center',[-177,4,272],[-171,5,300]],
@@ -193,13 +218,12 @@ try {
   const records=await loadCampus();
   const manager=createChunkManager(catalog,terrain,null);
   await manager.load(null,records);
-  function garden(label,target,eye) {
-    manager.update(target[0],target[2]);
-    show(label,target,eye,false);
+  for(const [selector,label] of [['#spafford','Lake Spafford'],['#grove','Redwood Grove'],['#boathouse','Teaching Nursery pond']]){
+    $(selector).addEventListener('click',()=>{
+      $('#tour').value=label;
+      $('#tour').dispatchEvent(new Event('change'));
+    });
   }
-  $('#spafford').addEventListener('click',()=>garden('Lake Spafford',[134,0,507],[167,103,660]));
-  $('#grove').addEventListener('click',()=>garden('T. Elliot Weier Redwood Grove',[246,14,314],[206,18,370]));
-  $('#boathouse').addEventListener('click',()=>garden('Boathouse Lake · approximate shoreline',[-971,0,1273],[-919,115,1446]));
   const options=new Map();
   for(const b of records) {
     const name=b.name || 'Structure';

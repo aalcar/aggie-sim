@@ -2,7 +2,7 @@
  * B05 — UC Davis Dairy Cattle Milkhouse & Hay Loft (Tercero Creamery Annex)
  *
  * Adds the East Creamery Milkhouse Annex & Loading Dock adjacent to the classic
- * red Tercero Dairy Barn (origin -774.17, 588.53), featuring a raised timber and
+ * red Tercero Dairy Barn (origin -774.17, 597.53), featuring a raised timber and
  * concrete loading dock, red-brick & white-trim pitched gable canopy, gleaming
  * stainless bulk milk cooler tank with brass pressure gauge & tap spigot,
  * vintage galvanized milk cans, hay bales, an animated overhead hay-loft hoist
@@ -16,7 +16,7 @@ export const META = Object.freeze({
   name: 'UC Davis Dairy Cattle Milkhouse & Hay Loft',
   district: 'WEST_CAMPUS_AG',
   campusId: 393,
-  origin: { x: -774.17, z: 588.53, yaw: 0 },
+  origin: { x: -774.17, z: 597.53, yaw: 0 },
   detailRadius: 260,
   architecturalStyle: 'Classic Red Agricultural Gambrel Barn & Stainless Creamery',
   references: Object.freeze([
