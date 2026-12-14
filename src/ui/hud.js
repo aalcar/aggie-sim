@@ -181,6 +181,14 @@ function injectHudExtraStyles() {
     .hud-bus-btn--exit:hover {
       background: rgba(239, 68, 68, 0.42);
     }
+    .splash-disclaimer {
+      margin-top: 10px;
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: rgba(255, 255, 255, 0.5);
+      text-align: center;
+      max-width: 460px;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -402,6 +410,22 @@ export function createHud({
     return { showWaypoints: true, showArrow: true };
   })();
 
+  const SANDBOX_CHEATS_KEY = 'davisSim.sandboxCheats.v1';
+  const savedSandboxCheats = (() => {
+    try {
+      const search = typeof window !== 'undefined' ? window.location?.search || '' : '';
+      if (search) {
+        const params = new URLSearchParams(search);
+        const qp = params.get('cheats') ?? params.get('admin');
+        if (qp === '1' || qp === 'true') return true;
+        if (qp === '0' || qp === 'false') return false;
+      }
+      return typeof localStorage !== 'undefined' && localStorage.getItem(SANDBOX_CHEATS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })();
+
   const state = {
     aggieBucks: 0,
     freeSpins: 0,
@@ -443,6 +467,7 @@ export function createHud({
     lightsOn: false,
     showWaypoints: savedNavPrefs.showWaypoints,
     showArrow: savedNavPrefs.showArrow,
+    sandboxCheats: savedSandboxCheats,
     cmdBarOpen: false,
   };
 
@@ -479,12 +504,14 @@ export function createHud({
         <span class="splash-badge"><kbd>N</kbd> Phone</span>
         <span class="splash-badge"><kbd>M</kbd> Map</span>
         <span class="splash-badge"><kbd>T</kbd> 2 AM</span>
-        <span class="splash-badge"><kbd>/</kbd> Admin</span>
         <span class="splash-badge"><kbd>🎮</kbd> Xbox / PS / Switch &amp; 📱 Touch</span>
       </div>
       <button type="button" id="hud-play-btn" class="glass-btn glass-btn--gold splash-cta">
         Play ${escapeHtml(GAME_TITLE)}
       </button>
+      <div class="splash-disclaimer">
+        Unofficial fan-made UC Davis parody sandbox — not affiliated with UC Davis, Unitrans, KDVS, or UCU.
+      </div>
     </div>
   `;
 
@@ -555,8 +582,8 @@ export function createHud({
         <button type="button" class="hud-quality-btn" id="hud-quality-btn" title="Cycle Graphics Quality (Low / Balanced / High)">
           ⚡ Balanced
         </button>
-        <button type="button" class="hud-admin-btn" id="hud-admin-btn" title="Open Admin & Dev Console (/ or \`)">
-          &gt;_ Admin (/)
+        <button type="button" class="hud-admin-btn${savedSandboxCheats ? '' : ' hidden'}" id="hud-admin-btn" title="Open Sandbox Cheats Console (/ or \`)">
+          &gt;_ Cheats (/)
         </button>
       </div>
 
@@ -1614,6 +1641,10 @@ export function createHud({
   const onClockClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
+    if (!state.sandboxCheats) {
+      pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+      return;
+    }
     if (state.cmdBarOpen) closeCmdBar();
     else openCmdBar('/');
   };
@@ -1621,6 +1652,10 @@ export function createHud({
   const onAdminBtnClick = () => {
     audio?.unlock?.();
     audio?.play?.('click');
+    if (!state.sandboxCheats) {
+      pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+      return;
+    }
     if (state.cmdBarOpen) closeCmdBar();
     else openCmdBar('/');
   };
@@ -1713,6 +1748,10 @@ export function createHud({
       e.preventDefault();
       audio?.unlock?.();
       audio?.play?.('click');
+      if (!state.sandboxCheats) {
+        pushToast('Sandbox Cheats are Off — enable them in AggiePhone (N → 🗺️ Davis) or open ?cheats=1', 'info');
+        return;
+      }
       openCmdBar('/');
     }
   };
@@ -2218,6 +2257,20 @@ export function createHud({
         ? Math.max(0, Math.round(next))
         : state.tokensCollected + 1;
       renderSpeedo({ popToken: true });
+    }),
+
+    bus.on('ui:sandboxCheats', (d) => {
+      if (!d || typeof d.enabled !== 'boolean') return;
+      state.sandboxCheats = d.enabled;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(SANDBOX_CHEATS_KEY, d.enabled ? '1' : '0');
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      adminBtn.classList.toggle('hidden', !d.enabled);
+      if (!d.enabled) closeCmdBar();
     }),
 
     bus.on('radio:state', (d) => {
