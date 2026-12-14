@@ -1286,15 +1286,19 @@ export function createPlayerController({
   }
 
   function stepWorldInteractions(dt, radius, speedBeforeCollision, blocked) {
+    const effectiveY = (!phys.isGrounded && phys.vy > 0)
+      ? Math.max(phys.y, phys.y + phys.vy * dt)
+      : phys.y;
+
     if (!isBusted && typeof ambient?.checkTurkeyRunOver === 'function') {
-      const turkeyRes = ambient.checkTurkeyRunOver(phys.x, phys.z, speedBeforeCollision, phys.vx, phys.vz, phys.isBiking);
+      const turkeyRes = ambient.checkTurkeyRunOver(phys.x, phys.z, speedBeforeCollision, phys.vx, phys.vz, phys.isBiking, effectiveY);
       if (turkeyRes?.hit) {
         handleTurkeySplat(turkeyRes);
       }
     }
 
     if (ambient && typeof ambient.checkCollisions === 'function' && !isBusted) {
-      const hit = ambient.checkCollisions(phys.x, phys.z, radius, speedBeforeCollision);
+      const hit = ambient.checkCollisions(phys.x, phys.z, radius, speedBeforeCollision, phys.isBiking, effectiveY);
       const hitObj = Array.isArray(hit) ? hit[0] : hit;
       const collided = Boolean(hitObj && (hitObj === true || (hitObj.hit !== false && hitObj.collided !== false)));
       const hitType = String(hitObj?.type || hitObj?.kind || '').toLowerCase();

@@ -1239,7 +1239,7 @@ export function createWorldEntities(scene, terrain, { bus = DavisBus } = {}) {
 
       if (Math.abs(localRight) <= 3.6 && Math.abs(localForward) <= 1.45) {
         const clearanceY = lastPlayer.y - rb.groundY;
-        if (clearanceY >= 0.78) {
+        if (clearanceY >= 0.55) {
           if (rb.clearCooldown <= 0) {
             rb.clearCooldown = 3.5;
             rb.hitCooldown = 3.5;

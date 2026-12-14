@@ -1,15 +1,20 @@
 /**
  * Aggie Reels (`src/ui/reels.js`) — Vertical short-form UC Davis video feed for AggiePhone.
  * Zero-waste architecture: at most ONE requestAnimationFrame loop runs only while mounted,
- * visible, and drawing the active canvas slide. Supports live WebGL MediaRecorder capture
- * with automatic 216x384 snapshot fallback.
+ * visible, and drawing the active canvas slide, with a ±1 off-screen canvas memory window.
+ * Supports 12-from-50 shuffled deck rotation, 16 procedural scenes, and live WebGL
+ * MediaRecorder capture with automatic 216x384 snapshot fallback.
  */
-import { DavisBus, CAMPUS_LANDMARKS, latLonToWorld } from '../../contracts/WORLD_CONTRACT.js';
+import { DavisBus } from '../../contracts/WORLD_CONTRACT.js';
 import { STYLE_GUIDE } from '../../contracts/STYLE_GUIDE.js';
-import { EGGHEAD_BY_ID } from '../world/egghead_data.js';
+import { AGGIE_REELS_POOL } from './reels_pool.js';
+
+export { AGGIE_REELS_POOL };
+export const AGGIE_REELS_SEED = AGGIE_REELS_POOL;
 
 const STYLE_ID = 'aggie-reels-styles';
 const STORAGE_KEY = 'davisSim.reels.v1';
+const ROTATION_BATCH_SIZE = 12;
 const CLIP_DURATION_MS = 3400;
 const SNAPSHOT_INTERVAL_MS = 280;
 const MAX_SNAPSHOTS = 12;
@@ -19,8 +24,8 @@ const STAGE_H = 480;
 const SNAP_W = 216;
 const SNAP_H = 384;
 
-const DEATH_STAR_POS = latLonToWorld(CAMPUS_LANDMARKS.DEATH_STAR.lat, CAMPUS_LANDMARKS.DEATH_STAR.lon);
-const TERCERO_COWS_POS = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS_LANDMARKS.TERCERO_COWS.lon);
+const POOL_IDS = AGGIE_REELS_POOL.map((r) => r.id);
+const POOL_BY_ID = new Map(AGGIE_REELS_POOL.map((r) => [r.id, r]));
 
 /**
  * @typedef {{ user: string, text: string, time: string }} ReelComment
@@ -36,6 +41,10 @@ const TERCERO_COWS_POS = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS
  *   baseLikes: number,
  *   sceneKind: string,
  *   accent: string,
+ *   palette?: readonly [string, string, string],
+ *   hudTag?: string,
+ *   kineticHook?: string,
+ *   seed?: number,
  *   cta: ReelCta,
  *   seedComments: readonly ReelComment[],
  *   isUserClip?: boolean,
@@ -43,209 +52,13 @@ const TERCERO_COWS_POS = latLonToWorld(CAMPUS_LANDMARKS.TERCERO_COWS.lat, CAMPUS
  *   mimeType?: string,
  *   snapshots?: HTMLCanvasElement[],
  * }} ReelItem
+ * @typedef {{
+ *   liked: Record<string, boolean>,
+ *   comments: Record<string, ReelComment[]>,
+ *   deckOrder: string[],
+ *   deckCursor: number,
+ * }} PersistedReelsState
  */
-
-/** @type {readonly Readonly<ReelItem>[]} */
-export const AGGIE_REELS_SEED = Object.freeze([
-  Object.freeze({
-    id: 'reel_silo_circle',
-    handle: '@silo_roundabout_pov',
-    avatar: '🚲',
-    badge: 'Silo Cyclist',
-    verified: true,
-    caption: 'Fixed-gear triple barspin through the Silo Bike Circle without touching brakes 🔥🌀',
-    music: 'KDVS 90.3 FM — Bike Circle Roulette (138 BPM)',
-    baseLikes: 4280,
-    sceneKind: 'bike_circle',
-    accent: '#FFBF00',
-    cta: Object.freeze({
-      label: 'Pin Bike Circle / Silo Plaza',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'SILO_BIKE_CIRCLE',
-        name: 'Bike Circle / Silo Plaza',
-        x: -221.45,
-        z: 313.2,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@coho_bagel_run', text: 'Week 1 freshmen watching from the curb like 😨', time: '14m' }),
-      Object.freeze({ user: '@kdvs_dj', text: 'Zero brakes at 11:50 AM class rush is legendary.', time: '8m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_taps_chase',
-    handle: '@taps_most_wanted',
-    avatar: '🚨',
-    badge: '5★ Outlaw',
-    verified: true,
-    caption: '5-star TAPS pursuit escape into Death Star brutalist courtyard (lost the chopper in Escher stairs) 🚁',
-    music: 'Davis PD Scanner — 2:00 AM Siren Type Beat',
-    baseLikes: 8910,
-    sceneKind: 'taps_chase',
-    accent: '#FF453A',
-    cta: Object.freeze({
-      label: 'Pin Death Star (Clears Heat)',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'DEATH_STAR',
-        name: CAMPUS_LANDMARKS.DEATH_STAR.name,
-        x: DEATH_STAR_POS.x,
-        z: DEATH_STAR_POS.z,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@ssh_architect', text: 'Even Davis PD GPS says "recalculating" inside SSH.', time: '22m' }),
-      Object.freeze({ user: '@g_st_bandit', text: 'Those dead-end balconies clear 5★ every time.', time: '5m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_plinko_drop',
-    handle: '@gunrock_degen',
-    avatar: '🐎',
-    badge: 'Speakeasy VIP',
-    verified: true,
-    caption: 'Dropping Gunrock Mustang right into the 1,000x Plinko slot at the Silo Speakeasy 🎰💰',
-    music: 'Sub-Basement 777 — Neon Mustang Bounce',
-    baseLikes: 12450,
-    sceneKind: 'plinko_drop',
-    accent: '#FFBF00',
-    cta: Object.freeze({
-      label: 'Play Gunrock Plinko',
-      kind: 'casino:open',
-      payload: Object.freeze({ gameId: 'PLINKO' }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@silo_pub_regular', text: 'Bro just paid off Fall Quarter tuition on one peg bounce 💀', time: '41m' }),
-      Object.freeze({ user: '@aggie_highroller', text: 'Aim slightly left of the top horseshoe pin!', time: '12m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_cheeto_cat',
-    handle: '@cheeto_physics_cat',
-    avatar: '🐈',
-    badge: 'Physics Dept',
-    verified: true,
-    caption: 'Cheeto supervising quantum mechanics from his sunny Roessler bench (DO NOT OVERFEED) ☀️📐',
-    music: 'Roessler Lo-Fi — Warm Concrete Purr',
-    baseLikes: 24600,
-    sceneKind: 'cheeto_cat',
-    accent: '#FF9F0A',
-    cta: Object.freeze({
-      label: 'Pin Roessler Physics / Cheeto',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'LORE_CHEETO',
-        name: 'Roessler Physics / Cheeto',
-        x: -178.5,
-        z: 538.5,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@phy9a_survivor', text: 'Higher RateMyProfessors score than the whole department.', time: '1h' }),
-      Object.freeze({ user: '@quantum_tabby', text: 'Schrödinger’s loaf: simultaneously asleep and judging your lab report.', time: '19m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_egghead_2am',
-    handle: '@arneson_2am',
-    avatar: '🗿',
-    badge: '2:00 AM Raid',
-    verified: true,
-    caption: 'Awakening Bookhead at 2:00 AM outside Shields Library — bunny-hop the blue shockwaves! 📖⚡',
-    music: 'Arneson Nightfall — Shields Bell Toll (Slowed)',
-    baseLikes: 6730,
-    sceneKind: 'egghead_2am',
-    accent: '#A78BFA',
-    cta: Object.freeze({
-      label: 'Pin Shields Library / Bookhead',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'POI_EGGHEAD_BOOKHEAD',
-        name: 'Shields Library / Bookhead',
-        x: EGGHEAD_BY_ID.BOOKHEAD.x,
-        z: EGGHEAD_BY_ID.BOOKHEAD.z,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@shields_basement', text: 'Ring the bell (H) during dizzy phase for massive crit!', time: '33m' }),
-      Object.freeze({ user: '@finals_4point0', text: 'Rubbed his head before OChem and somehow passed.', time: '9m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_methane_drift',
-    handle: '@tercero_methane',
-    avatar: '🐄',
-    badge: 'Dairy Drifter',
-    verified: false,
-    caption: 'Tipping golden Tercero cows for glowing green Methane turbo boost down Hutchison Dr 💨🟢',
-    music: 'Tercero Breeze — Bio-Turbo Bass Boosted',
-    baseLikes: 5390,
-    sceneKind: 'methane_drift',
-    accent: '#34D399',
-    cta: Object.freeze({
-      label: 'Pin Tercero Dairy Cows',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'TERCERO_COWS',
-        name: CAMPUS_LANDMARKS.TERCERO_COWS.name,
-        x: TERCERO_COWS_POS.x,
-        z: TERCERO_COWS_POS.z,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@segundo_dc', text: 'Nothing smells like Davis quite like 5:30 PM cow wind turbo.', time: '47m' }),
-      Object.freeze({ user: '@herd_enforcer', text: 'Careful at 20 cows tipped, the Giant Enforcer spawns 👀', time: '16m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_doxie_dash',
-    handle: '@picnic_day_official',
-    avatar: '🌭',
-    badge: 'Picnic Day',
-    verified: true,
-    caption: 'Picnic Day Dachshund Dash sprint finish on the Quad — low-center-of-gravity aero tucked! 🏆🐾',
-    music: 'Aggie Band-uh! — Picnic Day Fanfare',
-    baseLikes: 15820,
-    sceneKind: 'doxie_dash',
-    accent: '#FFBF00',
-    cta: Object.freeze({
-      label: 'Launch Dachshund Dash',
-      kind: 'campusEvent:trigger',
-      payload: Object.freeze({ kind: 'DACHSHUND_DASH' }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@mu_quad_vip', text: 'Lane 2 wiener dog had full DRS aero flaps open.', time: '2h' }),
-      Object.freeze({ user: '@band_uh_trombone', text: 'Best event on campus, not even close.', time: '28m' }),
-    ]),
-  }),
-  Object.freeze({
-    id: 'reel_unitrans_bus',
-    handle: '@unitrans_doubledecker',
-    avatar: '🚌',
-    badge: '1967 London',
-    verified: true,
-    caption: 'Top-deck evening sunset loop across Russell Blvd on the vintage red double-decker 🌅🔴',
-    music: 'Unitrans A-Line — Golden Hour Airbrake',
-    baseLikes: 7140,
-    sceneKind: 'unitrans_bus',
-    accent: '#C8102E',
-    cta: Object.freeze({
-      label: 'Pin Memorial Union Bus Terminal',
-      kind: 'gps:pin',
-      payload: Object.freeze({
-        id: 'MU_BUS_TERMINAL',
-        name: 'Memorial Union Bus Terminal',
-        x: -65.6,
-        z: -231.4,
-      }),
-    }),
-    seedComments: Object.freeze([
-      Object.freeze({ user: '@russell_rider', text: 'Front row top deck feels like piloting a spaceship through elms.', time: '54m' }),
-      Object.freeze({ user: '@mu_terminal', text: 'You can even bunny-hop onto the roof and bus-surf 🏄', time: '11m' }),
-    ]),
-  }),
-]);
 
 /** @param {unknown} str */
 function escHtml(str) {
@@ -264,21 +77,60 @@ function fmtCount(n) {
   return String(num);
 }
 
-/** @returns {{ liked: Record<string, boolean>, comments: Record<string, ReelComment[]> }} */
+/**
+ * @template T
+ * @param {readonly T[]} arr
+ * @returns {T[]}
+ */
+function fisherYatesShuffle(arr) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
+/** @param {unknown} order @returns {order is string[]} */
+function isValidDeckOrder(order) {
+  if (!Array.isArray(order) || order.length !== POOL_IDS.length) return false;
+  const seen = new Set();
+  for (let i = 0; i < order.length; i++) {
+    const id = order[i];
+    if (typeof id !== 'string' || !POOL_BY_ID.has(id) || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return seen.size === POOL_IDS.length;
+}
+
+/** @returns {PersistedReelsState} */
 function loadPersistedState() {
   try {
     const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) return { liked: {}, comments: {} };
+    if (!raw) {
+      const fresh = { liked: {}, comments: {}, deckOrder: fisherYatesShuffle(POOL_IDS), deckCursor: 0 };
+      savePersistedState(fresh);
+      return fresh;
+    }
     const parsed = JSON.parse(raw);
     const liked = parsed && typeof parsed.liked === 'object' && parsed.liked !== null ? parsed.liked : {};
     const comments = parsed && typeof parsed.comments === 'object' && parsed.comments !== null ? parsed.comments : {};
-    return { liked, comments };
+    const validDeck = isValidDeckOrder(parsed?.deckOrder);
+    const deckOrder = validDeck ? [...parsed.deckOrder] : fisherYatesShuffle(POOL_IDS);
+    const rawCursor = Number(parsed?.deckCursor);
+    const validCursor = validDeck && Number.isInteger(rawCursor) && rawCursor >= 0 && rawCursor < POOL_IDS.length;
+    const deckCursor = validCursor ? rawCursor : 0;
+    const state = { liked, comments, deckOrder, deckCursor };
+    if (!validDeck || !validCursor) savePersistedState(state);
+    return state;
   } catch {
-    return { liked: {}, comments: {} };
+    return { liked: {}, comments: {}, deckOrder: fisherYatesShuffle(POOL_IDS), deckCursor: 0 };
   }
 }
 
-/** @param {{ liked: Record<string, boolean>, comments: Record<string, ReelComment[]> }} state */
+/** @param {PersistedReelsState} state */
 function savePersistedState(state) {
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -335,33 +187,35 @@ function injectStyles() {
     .ar-topbar-left, .ar-topbar-right {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       pointer-events: auto;
     }
     .ar-badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 4px 9px;
+      gap: 4px;
+      padding: 4px 8px;
       border-radius: 999px;
       background: rgba(7, 11, 20, 0.72);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 800;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
       color: #fff;
+      white-space: nowrap;
     }
     .ar-counter {
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
-      padding: 4px 8px;
+      padding: 4px 7px;
       border-radius: 999px;
       background: rgba(7, 11, 20, 0.65);
       border: 1px solid rgba(255, 255, 255, 0.14);
       color: ${t.accentGoldCss};
+      white-space: nowrap;
     }
     .ar-rec-btn {
       border: 1px solid rgba(255, 69, 58, 0.55);
@@ -370,14 +224,15 @@ function injectStyles() {
       -webkit-backdrop-filter: blur(8px);
       color: #fff;
       font-family: inherit;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 800;
-      padding: 4px 9px;
+      padding: 4px 8px;
       border-radius: 999px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      white-space: nowrap;
       transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
     .ar-rec-btn:hover { background: rgba(255, 69, 58, 0.28); }
@@ -401,10 +256,16 @@ function injectStyles() {
       cursor: pointer;
       display: grid;
       place-items: center;
-      transition: background 0.14s ease, opacity 0.14s ease;
+      transition: background 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
     }
     .ar-nav-btn:hover:not(:disabled) { background: rgba(255, 191, 0, 0.25); color: ${t.accentGoldCss}; }
+    .ar-nav-btn:active:not(:disabled) { transform: scale(0.92); }
     .ar-nav-btn:disabled { opacity: 0.35; cursor: default; }
+    .ar-rotate-btn {
+      border-color: rgba(255, 191, 0, 0.4);
+      color: ${t.accentGoldCss};
+      font-size: 11px;
+    }
     .ar-slide {
       height: 100%;
       min-height: 100%;
@@ -525,7 +386,7 @@ function injectStyles() {
       right: 0;
       bottom: 0;
       z-index: 6;
-      padding: 46px 56px 14px 12px;
+      padding: 46px 56px 15px 12px;
       background: linear-gradient(180deg, rgba(7, 11, 20, 0) 0%, rgba(7, 11, 20, 0.68) 42%, rgba(7, 11, 20, 0.94) 100%);
       pointer-events: none;
       display: flex;
@@ -607,10 +468,15 @@ function injectStyles() {
       display: inline-block;
       animation: arMarquee 10s linear infinite;
     }
+    .ar-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+    }
     .ar-cta-btn {
       pointer-events: auto;
-      align-self: flex-start;
-      margin-top: 2px;
       border: 1px solid rgba(255, 191, 0, 0.55);
       background: linear-gradient(135deg, rgba(255, 191, 0, 0.94), rgba(255, 165, 0, 0.9));
       color: #07101e;
@@ -628,6 +494,45 @@ function injectStyles() {
     }
     .ar-cta-btn:hover { filter: brightness(1.07); }
     .ar-cta-btn:active { transform: scale(0.96); }
+    .ar-rotate-end-btn {
+      pointer-events: auto;
+      border: 1px solid rgba(255, 191, 0, 0.5);
+      background: rgba(7, 15, 32, 0.86);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: ${t.accentGoldCss};
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 6px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: transform 0.12s ease, background 0.14s ease;
+    }
+    .ar-rotate-end-btn:hover { background: rgba(255, 191, 0, 0.2); }
+    .ar-rotate-end-btn:active { transform: scale(0.96); }
+    .ar-progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      z-index: 9;
+      background: rgba(255, 255, 255, 0.14);
+      pointer-events: none;
+    }
+    .ar-progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, ${t.accentGoldCss}, #fef08a);
+      box-shadow: 0 0 8px rgba(255, 191, 0, 0.75);
+    }
+    .ar-slide.is-active .ar-progress-bar {
+      animation: arProgressSweep 7.2s linear infinite;
+    }
     .ar-heart-burst {
       position: absolute;
       z-index: 15;
@@ -767,6 +672,11 @@ function injectStyles() {
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.04); }
     }
+    @keyframes arProgressSweep {
+      0% { width: 0%; opacity: 0.75; }
+      50% { width: 52%; opacity: 1; }
+      100% { width: 100%; opacity: 0.82; }
+    }
     @keyframes arHeartBurst {
       0% { opacity: 0; transform: translate(-50%, -50%) scale(0.35) rotate(-12deg); }
       28% { opacity: 1; transform: translate(-50%, -62%) scale(1.18) rotate(6deg); }
@@ -778,6 +688,24 @@ function injectStyles() {
 }
 
 /* ---------- Procedural 270x480 UC Davis Reel Canvas Renderers ---------- */
+
+/**
+ * @param {ReelItem | undefined} reel
+ * @param {string} d0
+ * @param {string} d1
+ * @param {string} d2
+ * @returns {readonly [string, string, string]}
+ */
+function getPalette(reel, d0, d1, d2) {
+  const p = reel?.palette;
+  if (Array.isArray(p) && p.length >= 3) return [p[0], p[1], p[2]];
+  return [d0, d1, d2];
+}
+
+/** @param {ReelItem | undefined} reel */
+function getSeed(reel) {
+  return Number.isFinite(Number(reel?.seed)) ? Number(reel?.seed) : 101;
+}
 
 /**
  * @param {CanvasRenderingContext2D} ctx
@@ -806,12 +734,12 @@ function drawGradientBg(ctx, w, h, topColor, midColor, botColor) {
  */
 function drawHudTag(ctx, w, h, label, accent, t) {
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 11, 20, 0.55)';
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.58)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1;
-  const boxW = Math.min(w - 28, label.length * 6.4 + 22);
+  const boxW = Math.min(w - 28, label.length * 6.3 + 22);
   const bx = 14;
-  const by = h - 156;
+  const by = h - 166;
   ctx.beginPath();
   ctx.roundRect(bx, by, boxW, 20, 99);
   ctx.fill();
@@ -831,54 +759,104 @@ function drawHudTag(ctx, w, h, label, accent, t) {
 }
 
 /**
+ * Punchy Shorts-style kinetic title overlay above the scene focal zone.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} _h
+ * @param {string | undefined} text
+ * @param {string} accent
+ * @param {number} t
+ * @param {number} seed
+ */
+function drawKineticHook(ctx, w, _h, text, accent, t, seed) {
+  if (!text) return;
+  ctx.save();
+  const yBob = Math.sin(t * 3.1 + seed * 0.7) * 2.2;
+  const scale = 1 + Math.sin(t * 4.2 + seed) * 0.025;
+  const cx = w * 0.5;
+  const cy = 126 + yBob;
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  const fontSize = text.length > 22 ? 11 : 12.5;
+  ctx.font = `900 ${fontSize}px Inter, sans-serif`;
+  const textW = Math.min(w - 34, ctx.measureText(text).width);
+  const pillW = textW + 22;
+  const pillH = 24;
+
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.72)';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, 0, 0.5, w - 42);
+
+  // Small accent underline tick
+  ctx.fillStyle = accent;
+  ctx.fillRect(-pillW * 0.25, pillH * 0.5 - 2, pillW * 0.5, 2);
+  ctx.restore();
+}
+
+/**
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawBikeCircleScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#10203a', '#1b2738', '#141923');
+function drawBikeCircleScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#10203a', '#1b2738', '#141923');
+  const seed = getSeed(reel);
+  drawGradientBg(ctx, w, h, c0, c1, c2);
   const cx = w * 0.5;
-  const cy = h * 0.46;
+  const cy = h * 0.47;
 
   // Asphalt apron & green UC Davis bike lane ring
   ctx.fillStyle = '#252b36';
   ctx.beginPath();
-  ctx.arc(cx, cy, 122, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 120, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = '#2e8b57';
   ctx.lineWidth = 22;
   ctx.beginPath();
-  ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 84, 0, Math.PI * 2);
   ctx.stroke();
 
   // Dashed lane ring
   ctx.save();
   ctx.setLineDash([10, 10]);
-  ctx.lineDashOffset = -t * 48;
-  ctx.strokeStyle = 'rgba(255, 191, 0, 0.72)';
+  ctx.lineDashOffset = -t * (42 + (seed % 5) * 6);
+  ctx.strokeStyle = reel.accent || 'rgba(255, 191, 0, 0.72)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 84, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
   // Central green island + oak canopy
   ctx.fillStyle = '#4c7a3f';
   ctx.beginPath();
-  ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#2f5c39';
   ctx.beginPath();
-  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 26, 0, Math.PI * 2);
   ctx.fill();
 
   // Orbiting commuters
-  const colors = ['#38bdf8', '#f472b6', '#a7f3d0', '#fb923c', '#facc15'];
-  for (let i = 0; i < 5; i++) {
-    const ang = t * 1.35 + (i * Math.PI * 2) / 5;
-    const r = 74 + (i % 2) * 18;
+  const colors = ['#38bdf8', '#f472b6', '#a7f3d0', '#fb923c', '#facc15', '#c084fc'];
+  const riders = 5 + (seed % 2);
+  const dir = seed % 2 === 0 ? 1 : -1;
+  for (let i = 0; i < riders; i++) {
+    const ang = dir * t * (1.25 + (seed % 3) * 0.18) + (i * Math.PI * 2) / riders + seed;
+    const r = 72 + (i % 2) * 18;
     const bx = cx + Math.cos(ang) * r;
     const by = cy + Math.sin(ang) * r;
     ctx.save();
@@ -886,21 +864,21 @@ function drawBikeCircleScene(ctx, w, h, t) {
     ctx.rotate(ang + Math.PI / 2);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-10, -2, 20, 4);
-    ctx.fillStyle = colors[i];
+    ctx.fillStyle = colors[(i + seed) % colors.length];
     ctx.beginPath();
     ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // Hero fixed-gear triple barspin wheel & spinning handlebars
+  // Hero fixed-gear barspin wheel & spinning handlebars
   ctx.save();
   ctx.translate(cx, cy + 88);
-  const wheelSpin = t * 8;
-  ctx.strokeStyle = '#FFBF00';
+  const wheelSpin = t * (7.5 + (seed % 4));
+  ctx.strokeStyle = reel.accent || '#FFBF00';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.arc(0, 0, 25, 0, Math.PI * 2);
   ctx.stroke();
   for (let s = 0; s < 6; s++) {
     const sa = wheelSpin + (s * Math.PI) / 3;
@@ -908,11 +886,10 @@ function drawBikeCircleScene(ctx, w, h, t) {
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(sa) * 24, Math.sin(sa) * 24);
+    ctx.lineTo(Math.cos(sa) * 23, Math.sin(sa) * 23);
     ctx.stroke();
   }
-  const barAngle = t * 7.2;
-  ctx.rotate(barAngle);
+  ctx.rotate(t * (6.5 + (seed % 3)));
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -921,7 +898,8 @@ function drawBikeCircleScene(ctx, w, h, t) {
   ctx.stroke();
   ctx.restore();
 
-  drawHudTag(ctx, w, h, 'SILO CIRCLE • 3X BARSPIN', '#FFBF00', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, reel.accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'SILO CIRCLE · 3X BARSPIN', reel.accent || '#FFBF00', t);
 }
 
 /**
@@ -929,15 +907,238 @@ function drawBikeCircleScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawTapsChaseScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#050814', '#0b142a', '#161b29');
+function drawRailGrindScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#081d2d', '#14324a', '#09111c');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#00E5FF';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
-  // Stars & moon
+  // Subtle architectural grid lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 6; i++) {
+    const gy = 130 + i * 42;
+    ctx.beginPath();
+    ctx.moveTo(12, gy);
+    ctx.lineTo(w - 12, gy - 20);
+    ctx.stroke();
+  }
+
+  // Diagonal brutalist steps / planter ledge
+  const steps = 6;
+  for (let i = 0; i < steps; i++) {
+    const sx = 24 + i * 38;
+    const sy = 195 + i * 26;
+    ctx.fillStyle = i % 2 === 0 ? '#334155' : '#475569';
+    ctx.fillRect(sx, sy, 52, 220 - i * 18);
+  }
+
+  // Brushed steel grind rail
+  const rx0 = 22;
+  const ry0 = 176;
+  const rx1 = w - 20;
+  const ry1 = 318;
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(rx0, ry0);
+  ctx.lineTo(rx1, ry1);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(rx0, ry0 - 2);
+  ctx.lineTo(rx1, ry1 - 2);
+  ctx.stroke();
+
+  // Grinding BMX bike sliding down the rail
+  const prog = ((t * 0.58 + (seed % 7) * 0.11) % 1);
+  const bx = rx0 + (rx1 - rx0) * prog;
+  const by = ry0 + (ry1 - ry0) * prog - 14;
+  const angle = Math.atan2(ry1 - ry0, rx1 - rx0) + Math.sin(t * 14 + seed) * 0.06;
+
+  // Sparks flying behind rear peg
+  for (let s = 0; s < 10; s++) {
+    const sp = ((t * 4.5 + s * 0.23 + seed) % 1);
+    const sx = bx - 8 - sp * (36 + (s % 4) * 10);
+    const sy = by + 10 - Math.sin(sp * Math.PI) * (16 + (s % 3) * 8);
+    ctx.fillStyle = s % 2 === 0 ? '#FFBF00' : accent;
+    ctx.globalAlpha = Math.max(0, 1 - sp);
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.2 + (s % 2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(angle);
+  // Wheels
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(-16, 4, 10, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(16, 4, 10, 0, Math.PI * 2);
+  ctx.stroke();
+  // Frame & rider
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-16, 4);
+  ctx.lineTo(0, -10);
+  ctx.lineTo(16, 4);
+  ctx.moveTo(0, -10);
+  ctx.lineTo(10, -24);
+  ctx.stroke();
+  ctx.fillStyle = '#FFBF00';
+  ctx.beginPath();
+  ctx.arc(4, -27, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Balance meter arc at top-right of rail
+  const bal = Math.sin(t * 5 + seed) * 0.65;
+  ctx.save();
+  ctx.translate(w - 54, 152);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(Math.cos(-Math.PI * 0.5 + bal) * 18, Math.sin(-Math.PI * 0.5 + bal) * 18, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || '50-50 RAIL GRIND', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawGStreetHeistScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#1f0a12', '#38121e', '#100a14');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FF453A';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // 2:00 AM digital clock glow
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.fillRect(16, 118, w - 32, 232);
+
+  // Storefront brick facade & striped awning
+  ctx.fillStyle = '#2d1c22';
+  ctx.fillRect(24, 156, w - 48, 194);
+  const stripes = 7;
+  const sw = (w - 32) / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? accent : '#f8fafc';
+    ctx.fillRect(16 + i * sw, 170, sw + 1, 22);
+  }
+
+  // Neon sign box
+  const signPulse = 0.72 + 0.28 * Math.sin(t * 7 + seed);
+  ctx.save();
+  ctx.fillStyle = '#090d16';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.globalAlpha = signPulse;
+  ctx.beginPath();
+  ctx.roundRect(48, 130, w - 96, 28, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FFBF00';
+  ctx.font = '900 10.5px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  const signs = ['CRAZY DEEDS 219 G', 'WOODCHUCKS 238 G', 'WUNDERPUB 228 G', 'MUSHKAS 610 2ND', 'ARBORETUM FENCE'];
+  ctx.fillText(signs[seed % signs.length], w * 0.5, 148);
+  ctx.restore();
+
+  // Glass doorway + glowing cash register counter
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(46, 206, 74, 130);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+  ctx.fillRect(134, 206, 92, 92);
+
+  // Cash register & floating dollar bills
+  const ripBob = Math.sin(t * 8) * 3;
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.roundRect(156, 260 + ripBob, 46, 28, 4);
+  ctx.fill();
+  ctx.fillStyle = '#10b981';
+  ctx.fillRect(166, 248 + ripBob, 26, 12);
+  for (let b = 0; b < 4; b++) {
+    const bt = (t * 1.4 + b * 0.25 + seed) % 1;
+    ctx.save();
+    ctx.globalAlpha = 1 - bt;
+    ctx.fillStyle = '#34D399';
+    ctx.font = '800 11px Inter, sans-serif';
+    ctx.fillText('$100', 150 + b * 14, 246 - bt * 48);
+    ctx.restore();
+  }
+
+  // Sweeping security camera FOV cone
+  const camX = 38;
+  const camY = 198;
+  const aim = 0.45 + Math.sin(t * 1.8 + seed) * 0.42;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = 'rgba(255, 69, 58, 0.26)';
+  ctx.beginPath();
+  ctx.moveTo(camX, camY);
+  ctx.arc(camX, camY, 158, aim - 0.32, aim + 0.32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Camera housing
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(camX, camY, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Thief silhouette darting past with crowbar/register
+  const thiefX = 48 + ((t * 88) % (w - 86));
+  ctx.fillStyle = '#FFBF00';
+  ctx.beginPath();
+  ctx.arc(thiefX, 326, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'G ST · 2:00 AM HEIST', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawTapsChaseScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#050814', '#0b142a', '#161b29');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FF453A';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // Stars
   ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
   for (let i = 0; i < 18; i++) {
-    const sx = ((i * 53) % (w - 20)) + 10;
-    const sy = ((i * 37) % 140) + 18;
+    const sx = (((i * 53 + seed * 17) % (w - 20)) + 10);
+    const sy = (((i * 37 + seed * 11) % 140) + 18);
     ctx.fillRect(sx, sy, 1.5, 1.5);
   }
 
@@ -954,13 +1155,13 @@ function drawTapsChaseScene(ctx, w, h, t) {
   }
 
   // Sweeping red & blue helicopter searchlights
-  const sweep1 = Math.sin(t * 2.3) * 75;
-  const sweep2 = Math.cos(t * 1.9) * 75;
+  const sweep1 = Math.sin(t * 2.3 + seed) * 75;
+  const sweep2 = Math.cos(t * 1.9 + seed) * 75;
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   ctx.fillStyle = 'rgba(255, 69, 58, 0.30)';
   ctx.beginPath();
-  ctx.moveTo(w * 0.35, 58);
+  ctx.moveTo(w * 0.35, 110);
   ctx.lineTo(w * 0.5 + sweep1 - 45, 390);
   ctx.lineTo(w * 0.5 + sweep1 + 45, 390);
   ctx.closePath();
@@ -968,7 +1169,7 @@ function drawTapsChaseScene(ctx, w, h, t) {
 
   ctx.fillStyle = 'rgba(56, 189, 248, 0.30)';
   ctx.beginPath();
-  ctx.moveTo(w * 0.65, 64);
+  ctx.moveTo(w * 0.65, 114);
   ctx.lineTo(w * 0.5 + sweep2 - 42, 390);
   ctx.lineTo(w * 0.5 + sweep2 + 42, 390);
   ctx.closePath();
@@ -976,16 +1177,16 @@ function drawTapsChaseScene(ctx, w, h, t) {
   ctx.restore();
 
   // Chopper silhouette
-  const hx = w * 0.5 + Math.sin(t * 1.4) * 44;
+  const hx = w * 0.5 + Math.sin(t * 1.4 + seed) * 44;
   ctx.fillStyle = '#0f172a';
-  ctx.fillRect(hx - 16, 54, 32, 11);
-  ctx.fillRect(hx - 28, 57, 16, 4);
+  ctx.fillRect(hx - 16, 108, 32, 11);
+  ctx.fillRect(hx - 28, 111, 16, 4);
   ctx.strokeStyle = 'rgba(255,255,255,0.65)';
   ctx.lineWidth = 2;
   const rotorW = 28 * Math.abs(Math.cos(t * 16));
   ctx.beginPath();
-  ctx.moveTo(hx - rotorW, 49);
-  ctx.lineTo(hx + rotorW, 49);
+  ctx.moveTo(hx - rotorW, 103);
+  ctx.lineTo(hx + rotorW, 103);
   ctx.stroke();
 
   // TAPS strobe bar at bottom
@@ -994,13 +1195,15 @@ function drawTapsChaseScene(ctx, w, h, t) {
   ctx.fillRect(18, 345, w - 36, 4);
 
   // Getaway rider weaving into courtyard
-  const px = w * 0.5 + Math.sin(t * 3.4) * 58;
+  const px = w * 0.5 + Math.sin(t * 3.4 + seed) * 58;
+  const hop = Math.abs(Math.sin(t * 4.5 + seed)) * 18;
   ctx.fillStyle = '#FFBF00';
   ctx.beginPath();
-  ctx.arc(px, 322, 8, 0, Math.PI * 2);
+  ctx.arc(px, 322 - hop, 8, 0, Math.PI * 2);
   ctx.fill();
 
-  drawHudTag(ctx, w, h, '★★★★★ TAPS PURSUIT', '#FF453A', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || '★★★★★ TAPS PURSUIT', accent, t);
 }
 
 /**
@@ -1008,14 +1211,18 @@ function drawTapsChaseScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawPlinkoScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#140826', '#1e0f38', '#090b16');
+function drawPlinkoScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#140826', '#1e0f38', '#090b16');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FFBF00';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
   // Neon Speakeasy grid glow
   ctx.strokeStyle = 'rgba(255, 191, 0, 0.14)';
   ctx.lineWidth = 1;
-  for (let y = 70; y < 380; y += 28) {
+  for (let y = 104; y < 370; y += 28) {
     ctx.beginPath();
     ctx.moveTo(18, y);
     ctx.lineTo(w - 18, y);
@@ -1024,8 +1231,8 @@ function drawPlinkoScene(ctx, w, h, t) {
 
   // Plinko pegs pyramid
   const rows = 7;
-  const topY = 104;
-  const rowGap = 32;
+  const topY = 122;
+  const rowGap = 29;
   for (let r = 0; r < rows; r++) {
     const cols = r + 3;
     const span = (cols - 1) * 26;
@@ -1033,7 +1240,7 @@ function drawPlinkoScene(ctx, w, h, t) {
     for (let c = 0; c < cols; c++) {
       const px = startX + c * 26;
       const py = topY + r * rowGap;
-      const glow = 0.45 + 0.55 * Math.abs(Math.sin(t * 3 + r + c));
+      const glow = 0.45 + 0.55 * Math.abs(Math.sin(t * 3 + r + c + seed));
       ctx.fillStyle = `rgba(255, 224, 130, ${glow.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(px, py, 3.6, 0, Math.PI * 2);
@@ -1058,30 +1265,34 @@ function drawPlinkoScene(ctx, w, h, t) {
   }
   ctx.textAlign = 'left';
 
-  // Bouncing Gunrock Mustang chip
-  const cycle = (t * 0.45) % 1;
-  const chipY = 82 + cycle * 244;
-  const chipX = w * 0.5 + Math.sin(cycle * Math.PI * 7) * (1 - cycle) * 44;
-  ctx.fillStyle = '#FFBF00';
-  ctx.beginPath();
-  ctx.arc(chipX, chipY, 9.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  // Bouncing Gunrock Mustang chips (1 or 3 in multi-ball mode)
+  const balls = seed % 2 === 0 ? 3 : 1;
+  for (let b = 0; b < balls; b++) {
+    const cycle = (t * 0.45 + b * 0.31) % 1;
+    const chipY = 104 + cycle * 222;
+    const chipX = w * 0.5 + Math.sin(cycle * Math.PI * 7 + b + seed) * (1 - cycle) * 44;
+    ctx.fillStyle = b === 0 ? accent : '#34D399';
+    ctx.beginPath();
+    ctx.arc(chipX, chipY, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-  if (cycle > 0.85) {
-    for (let p = 0; p < 8; p++) {
-      const a = (p * Math.PI) / 4 + t * 2;
-      const dist = (cycle - 0.85) * 260;
-      ctx.fillStyle = p % 2 === 0 ? '#FFBF00' : '#34D399';
-      ctx.beginPath();
-      ctx.arc(w * 0.5 + Math.cos(a) * dist, 324 + Math.sin(a) * dist * 0.6, 3, 0, Math.PI * 2);
-      ctx.fill();
+    if (cycle > 0.85) {
+      for (let p = 0; p < 8; p++) {
+        const a = (p * Math.PI) / 4 + t * 2;
+        const dist = (cycle - 0.85) * 260;
+        ctx.fillStyle = p % 2 === 0 ? '#FFBF00' : '#34D399';
+        ctx.beginPath();
+        ctx.arc(w * 0.5 + Math.cos(a) * dist, 324 + Math.sin(a) * dist * 0.6, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
-  drawHudTag(ctx, w, h, 'SILO SPEAKEASY • 1,000X', '#FFBF00', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'SILO SPEAKEASY · 1,000X', accent, t);
 }
 
 /**
@@ -1089,9 +1300,188 @@ function drawPlinkoScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawCheetoScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#5b8ec9', '#e59a5c', '#5b4331');
+function drawCasinoTableScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#071f17', '#0d3629', '#070f12');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#34D399';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  const cx = w * 0.5;
+  const cy = h * 0.48;
+
+  // Felt table ellipse with mahogany rail
+  ctx.fillStyle = '#4a2511';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 114, 86, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0f5132';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 102, 74, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 191, 0, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 90, 62, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (seed % 4 === 2) {
+    // Roulette spinning wheel
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 2.1);
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = i === 0 ? '#16a34a' : (i % 2 === 0 ? '#dc2626' : '#0f172a');
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 50, (i * Math.PI) / 6, ((i + 1) * Math.PI) / 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#FFBF00';
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    const ballA = -t * 4.5;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(ballA) * 40, cy + Math.sin(ballA) * 40, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Fanned Blackjack / Poker cards
+    const cards = [
+      { label: 'A♠', col: '#0f172a', rot: -0.24, dx: -26 },
+      { label: 'K♥', col: '#dc2626', rot: 0, dx: 0 },
+      { label: 'Q♦', col: '#dc2626', rot: 0.24, dx: 26 },
+    ];
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const lift = Math.sin(t * 3.5 + i) * 3.5;
+      ctx.save();
+      ctx.translate(cx + c.dx, cy - 10 + lift);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-18, -26, 36, 52, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = c.col;
+      ctx.font = '900 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(c.label, 0, -4);
+      ctx.restore();
+    }
+  }
+
+  // Stacked neon casino chips
+  const chipCols = ['#FFBF00', '#ef4444', '#38bdf8'];
+  for (let i = 0; i < 3; i++) {
+    const chx = cx - 44 + i * 44;
+    const chy = cy + 52 + Math.sin(t * 4 + i) * 3;
+    ctx.fillStyle = chipCols[i];
+    ctx.beginPath();
+    ctx.ellipse(chx, chy, 13, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'SILO SPEAKEASY · VIP TABLE', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawAtmVaultScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#04192c', '#082d4a', '#06111c');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#34D399';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // UCU Aggie Bank ATM kiosk body
+  const kx = w * 0.5 - 64;
+  const ky = 122;
+  ctx.fillStyle = '#0f2744';
+  ctx.strokeStyle = 'rgba(255, 191, 0, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(kx, ky, 128, 212, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glowing ATM screen
+  ctx.fillStyle = '#06202a';
+  ctx.fillRect(kx + 14, ky + 18, 100, 74);
+  ctx.fillStyle = accent;
+  ctx.font = '800 10px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UCU AGGIE BANK', w * 0.5, ky + 38);
+  ctx.fillStyle = '#FFBF00';
+  ctx.font = '900 15px Inter, sans-serif';
+  const bal = 4500 + Math.floor((t * 180) % 900);
+  ctx.fillText(`$${bal.toLocaleString()}`, w * 0.5, ky + 62);
+  ctx.fillStyle = '#a7f3d0';
+  ctx.font = '700 9px Inter, sans-serif';
+  ctx.fillText('0% ATM FEE · 12% APY', w * 0.5, ky + 80);
+
+  // Vault lock dial below screen
+  ctx.save();
+  ctx.translate(w * 0.5, ky + 150);
+  ctx.rotate(t * 1.4 + seed);
+  ctx.strokeStyle = '#FFBF00';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * 28, Math.sin(a) * 28);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Cascading gold coins & $100 bills
+  for (let i = 0; i < 8; i++) {
+    const prog = (t * 0.75 + i * 0.14 + seed * 0.05) % 1;
+    const cx = 36 + ((i * 31) % (w - 72));
+    const cy = 112 + prog * 238;
+    ctx.fillStyle = i % 2 === 0 ? '#FFBF00' : '#34D399';
+    ctx.globalAlpha = Math.sin(prog * Math.PI);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'UCU VAULT · 0% ATM FEE', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawCheetoScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#5b8ec9', '#e59a5c', '#5b4331');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FF9F0A';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
   // Warm Roessler sunbeams
   ctx.save();
@@ -1112,8 +1502,8 @@ function drawCheetoScene(ctx, w, h, t) {
   ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.font = '700 12px Inter, sans-serif';
   for (let i = 0; i < formulas.length; i++) {
-    const fx = 28 + ((i * 58) % (w - 85));
-    const fy = 110 + ((i * 42) % 90) + Math.sin(t * 2 + i) * 7;
+    const fx = 28 + ((i * 58 + seed * 9) % (w - 85));
+    const fy = 126 + ((i * 38) % 85) + Math.sin(t * 2 + i + seed) * 7;
     ctx.fillText(formulas[i], fx, fy);
   }
 
@@ -1126,9 +1516,8 @@ function drawCheetoScene(ctx, w, h, t) {
 
   // Cheeto the round orange tabby
   const cx = w * 0.5;
-  const cy = 266 + Math.sin(t * 2.2) * 2;
+  const cy = 266 + Math.sin(t * 2.2 + seed) * 2;
 
-  // Swishing tail
   ctx.strokeStyle = '#f97316';
   ctx.lineWidth = 10;
   ctx.lineCap = 'round';
@@ -1137,7 +1526,6 @@ function drawCheetoScene(ctx, w, h, t) {
   ctx.quadraticCurveTo(cx + 62, cy - 6 + Math.sin(t * 3.5) * 14, cx + 52, cy - 26);
   ctx.stroke();
 
-  // Loaf body & head
   ctx.fillStyle = '#fb923c';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 8, 42, 30, 0, 0, Math.PI * 2);
@@ -1146,7 +1534,6 @@ function drawCheetoScene(ctx, w, h, t) {
   ctx.arc(cx - 12, cy - 22, 24, 0, Math.PI * 2);
   ctx.fill();
 
-  // Ears
   ctx.beginPath();
   ctx.moveTo(cx - 30, cy - 36);
   ctx.lineTo(cx - 24, cy - 54);
@@ -1158,8 +1545,7 @@ function drawCheetoScene(ctx, w, h, t) {
   ctx.lineTo(cx + 10, cy - 36);
   ctx.fill();
 
-  // Happy blinking eyes
-  const blink = Math.sin(t * 1.4) > 0.94;
+  const blink = Math.sin(t * 1.4 + seed) > 0.94;
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -1175,7 +1561,8 @@ function drawCheetoScene(ctx, w, h, t) {
   }
   ctx.stroke();
 
-  drawHudTag(ctx, w, h, 'ROESSLER • DO NOT OVERFEED', '#FF9F0A', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'ROESSLER • DO NOT OVERFEED', accent, t);
 }
 
 /**
@@ -1183,11 +1570,88 @@ function drawCheetoScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawEggheadScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#09071a', '#16133a', '#0a0f1f');
+function drawTurkeyChaosScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#1d2a1b', '#364526', '#161b18');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#EF4444';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // Crosswalk stripes on Arboretum road
+  ctx.fillStyle = '#272c36';
+  ctx.fillRect(0, 232, w, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  for (let i = 0; i < 5; i++) {
+    ctx.fillRect(20 + i * 50, 252, 28, 86);
+  }
+
+  // Strutting wild Davis turkeys
+  const count = 4;
+  for (let i = 0; i < count; i++) {
+    const tx = 44 + ((i * 56 + t * (28 + (i % 2) * 14) + seed * 13) % (w - 40));
+    const ty = 224 + (i % 3) * 32 + Math.abs(Math.sin(t * 7 + i)) * -5;
+
+    // Fanned tail feathers
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.arc(tx - 10, ty - 6, 18, Math.PI * 0.75, Math.PI * 1.9);
+    ctx.fill();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Plump turkey body
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.ellipse(tx, ty, 15, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Neck, head & bright red wattle
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(tx + 14, ty - 14, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(tx + 17, ty - 10, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(tx + 19, ty - 15);
+    ctx.lineTo(tx + 25, ty - 13);
+    ctx.lineTo(tx + 19, ty - 11);
+    ctx.fill();
+  }
+
+  // Flying feathers & HONK! rings
+  for (let f = 0; f < 6; f++) {
+    const fx = 28 + ((f * 41 + t * 50) % (w - 56));
+    const fy = 152 + Math.sin(t * 3 + f) * 28 + f * 12;
+    ctx.fillStyle = f % 2 === 0 ? '#d97706' : '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 5, 2, t * 3 + f, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'ARBORETUM • TURKEY TURF', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawEggheadScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#09071a', '#16133a', '#0a0f1f');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#A78BFA';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
   const cx = w * 0.5;
-  const cy = h * 0.44;
+  const cy = h * 0.46;
 
   // Expanding Bookhead textbook shockwaves
   for (let i = 0; i < 3; i++) {
@@ -1202,7 +1666,7 @@ function drawEggheadScene(ctx, w, h, t) {
   // Orbiting gold seal ring
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(t * 0.8);
+  ctx.rotate(t * 0.8 + seed);
   ctx.strokeStyle = 'rgba(255, 191, 0, 0.72)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -1210,13 +1674,13 @@ function drawEggheadScene(ctx, w, h, t) {
   ctx.stroke();
   ctx.restore();
 
-  // Arneson Bookhead silhouette (powder-blue egg + open book crown)
-  ctx.fillStyle = '#60a5fa';
+  // Arneson Egghead silhouette
+  ctx.fillStyle = seed % 2 === 0 ? '#FFBF00' : '#60a5fa';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 8, 36, 48, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Open book resting on top
+  // Open book crown
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 34);
@@ -1230,13 +1694,14 @@ function drawEggheadScene(ctx, w, h, t) {
 
   // Glowing 2:00 AM eyes
   const eyeGlow = 0.65 + 0.35 * Math.sin(t * 6);
-  ctx.fillStyle = `rgba(255, 191, 0, ${eyeGlow.toFixed(2)})`;
+  ctx.fillStyle = `rgba(255, 69, 58, ${eyeGlow.toFixed(2)})`;
   ctx.beginPath();
   ctx.arc(cx - 12, cy + 4, 4.2, 0, Math.PI * 2);
   ctx.arc(cx + 12, cy + 4, 4.2, 0, Math.PI * 2);
   ctx.fill();
 
-  drawHudTag(ctx, w, h, '2:00 AM • BOOKHEAD AWAKENED', '#A78BFA', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || '2:00 AM • BOOKHEAD AWAKENED', accent, t);
 }
 
 /**
@@ -1244,9 +1709,13 @@ function drawEggheadScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawMethaneScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#102a24', '#163d33', '#0b1416');
+function drawMethaneScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#102a24', '#163d33', '#0b1416');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#34D399';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
   // Tercero silo silhouette
   ctx.fillStyle = '#1f2937';
@@ -1267,7 +1736,7 @@ function drawMethaneScene(ctx, w, h, t) {
   // Glowing green methane turbo plumes
   for (let i = 0; i < 6; i++) {
     const px = 148 - i * 22 - ((t * 140) % 22);
-    const py = 278 + Math.sin(t * 12 + i) * 7;
+    const py = 278 + Math.sin(t * 12 + i + seed) * 7;
     const rad = Math.max(4, 18 - i * 2.4);
     ctx.fillStyle = i % 2 === 0 ? 'rgba(52, 211, 153, 0.72)' : 'rgba(167, 243, 208, 0.55)';
     ctx.beginPath();
@@ -1277,7 +1746,7 @@ function drawMethaneScene(ctx, w, h, t) {
 
   // Golden-spotted Tercero cow silhouette
   const cowX = w * 0.62;
-  const cowY = 260 + Math.sin(t * 7) * 2.5;
+  const cowY = 260 + Math.sin(t * 7 + seed) * 2.5;
   ctx.fillStyle = '#f4f1ea';
   ctx.beginPath();
   ctx.roundRect(cowX - 30, cowY - 18, 60, 34, 12);
@@ -1291,7 +1760,8 @@ function drawMethaneScene(ctx, w, h, t) {
   ctx.fillRect(cowX - 24, cowY + 14, 8, 14);
   ctx.fillRect(cowX + 14, cowY + 14, 8, 14);
 
-  drawHudTag(ctx, w, h, 'METHANE BIO-TURBO 1.6X', '#34D399', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'METHANE BIO-TURBO 1.6X', accent, t);
 }
 
 /**
@@ -1299,23 +1769,27 @@ function drawMethaneScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawDoxieScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#4f91d9', '#7bb876', '#4a6b35');
+function drawDoxieScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#4f91d9', '#7bb876', '#4a6b35');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FFBF00';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
   // Checkered finish banner
   ctx.fillStyle = '#022851';
-  ctx.fillRect(24, 108, w - 48, 22);
+  ctx.fillRect(24, 114, w - 48, 22);
   ctx.fillStyle = '#FFBF00';
   ctx.font = '800 10px Inter, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('PICNIC DAY • DACHSHUND DASH', w * 0.5, 123);
+  ctx.fillText('PICNIC DAY • DACHSHUND DASH', w * 0.5, 129);
   ctx.textAlign = 'left';
 
   // Racing lanes + 4 sprinting wiener dogs
   const coats = ['#92400e', '#b45309', '#78350f', '#d97706'];
   for (let lane = 0; lane < 4; lane++) {
-    const ly = 166 + lane * 48;
+    const ly = 166 + lane * 46;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1323,27 +1797,26 @@ function drawDoxieScene(ctx, w, h, t) {
     ctx.lineTo(w - 16, ly + 22);
     ctx.stroke();
 
-    const speed = 78 + (lane % 3) * 14;
-    const dx = ((t * speed + lane * 55) % (w + 60)) - 30;
+    const speed = 78 + ((lane + seed) % 3) * 14;
+    const dx = ((t * speed + lane * 55 + seed * 17) % (w + 60)) - 30;
     const bounce = Math.abs(Math.sin(t * 14 + lane)) * 4;
     ctx.fillStyle = coats[lane];
     ctx.beginPath();
     ctx.roundRect(dx - 20, ly - bounce, 36, 12, 6);
     ctx.fill();
-    // Head + floppy ear
     ctx.beginPath();
     ctx.arc(dx + 18, ly - 3 - bounce, 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#451a03';
     ctx.fillRect(dx + 14, ly - 5 - bounce, 5, 8);
-    // Tiny legs
     ctx.fillStyle = coats[lane];
     const legSwing = Math.sin(t * 18 + lane) * 4;
     ctx.fillRect(dx - 14 + legSwing, ly + 10 - bounce, 4, 8);
     ctx.fillRect(dx + 6 - legSwing, ly + 10 - bounce, 4, 8);
   }
 
-  drawHudTag(ctx, w, h, 'MAIN QUAD • PHOTO FINISH', '#FFBF00', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'MAIN QUAD • PHOTO FINISH', accent, t);
 }
 
 /**
@@ -1351,14 +1824,18 @@ function drawDoxieScene(ctx, w, h, t) {
  * @param {number} w
  * @param {number} h
  * @param {number} t
+ * @param {ReelItem} reel
  */
-function drawUnitransScene(ctx, w, h, t) {
-  drawGradientBg(ctx, w, h, '#df8d5e', '#824b6b', '#1b2038');
+function drawUnitransScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#df8d5e', '#824b6b', '#1b2038');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#C8102E';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
 
   // Sunset sun orb
   ctx.fillStyle = 'rgba(255, 191, 0, 0.72)';
   ctx.beginPath();
-  ctx.arc(w * 0.74, 126, 36, 0, Math.PI * 2);
+  ctx.arc(w * 0.74, 132, 34, 0, Math.PI * 2);
   ctx.fill();
 
   // Passing Russell Blvd trees
@@ -1376,13 +1853,12 @@ function drawUnitransScene(ctx, w, h, t) {
 
   // 1967 Red Unitrans London Double-Decker Bus
   const bx = w * 0.5;
-  const by = 218 + Math.sin(t * 8) * 1.5;
+  const by = 222 + Math.sin(t * 8 + seed) * 1.5;
   ctx.fillStyle = '#C8102E';
   ctx.beginPath();
   ctx.roundRect(bx - 76, by - 58, 152, 108, 10);
   ctx.fill();
 
-  // Cream stripe & amber LED headsign
   ctx.fillStyle = '#f3ead8';
   ctx.fillRect(bx - 76, by - 6, 152, 6);
   ctx.fillStyle = '#111827';
@@ -1390,17 +1866,15 @@ function drawUnitransScene(ctx, w, h, t) {
   ctx.fillStyle = '#FFBF00';
   ctx.font = '800 8.5px Inter, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('A • MU TERMINAL', bx, by - 43);
+  ctx.fillText(seed % 2 === 0 ? 'B • ARBORETUM LOOP' : 'A • MU TERMINAL', bx, by - 43);
   ctx.textAlign = 'left';
 
-  // Glowing warm upper & lower deck windows
   ctx.fillStyle = 'rgba(255, 226, 154, 0.9)';
   for (let i = 0; i < 4; i++) {
     ctx.fillRect(bx - 64 + i * 33, by - 34, 24, 20);
     ctx.fillRect(bx - 64 + i * 33, by + 6, 24, 22);
   }
 
-  // Spinning wheels
   for (const wx of [bx - 44, bx + 44]) {
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
@@ -1412,7 +1886,224 @@ function drawUnitransScene(ctx, w, h, t) {
     ctx.fill();
   }
 
-  drawHudTag(ctx, w, h, 'UNITRANS • 1967 DOUBLE-DECKER', '#C8102E', t);
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'UNITRANS • 1967 DOUBLE-DECKER', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawAmtrakExpressScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#0f1d38', '#223b5e', '#111622');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#38BDF8';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // Mission-style Davis Train Depot silhouette
+  ctx.fillStyle = '#d9b588';
+  ctx.fillRect(28, 166, w - 56, 78);
+  ctx.fillStyle = '#9a3412';
+  ctx.fillRect(20, 156, w - 40, 14);
+  ctx.fillStyle = '#0f172a';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(58 + i * 50, 218, 14, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(44 + i * 50, 218, 28, 26);
+  }
+
+  // Railroad ties & steel rails
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 276, w, 62);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, 290, w, 3);
+  ctx.fillRect(0, 314, w, 3);
+
+  // Streaking Capitol Corridor / California Zephyr train consist
+  const trainX = ((t * 210 + seed * 40) % (w + 320)) - 220;
+  const bodyColor = seed % 2 === 0 ? '#0369a1' : '#cbd5e1';
+  const stripeColor = seed % 2 === 0 ? '#FFBF00' : '#dc2626';
+  ctx.fillStyle = bodyColor;
+  ctx.beginPath();
+  ctx.roundRect(trainX, 240, 210, 48, 8);
+  ctx.fill();
+  ctx.fillStyle = stripeColor;
+  ctx.fillRect(trainX, 266, 210, 6);
+  ctx.fillStyle = '#fef08a';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(trainX + 16 + i * 31, 248, 20, 12);
+  }
+  // Headlight beam
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+  ctx.beginPath();
+  ctx.moveTo(trainX + 210, 264);
+  ctx.lineTo(trainX + 275, 242);
+  ctx.lineTo(trainX + 275, 286);
+  ctx.closePath();
+  ctx.fill();
+
+  // Flashing railroad crossing bell post
+  const blink = Math.floor(t * 6) % 2 === 0;
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(w - 42, 188, 5, 110);
+  ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
+  ctx.beginPath();
+  ctx.arc(w - 46, 204, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = !blink ? '#ef4444' : '#7f1d1d';
+  ctx.beginPath();
+  ctx.arc(w - 32, 204, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'AMTRAK • DAVIS DEPOT', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawKdvsRadioScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#180b28', '#2a1345', '#0b0c18');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#F472B6';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  const cx = w * 0.5;
+  const cy = 205;
+
+  // Broadcast tower ripples
+  for (let i = 0; i < 3; i++) {
+    const prog = (t * 0.7 + i / 3) % 1;
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 1 - prog;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 46 + prog * 74, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Spinning KDVS 90.3 FM vinyl record
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t * 2.4);
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1.5;
+  for (const r of [44, 34, 24]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(0, 0, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tonearm
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx + 68, cy - 44);
+  ctx.lineTo(cx + 32, cy + 16);
+  ctx.stroke();
+
+  // Spectrum analyzer bars
+  const bars = 12;
+  const barW = (w - 48) / bars;
+  for (let i = 0; i < bars; i++) {
+    const bh = 12 + Math.abs(Math.sin(t * 6.5 + i * 0.8 + seed)) * 46;
+    ctx.fillStyle = i % 2 === 0 ? accent : '#FFBF00';
+    ctx.beginPath();
+    ctx.roundRect(24 + i * barW + 2, 342 - bh, barW - 4, bh, 3);
+    ctx.fill();
+  }
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'KDVS 90.3 FM • LIVE VINYL', accent, t);
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} t
+ * @param {ReelItem} reel
+ */
+function drawWaterTowerSunsetScene(ctx, w, h, t, reel) {
+  const [c0, c1, c2] = getPalette(reel, '#ff7b3b', '#9e3b6d', '#161b33');
+  const seed = getSeed(reel);
+  const accent = reel.accent || '#FFBF00';
+  drawGradientBg(ctx, w, h, c0, c1, c2);
+
+  // Large Yolo golden sun dipping behind horizon
+  const sunY = 205 + Math.sin(t * 0.4 + seed) * 6;
+  ctx.fillStyle = 'rgba(255, 214, 102, 0.88)';
+  ctx.beginPath();
+  ctx.arc(w * 0.5, sunY, 54, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Drifting warm clouds
+  ctx.fillStyle = 'rgba(255, 224, 178, 0.28)';
+  for (let i = 0; i < 3; i++) {
+    const cx = ((t * (12 + i * 4) + i * 95 + seed * 15) % (w + 90)) - 45;
+    ctx.beginPath();
+    ctx.roundRect(cx, 128 + i * 26, 68, 12, 6);
+    ctx.fill();
+  }
+
+  // Lake Spafford / horizon reflection
+  ctx.fillStyle = '#151c36';
+  ctx.fillRect(0, 266, w, 120);
+  for (let r = 0; r < 6; r++) {
+    const rw = 52 - r * 6 + Math.sin(t * 3 + r) * 6;
+    ctx.fillStyle = 'rgba(255, 191, 0, 0.42)';
+    ctx.fillRect(w * 0.5 - rw * 0.5, 276 + r * 11, rw, 3);
+  }
+
+  // Iconic UC Davis Domestic Water Tower silhouette
+  const tx = w * 0.5;
+  ctx.strokeStyle = '#0b1020';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(tx - 24, 272);
+  ctx.lineTo(tx - 12, 182);
+  ctx.moveTo(tx + 24, 272);
+  ctx.lineTo(tx + 12, 182);
+  ctx.moveTo(tx, 272);
+  ctx.lineTo(tx, 184);
+  ctx.moveTo(tx - 18, 224);
+  ctx.lineTo(tx + 18, 224);
+  ctx.stroke();
+
+  ctx.fillStyle = '#0b1020';
+  ctx.beginPath();
+  ctx.roundRect(tx - 22, 146, 44, 38, 10);
+  ctx.fill();
+  ctx.fillStyle = '#FFBF00';
+  ctx.font = '800 8px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UC DAVIS', tx, 168);
+  ctx.textAlign = 'left';
+
+  drawKineticHook(ctx, w, h, reel.kineticHook, accent, t, seed);
+  drawHudTag(ctx, w, h, reel.hudTag || 'WATER TOWER • GOLDEN HOUR', accent, t);
 }
 
 /**
@@ -1447,16 +2138,24 @@ function drawUserClipScene(ctx, w, h, reel, t) {
   drawHudTag(ctx, w, h, 'AGGIE CAM • LIVE REPLAY', '#FFBF00', t);
 }
 
-/** @type {Record<string, (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void>} */
+/** @type {Record<string, (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, reel: ReelItem) => void>} */
 const SCENE_RENDERERS = {
   bike_circle: drawBikeCircleScene,
+  rail_grind: drawRailGrindScene,
+  gstreet_heist: drawGStreetHeistScene,
   taps_chase: drawTapsChaseScene,
   plinko_drop: drawPlinkoScene,
+  casino_table: drawCasinoTableScene,
+  atm_vault_flex: drawAtmVaultScene,
   cheeto_cat: drawCheetoScene,
+  turkey_chaos: drawTurkeyChaosScene,
   egghead_2am: drawEggheadScene,
   methane_drift: drawMethaneScene,
   doxie_dash: drawDoxieScene,
   unitrans_bus: drawUnitransScene,
+  amtrak_express: drawAmtrakExpressScene,
+  kdvs_radio: drawKdvsRadioScene,
+  water_tower_sunset: drawWaterTowerSunsetScene,
 };
 
 /**
@@ -1468,7 +2167,7 @@ function renderReelFrame(ctx, reel, t) {
   ctx.clearRect(0, 0, STAGE_W, STAGE_H);
   const fn = SCENE_RENDERERS[reel.sceneKind];
   if (fn) {
-    fn(ctx, STAGE_W, STAGE_H, t);
+    fn(ctx, STAGE_W, STAGE_H, t, reel);
   } else {
     drawUserClipScene(ctx, STAGE_W, STAGE_H, reel, t);
   }
@@ -1515,6 +2214,15 @@ function buildSyntheticSnapshots() {
   return frames;
 }
 
+/** @param {string} kind */
+function ctaIconForKind(kind) {
+  if (kind === 'casino:open') return '🎰';
+  if (kind === 'campusEvent:trigger') return '🏆';
+  if (kind === 'phone:open') return '📱';
+  if (kind === 'reels:record') return '🎥';
+  return '📍';
+}
+
 /**
  * Create a self-contained Aggie Reels controller for AggiePhone.
  * @param {{
@@ -1538,7 +2246,7 @@ export function createReelsController({
   /** @type {ReelItem[]} */
   let userClips = [];
   /** @type {ReelItem[]} */
-  let reels = [...AGGIE_REELS_SEED];
+  let reels = [];
 
   let mounted = false;
   let disposed = false;
@@ -1589,8 +2297,56 @@ export function createReelsController({
     activeTimers.clear();
   }
 
+  /** @returns {ReelItem[]} */
+  function getBatchReels() {
+    const order = persisted.deckOrder;
+    const len = order.length;
+    /** @type {ReelItem[]} */
+    const batch = [];
+    const seen = new Set();
+    for (let i = 0; i < len && batch.length < ROTATION_BATCH_SIZE; i++) {
+      const id = order[(persisted.deckCursor + i) % len];
+      if (seen.has(id)) continue;
+      const item = POOL_BY_ID.get(id);
+      if (!item) continue;
+      seen.add(id);
+      batch.push(item);
+    }
+    return batch;
+  }
+
   function syncReelsList() {
-    reels = [...userClips, ...AGGIE_REELS_SEED];
+    reels = [...userClips, ...getBatchReels()];
+  }
+
+  syncReelsList();
+
+  function rotateBatch() {
+    if (disposed) return [...reels];
+    const total = AGGIE_REELS_POOL.length;
+    const nextCursor = persisted.deckCursor + ROTATION_BATCH_SIZE;
+    if (nextCursor >= total) {
+      persisted.deckOrder = fisherYatesShuffle(POOL_IDS);
+      persisted.deckCursor = 0;
+    } else if (nextCursor + ROTATION_BATCH_SIZE > total) {
+      const unseenTail = persisted.deckOrder.slice(nextCursor);
+      const unseenSet = new Set(unseenTail);
+      const rest = fisherYatesShuffle(POOL_IDS.filter((id) => !unseenSet.has(id)));
+      persisted.deckOrder = [...unseenTail, ...rest];
+      persisted.deckCursor = 0;
+    } else {
+      persisted.deckCursor = nextCursor;
+    }
+    savePersistedState(persisted);
+    openCommentsReelId = null;
+    activeIndex = 0;
+    syncReelsList();
+    if (mounted && containerEl) {
+      renderFeed();
+      if (feedEl) feedEl.scrollTop = 0;
+    }
+    playClick();
+    return [...reels];
   }
 
   /** @param {string} reelId */
@@ -1661,6 +2417,7 @@ export function createReelsController({
     const activeReel = reels[activeIndex];
     if (!activeReel || activeReel.videoUrl) return;
 
+    /** @param {number} now */
     const tick = (now) => {
       rafId = 0;
       if (!mounted || disposed || document.visibilityState === 'hidden') return;
@@ -1668,6 +2425,10 @@ export function createReelsController({
       const canvas = /** @type {HTMLCanvasElement | null} */ (slide?.querySelector?.('canvas.ar-canvas') ?? null);
       const reel = reels[activeIndex];
       if (!canvas || !reel || reel.videoUrl) return;
+      if (canvas.width !== STAGE_W || canvas.height !== STAGE_H) {
+        canvas.width = STAGE_W;
+        canvas.height = STAGE_H;
+      }
       const ctx = canvas.getContext('2d');
       if (ctx) {
         renderReelFrame(ctx, reel, now * 0.001);
@@ -1680,7 +2441,7 @@ export function createReelsController({
   function updateActiveSlideUi() {
     if (!shellEl || !feedEl) return;
     const counterEl = shellEl.querySelector('[data-ar-counter]');
-    if (counterEl) counterEl.textContent = `${activeIndex + 1} / ${reels.length}`;
+    if (counterEl) counterEl.textContent = `${activeIndex + 1} / ${reels.length} · ${AGGIE_REELS_POOL.length} Pool`;
 
     const prevBtn = /** @type {HTMLButtonElement | null} */ (shellEl.querySelector('[data-ar-prev]'));
     const nextBtn = /** @type {HTMLButtonElement | null} */ (shellEl.querySelector('[data-ar-next]'));
@@ -1690,6 +2451,22 @@ export function createReelsController({
     const slides = feedEl.querySelectorAll('.ar-slide');
     slides.forEach((el, idx) => {
       el.classList.toggle('is-active', idx === activeIndex);
+      const canvas = /** @type {HTMLCanvasElement | null} */ (el.querySelector('canvas.ar-canvas'));
+      if (!canvas) return;
+      const inWindow = Math.abs(idx - activeIndex) <= 1;
+      const targetW = inWindow ? STAGE_W : 1;
+      const targetH = inWindow ? STAGE_H : 1;
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+        if (inWindow && idx !== activeIndex) {
+          const reel = reels[idx];
+          const ctx = canvas.getContext('2d');
+          if (ctx && reel && !reel.videoUrl) {
+            renderReelFrame(ctx, reel, 0.5);
+          }
+        }
+      }
     });
 
     syncVideoPlayback();
@@ -1804,7 +2581,12 @@ export function createReelsController({
     const { kind, payload } = reel.cta;
     if (kind === 'gps:pin') {
       bus.emit('gps:pin', { ...payload });
-      bus.emit('toast', { text: `📍 Pinned ${String(payload.name || reel.cta.label)}`, tone: 'info' });
+      bus.emit('toast', { text: `📍 GPS Sky-Beam pinned: ${String(payload.name || reel.cta.label)}`, tone: 'info' });
+      onClosePhone?.();
+      return;
+    }
+    if (kind === 'phone:open') {
+      bus.emit('phone:open', { ...payload });
       return;
     }
     if (kind === 'casino:open') {
@@ -2072,9 +2854,16 @@ export function createReelsController({
     const likeCount = fmtCount(getLikeCount(reel));
     const commentCount = fmtCount(getComments(reel).length);
     const verifiedClass = reel.verified ? 'ar-verified' : 'ar-verified ar-verified--blue';
+    const inWindow = Math.abs(idx - activeIndex) <= 1;
+    const cw = inWindow ? STAGE_W : 1;
+    const ch = inWindow ? STAGE_H : 1;
     const mediaHtml = reel.videoUrl
       ? `<video class="ar-video" src="${escHtml(reel.videoUrl)}" muted loop playsinline autoplay></video>`
-      : `<canvas class="ar-canvas" width="${STAGE_W}" height="${STAGE_H}"></canvas>`;
+      : `<canvas class="ar-canvas" width="${cw}" height="${ch}"></canvas>`;
+    const ctaIcon = ctaIconForKind(reel.cta.kind);
+    const rotateEndBtn = idx === reels.length - 1 && reels.length > 1
+      ? `<button type="button" class="ar-rotate-end-btn" data-ar-rotate-end><span>🔀</span><span>Next ${ROTATION_BATCH_SIZE} of ${AGGIE_REELS_POOL.length}</span></button>`
+      : '';
 
     return `
       <article class="ar-slide${idx === activeIndex ? ' is-active' : ''}" data-ar-slide-index="${idx}" data-ar-reel-id="${escHtml(reel.id)}">
@@ -2095,7 +2884,7 @@ export function createReelsController({
             <span class="ar-action-count">${commentCount}</span>
           </button>
           <button type="button" class="ar-action" data-ar-cta="${escHtml(reel.id)}" aria-label="${escHtml(reel.cta.label)}">
-            <span class="ar-action-orb">📍</span>
+            <span class="ar-action-orb">${ctaIcon}</span>
             <span class="ar-action-count">Go</span>
           </button>
           <button type="button" class="ar-action" data-ar-share="${escHtml(reel.id)}" aria-label="Share Reel">
@@ -2116,11 +2905,15 @@ export function createReelsController({
             <span>🎵</span>
             <div class="ar-music-track"><span class="ar-music-inner">${escHtml(reel.music)}</span></div>
           </div>
-          <button type="button" class="ar-cta-btn" data-ar-cta="${escHtml(reel.id)}">
-            <span>📍</span>
-            <span>${escHtml(reel.cta.label)}</span>
-          </button>
+          <div class="ar-cta-row">
+            <button type="button" class="ar-cta-btn" data-ar-cta="${escHtml(reel.id)}">
+              <span>${ctaIcon}</span>
+              <span>${escHtml(reel.cta.label)}</span>
+            </button>
+            ${rotateEndBtn}
+          </div>
         </div>
+        <div class="ar-progress" aria-hidden="true"><div class="ar-progress-bar"></div></div>
       </article>
     `;
   }
@@ -2162,11 +2955,12 @@ export function createReelsController({
       <div class="ar-shell">
         <div class="ar-topbar">
           <div class="ar-topbar-left">
-            <span class="ar-badge">🎬 AGGIE REELS</span>
-            <span class="ar-counter" data-ar-counter>${activeIndex + 1} / ${reels.length}</span>
+            <span class="ar-badge">🎬 REELS</span>
+            <span class="ar-counter" data-ar-counter>${activeIndex + 1} / ${reels.length} · ${AGGIE_REELS_POOL.length} Pool</span>
           </div>
           <div class="ar-topbar-right">
             <button type="button" class="ar-rec-btn${filming ? ' is-recording' : ''}" data-ar-record>${escHtml(filming ? filmingCountdownLabel : '🔴 Film 4s')}</button>
+            <button type="button" class="ar-nav-btn ar-rotate-btn" data-ar-rotate title="Load next ${ROTATION_BATCH_SIZE} Reels from ${AGGIE_REELS_POOL.length}-Reel pool" aria-label="Load next ${ROTATION_BATCH_SIZE} Reels">🔀</button>
             <button type="button" class="ar-nav-btn" data-ar-prev aria-label="Previous Reel">▲</button>
             <button type="button" class="ar-nav-btn" data-ar-next aria-label="Next Reel">▼</button>
           </div>
@@ -2233,6 +3027,10 @@ export function createReelsController({
 
     if (target.closest('[data-ar-record]')) {
       startRecording();
+      return;
+    }
+    if (target.closest('[data-ar-rotate]') || target.closest('[data-ar-rotate-end]')) {
+      rotateBatch();
       return;
     }
     if (target.closest('[data-ar-prev]')) {
@@ -2326,7 +3124,7 @@ export function createReelsController({
     }
   }
 
-  const offHeat = bus.on('heat:change', (d) => {
+  const offHeat = bus.on('heat:change', (/** @type {any} */ d) => {
     heatStars = Math.max(0, Number(d?.stars) || 0);
   });
 
@@ -2407,8 +3205,10 @@ export function createReelsController({
     dispose,
     scrollTo: scrollToIndex,
     startRecording,
+    rotateBatch,
     getActiveIndex: () => activeIndex,
     getReels: () => [...reels],
+    getPoolSize: () => AGGIE_REELS_POOL.length,
     isMounted: () => mounted,
   };
 }
