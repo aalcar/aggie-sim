@@ -144,6 +144,9 @@ export async function createWorld({
   /** @type {Map<number, any[]>} */
   const staticColGrid = new Map();
   const seenStaticCols = new Set();
+  /** @type {Map<number, any[]>} */
+  const panelGrid = new Map();
+  indexStaticColliders(panelGrid, buildings.cameraPanels);
   indexStaticColliders(staticColGrid, landmarkColliders);
   indexStaticColliders(staticColGrid, buildingColliders);
   indexStaticColliders(staticColGrid, eggheadColliders);
@@ -159,6 +162,11 @@ export async function createWorld({
   function getColliders(x, z, radius = 25, out = null) {
     const target = Array.isArray(out) ? out : [];
     const chunkCols = chunks.getCollidersNear(x, z, radius, target) || target;
+    appendNearby(staticColGrid,x,z,radius,chunkCols);
+    return chunkCols;
+  }
+
+  function appendNearby(grid,x,z,radius,chunkCols){
     const r = radius + 2;
     const minX = x - r;
     const maxX = x + r;
@@ -171,7 +179,7 @@ export async function createWorld({
     seenStaticCols.clear();
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
-        const cell = staticColGrid.get(staticCellKey(gx, gz));
+        const cell = grid.get(staticCellKey(gx, gz));
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
           const c = cell[i];
@@ -183,7 +191,14 @@ export async function createWorld({
         }
       }
     }
-    return chunkCols;
+  }
+
+  /** @type {any[]} */
+  const cameraCols=[];
+  function cameraObstacles(x,z,radius){
+    getColliders(x,z,radius,cameraCols);
+    appendNearby(panelGrid,x,z,radius,cameraCols);
+    return cameraCols;
   }
 
   const ambient = createAmbient(engine.scene, terrain, { getColliders });
@@ -423,7 +438,8 @@ export async function createWorld({
     transit?.update(dt,p);
     worldInteract.update(dt);
 
-    engine.updateCamera(dt, p, p.yaw, p.isBiking);
+    const closeView=engine.updateCamera(dt, p, p.yaw, p.isBiking, cameraObstacles);
+    player.getMesh().visible = !closeView && !p.ridingBus && !p.ridingTrain;
 
     for (const fn of frameListeners) {
       fn(dt, p, lightState);

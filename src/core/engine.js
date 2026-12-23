@@ -4,6 +4,7 @@
  * Pure ES Module — uses `three` via browser importmap.
  */
 import * as THREE from 'three';
+import { clearFraction, followDistance } from './cameraClearance.js';
 import { indoorCamera } from '../world/storefronts.js';
 import { railCamera } from '../world/rail.js';
 
@@ -299,6 +300,10 @@ export function createEngine({ container = null, lighting = null, terrain = null
   const desiredCamPos = new THREE.Vector3();
   const desiredLookAt = new THREE.Vector3();
   let cameraInitialized = false;
+  const pivot = new THREE.Vector3();
+  const framedLook = new THREE.Vector3();
+  let armLength = Infinity;
+  let closeView = false;
   let lastTargetX = 0;
   let lastTargetZ = 0;
 
@@ -453,12 +458,17 @@ export function createEngine({ container = null, lighting = null, terrain = null
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-  function updateCamera(dt, targetPos, targetYaw, isBiking = false) {
+  /** @param {((x:number,z:number,radius:number)=>any[]) | undefined} [nearby] */
+  function updateCamera(dt, targetPos, targetYaw, isBiking = false, nearby = undefined) {
     const safeDt = Math.max(0.0001, Math.min(0.05, dt || 0.016));
     const tx = targetPos?.x ?? 0;
     const ty = targetPos?.y ?? 0;
     const tz = targetPos?.z ?? 0;
 
+    if ((targetPos?.ridingBus || targetPos?.ridingTrain) && camera.near!==.3) {
+      camera.near=.3;
+      camera.updateProjectionMatrix();
+    }
     if (targetPos?.ridingBus) {
       camera.position.set(tx+Math.sin(targetYaw)*16,ty+10,tz+Math.cos(targetYaw)*16);
       camera.lookAt(tx,ty+1,tz);
@@ -476,7 +486,9 @@ export function createEngine({ container = null, lighting = null, terrain = null
       currentBank = 0;
       return;
     }
-    if (!cameraInitialized || Math.hypot(tx-lastTargetX,tz-lastTargetZ)>500) {
+    if (!cameraInitialized || Math.hypot(tx-lastTargetX,tz-lastTargetZ)>25 || Math.abs(ty+1.75-smoothLookAt.y)>10) {
+      armLength=Infinity;
+      closeView=false;
       smoothCamPos.set(tx+Math.sin(targetYaw||0)*9,ty+5,tz+Math.cos(targetYaw||0)*9);
       smoothLookAt.set(tx,ty+1.75,tz);
       cameraInitialized = true;
@@ -574,16 +586,40 @@ export function createEngine({ container = null, lighting = null, terrain = null
       }
     }
 
-    // Dynamic speed FOV smoothing — only rebuild projection matrix when delta > 0.02 deg
+    // Test the final eye after shake and spring lag. In a tight space aim
+    // from the actual player, not a previous frame on the far side of a wall.
+    pivot.set(tx,ty+(isBiking?1.58:1.52),tz);
+    const reach=camera.position.distanceTo(pivot);
+    const pad=Math.min(.35,Math.max(.21,.09*Math.hypot(1,camera.aspect)));
+    const fraction=nearby ? clearFraction(pivot,camera.position,nearby(tx,tz,reach+1),pad) : 1;
+    // Only damp recovery after a collision. Ordinary outdoor zoom and
+    // acceleration already have their own spring.
+    if (fraction < 1 || Number.isFinite(armLength)) {
+      armLength = followDistance(armLength, reach * fraction, safeDt);
+      if (fraction === 1 && reach - armLength < .015) armLength = Infinity;
+    }
+    const distance = Math.min(armLength, reach);
+    const ratio = reach > .0001 ? distance / reach : 0;
+    camera.position.lerpVectors(pivot,camera.position,ratio);
+    const tight=1-THREE.MathUtils.smoothstep(distance,1.1,4.5);
+    framedLook.copy(smoothLookAt).lerp(desiredLookAt,tight);
+    framedLook.y+=tight*(pivot.y-desiredLookAt.y);
+    // Avoid looking through our own head on the last metre of travel.
+    closeView = distance < (isBiking ? 1.25 : .88) + (closeView ? .22 : 0);
+    const near=ratio<.999 || reach<5 ? .075 : .3;
+
+    // Dynamic speed FOV smoothing
     const fovLerp = 1 - Math.exp(-7.5 * safeDt);
     currentFov += (targetFov - currentFov) * fovLerp;
-    if (Math.abs(currentFov - camera.fov) > 0.02) {
+    if (Math.abs(currentFov - camera.fov) > 0.02 || camera.near!==near) {
+      camera.near=near;
       camera.fov = currentFov;
       camera.updateProjectionMatrix();
     }
 
-    camera.lookAt(smoothLookAt);
+    camera.lookAt(framedLook);
     if (Math.abs(currentBank) > 0.0004) camera.rotateZ(currentBank);
+    return closeView;
   }
 
   function getCameraYaw() {
