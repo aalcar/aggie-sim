@@ -829,6 +829,8 @@ export function extractBuildingMetadata(mod, terrain = null) {
   /** @type {any[]} */
   const colliders = [];
   /** @type {any[]} */
+  const cameraPanels = [];
+  /** @type {any[]} */
   const interactiveZones = [];
   /** @type {Array<{ colorHex: number, intensity: number, distance: number, x: number, y: number, z: number }>} */
   const lightDescs = [];
@@ -846,6 +848,11 @@ export function extractBuildingMetadata(mod, terrain = null) {
         const ch = opts.collideH ?? h;
         const bo = Math.max(0, ly - h * 0.5);
         colliders.push(makeBoxCollider(meta.id, ox, oz, yaw, baseY, lx, lz, w, d, ch, bo, opts.ry ?? 0));
+      } else if (!opts.dynamic && !opts.rx && !opts.rz &&
+          ((w>=1.2 && d>=1.2 && ly>=1.8) || (h>=1.45 && Math.max(w,d)>=1.1))) {
+        // Render-only ceilings, mezzanines and partitions also block the
+        // camera. Keep these out of walking, navigation and spawn checks.
+        cameraPanels.push(makeBoxCollider(meta.id,ox,oz,yaw,baseY,lx,lz,w,d,h,ly-h*.5,opts.ry??0));
       }
       return noopHandle;
     },
@@ -935,7 +942,7 @@ export function extractBuildingMetadata(mod, terrain = null) {
   };
 
   mod.build(kit);
-  return { meta, baseY, colliders, interactiveZones, lightDescs };
+  return { meta, baseY, colliders, cameraPanels, interactiveZones, lightDescs };
 }
 
 /**

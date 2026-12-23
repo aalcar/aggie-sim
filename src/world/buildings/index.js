@@ -274,6 +274,8 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   /** @type {any[]} */
   const colliders = [];
   /** @type {any[]} */
+  const cameraPanels = [];
+  /** @type {any[]} */
   const interactiveZones = [];
   /** @type {Array<{ id: string, num: number, code: string, name: string, district: string, x: number, z: number, warpX: number, warpZ: number, prompt: string }>} */
   const landmarkCatalog = [];
@@ -281,6 +283,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   for (let i = 0; i < ALL_BUILDINGS.length; i++) {
     const mod = ALL_BUILDINGS[i];
     const info = extractBuildingMetadata(mod, terrain);
+    cameraPanels.push(...info.cameraPanels);
     const rec = {
       mod,
       meta: info.meta,
@@ -685,6 +688,7 @@ export function createBuildings(scene, terrain = null, lighting = null, { bus = 
   return {
     root,
     colliders,
+    cameraPanels,
     getInteractiveZones,
     getLandmarkCatalog: () => landmarkCatalog,
     getInteractedIds: () => [...interactedBuildingIds],
